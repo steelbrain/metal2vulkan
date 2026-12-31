@@ -35,7 +35,13 @@ fn indexes_offset_uses_by_stage_and_slot() {
             end: 16,
             per_vertex: true,
         }),
-        &[PulledBuffer { index: 5, mask: 3 }],
+        &[PulledBuffer {
+            index: 5,
+            mask: 3,
+            end: 16,
+            stride: Some(32),
+            per_vertex: true,
+        }],
         &[(FRAGMENT, 3, Access::Read), (VERTEX, 4, Access::Write)],
     );
     // The vertex function fetches attributes of 4 bytes from its slot 5.

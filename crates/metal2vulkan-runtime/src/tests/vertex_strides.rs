@@ -10,6 +10,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::render::PulledBuffer;
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{first_words, library, pass, state, target, Buffers};
@@ -502,6 +503,51 @@ mod on_device {
                 let masks: Vec<_> = pulled.map(|pulled| (pulled.index, pulled.mask)).collect();
                 assert_eq!(masks, rounded, "{name}: attributes from buffer {index}");
             }
+        });
+    }
+
+    /// What a draw reads of a buffer whose attributes the shader fetches is known by its layout: how
+    /// it steps, its stride, or the bind's, and where its attributes end.
+    #[test]
+    fn every_device_knows_a_pulled_buffer_by_its_layout() {
+        use metal2vulkan::metal::VertexStepFunction::{Constant, PerInstance, PerVertex};
+        let library = library(&engine_dir().join("stage_io.ll"));
+        let mut vertex = VertexDescriptor::new();
+        for (attribute, format, offset, index) in [
+            (0, VertexFormat::Float3, 0, 0),
+            (1, VertexFormat::Half2, 12, 0),
+            (4, VertexFormat::UShort2, 2, 2),
+            (7, VertexFormat::UChar4, 0, 3),
+        ] {
+            let read = VertexAttributeDescriptor::new(format, offset, index);
+            vertex.attributes.insert(attribute, read);
+        }
+        for (index, stride, step, rate) in [
+            (0, None, PerVertex, 1),
+            (2, Some(32), PerInstance, 1),
+            (3, Some(32), Constant, 0),
+        ] {
+            let mut layout = VertexBufferLayoutDescriptor::new(stride);
+            (layout.step_function, layout.step_rate) = (step, rate);
+            vertex.layouts.insert(index, layout);
+        }
+        let known = [
+            (0, 3, 16, None, true),
+            (2, 1, 6, Some(32), false),
+            (3, 0, 4, Some(0), true),
+        ]
+        .map(|(index, mask, end, stride, per_vertex)| PulledBuffer {
+            index,
+            mask,
+            end,
+            stride,
+            per_vertex,
+        });
+        each_device(|name, _, device| {
+            let mut d = descriptor(&library, "stage_io_vertex", true);
+            d.vertex_descriptor = Some(vertex.clone());
+            let state = state(name, &device, &d);
+            assert_eq!(state.inner.compiled.draws.pulled, known, "{name}");
         });
     }
 }

@@ -11677,9 +11677,10 @@ impl RenderCommandEncoder {
     }
 
     /// Lists in `ranges` the bytes of buffers the encoder's one draw read, of `count` vertices from
-    /// `first`: those of its vertices in each buffer the vertex descriptor reads once a vertex, and
-    /// every other buffer bound, whole. False, and nothing is listed, where what is bound is not
-    /// what the draw found, or a declaration names more.
+    /// `first`: those of its vertices in each buffer the vertex descriptor alone reads once a
+    /// vertex, whether vertex input fetches them or the shader, and every other buffer bound,
+    /// whole. False, and nothing is listed, where what is bound is not what the draw found, or a
+    /// declaration names more.
     fn list_draw(&self, [first, count]: [u32; 2], uses: &mut Uses, ranges: &mut Ranges) -> bool {
         let Some(state) = (self.pipeline.as_ref()).filter(|_| {
             self.facts.held
@@ -11691,10 +11692,16 @@ impl RenderCommandEncoder {
         };
         let draws = &state.inner.compiled.draws;
         let stepped = |table: usize, slot: u32| {
+            let pulled = (draws.pulled.iter()).find(|pulled| pulled.index == slot);
             table == VERTEX
-                && (draws.bindings.iter()).any(|b| b.index == slot)
                 && (draws.bindings.iter()).all(|b| b.index != slot || b.per_vertex)
-                && !(draws.buffers.iter()).any(|&(of, at, _)| (of, at) == (table, slot))
+                && match pulled {
+                    Some(pulled) => pulled.per_vertex,
+                    None => {
+                        (draws.bindings.iter()).any(|b| b.index == slot)
+                            && !(draws.buffers.iter()).any(|&(of, at, _)| (of, at) == (table, slot))
+                    }
+                }
         };
         for (table, tables) in self.tables.iter().enumerate() {
             for (slot, buffer) in tables.buffers_bound() {
@@ -11703,14 +11710,29 @@ impl RenderCommandEncoder {
                 }
             }
         }
+        let table = &self.tables[VERTEX];
+        // Of the records of `stride` bytes from `at` of `buffer`, those of the vertices, up to
+        // `end`.
+        let mut records = |(buffer, at): (vk::Buffer, u64), stride: u64, end: u32| {
+            let place = |vertex: u64| at.saturating_add(stride.saturating_mul(vertex));
+            let last = u64::from(first) + u64::from(count.max(1)) - 1;
+            let end = place(last).saturating_add(end.into());
+            uses.add(ranges, (buffer, place(first.into()), end), false);
+        };
         // The facts hold a binding's place in the bindings' order.
         for (binding, &(_, buffer, at, stride)) in draws.bindings.iter().zip(&self.facts.vertex) {
-            if stepped(VERTEX, binding.index) && self.tables[VERTEX].buffer(binding.index).is_some()
-            {
-                let place = |vertex: u64| at.saturating_add(stride.saturating_mul(vertex));
-                let last = u64::from(first) + u64::from(count.max(1)) - 1;
-                let end = place(last).saturating_add(binding.end.into());
-                uses.add(ranges, (buffer, place(first.into()), end), false);
+            if stepped(VERTEX, binding.index) && table.buffer(binding.index).is_some() {
+                records((buffer, at), stride, binding.end);
+            }
+        }
+        for pulled in (draws.pulled.iter()).filter(|pulled| pulled.per_vertex) {
+            let bound = table.buffers.get(pulled.index as usize);
+            if let Some(Bound::Buffer { buffer, offset, .. }) = bound {
+                let stride = pulled.stride.map_or(table.stride(pulled.index), u64::from);
+                // A fetch from an offset past the buffer reads zero, and none of its bytes.
+                if let Ok(at) = vertex_range(pulled.index, buffer, (*offset, pulled.mask)) {
+                    records(at, stride, pulled.end);
+                }
             }
         }
         true
@@ -12400,7 +12422,7 @@ fn fill_push(
     }
     // Vertex input fetches from the bind's offset rounded down to the component
     // ([`vertex_range`]), and so does a vertex function that fetches the attributes itself.
-    for &PulledBuffer { index, mask } in &draws.pulled {
+    for &PulledBuffer { index, mask, .. } in &draws.pulled {
         let Some(Bound::Buffer { buffer, offset, .. }) = tables[VERTEX].buffers.get(index as usize)
         else {
             continue;

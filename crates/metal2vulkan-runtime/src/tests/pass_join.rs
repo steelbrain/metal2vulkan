@@ -216,6 +216,22 @@ mod on_device {
         }
     }
 
+    /// `body` on each device in both forms with the scene's vertices fetched by vertex input, and by
+    /// the vertex function itself, as a state made for indirect command buffers has it. A draw of
+    /// either reads those of its vertices alone.
+    fn each_scene(body: impl Fn(&str, &Device, &Scene<'_>)) {
+        each_device_in_both_forms(|name, _, device| {
+            for in_shader in [false, true] {
+                let name = format!("{name}, in the shader {in_shader}");
+                let mut d = vertex_state(PixelFormat::RGBA8Unorm);
+                d.support_indirect_command_buffers = in_shader;
+                let mut scene = Scene::new(&name, &device);
+                scene.state = state(&name, &device, &d);
+                body(&name, &device, &scene);
+            }
+        });
+    }
+
     /// Draws the cell whose vertices lie at `at` of `buffer`.
     fn draw_from(encoder: &mut RenderCommandEncoder, buffer: &Buffer, at: u64) {
         (encoder.set_vertex_buffer(Some(buffer), 0, 0)).expect("the vertices");
@@ -318,25 +334,24 @@ mod on_device {
     /// rendering; each cell is the one its draw's vertices give.
     #[test]
     fn every_device_joins_renderings_across_copies_no_earlier_draw_meets() {
-        each_device_in_both_forms(|name, _, device| {
-            let scene = Scene::new(name, &device);
+        each_scene(|_, device, scene| {
             let whole = u64::from(CELLS) * APART;
             let bytes = device
                 .take_block(MemoryClass::Shared, whole)
                 .expect("a block");
-            let managed = |at, length| new_managed(&device, bytes.id, at, length, 0).expect("one");
+            let managed = |at, length| new_managed(device, bytes.id, at, length, 0).expect("one");
             type Place<'a> = Box<dyn Fn(u32) -> (Buffer, u64) + 'a>;
             let one = |buffer: Buffer| -> Place<'static> {
                 Box::new(move |cell| (buffer.clone(), u64::from(cell) * APART))
             };
             let cases: [(&str, Place<'_>); 5] = [
-                ("own Private", Box::new(|_| (private(&device, APART), 0))),
+                ("own Private", Box::new(|_| (private(device, APART), 0))),
                 (
                     "own Managed",
                     Box::new(|cell| (managed(u64::from(cell) * APART, APART), 0)),
                 ),
-                ("one Shared", one(shared(&device, whole))),
-                ("one Private", one(private(&device, whole))),
+                ("one Shared", one(shared(device, whole))),
+                ("one Private", one(private(device, whole))),
                 ("one Managed", one(managed(0, whole))),
             ];
             for (case, place) in &cases {
@@ -359,9 +374,8 @@ mod on_device {
     /// their own go ahead, and one into the buffer the draws read stays, with its rendering.
     #[test]
     fn every_device_keeps_the_ranges_a_segment_reaches_within_their_bound() {
-        each_device(|name, _, device| {
-            let scene = Scene::new(name, &device);
-            let ring = private(&device, u64::from(CELLS) * APART);
+        each_scene(|_, device, scene| {
+            let ring = private(device, u64::from(CELLS) * APART);
             let cb = scene.command_buffer();
             for cell in 0..CELLS {
                 scene.update(&cb, cell, &ring, u64::from(cell) * APART);
@@ -370,7 +384,7 @@ mod on_device {
             scene.holds("a range a draw", &cb, 1, Some);
             let cb = scene.command_buffer();
             for pair in 0..8 {
-                let buffer = private(&device, 2 * APART);
+                let buffer = private(device, 2 * APART);
                 scene.update(&cb, 2 * pair, &buffer, 0);
                 scene.update(&cb, 2 * pair + 1, &buffer, APART);
                 let mut encoder = scene.encoder(&cb, pair == 0);
@@ -401,9 +415,8 @@ mod on_device {
     /// ahead, in their order.
     #[test]
     fn every_device_keeps_a_copy_whose_order_matters_in_its_place() {
-        each_device(|name, _, device| {
-            let scene = Scene::new(name, &device);
-            let buffer = private(&device, 4 * APART);
+        each_scene(|name, device, scene| {
+            let buffer = private(device, 4 * APART);
 
             let cb = scene.command_buffer();
             for cell in 0..4 {

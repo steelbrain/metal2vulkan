@@ -9667,12 +9667,13 @@ cache is answered compile-required on both.
     between them. Every other copy stays in its place and ends the rendering.
   - The bytes a segment's commands reach are held as ranges of bytes, at most 128 of them
     (`RANGES`, dropped with the segment): those of each copy, and of a render encoder of one draw that
-    is not indexed, its vertices' in the buffers its vertex descriptor steps once a vertex and every
-    other buffer it bound whole. Any other command counts every buffer the segment names as read
-    whole, and as written whole but for a render encoder's draws that write no memory; a texture over
-    a buffer or in a heap counts its bytes. Past 128 ranges, one buffer's become the one that spans
-    them, and past that no copy goes ahead. A command's ranges are noted as it is encoded, and looked
-    up among the 128 only once a copy may go ahead, or 4,096 wait.
+    is not indexed, its vertices' in the buffers that its vertex descriptor alone reads and steps
+    once a vertex, whether vertex input fetches them or the shader, and every other buffer it bound
+    whole. Any other command counts every buffer the segment names as read whole, and as written
+    whole but for a render encoder's draws that write no memory; a texture over a buffer or in a heap
+    counts its bytes. Past 128 ranges, one buffer's become the one that spans them, and past that no
+    copy goes ahead. A command's ranges are noted as it is encoded, and looked up among the 128 only
+    once a copy may go ahead, or 4,096 wait.
   - On an Iris Xe (Mesa 26.2.6), a frame of 19 command buffers of 16 render encoders of one draw on
     one colour and one depth target of 1024 x 768, a copy of 1 KiB before each draw, takes 0.60 ms of
     the GPU; as 304 renderings it took 2.00 ms, and with every copy first and one render encoder a

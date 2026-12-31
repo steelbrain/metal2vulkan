@@ -92,9 +92,10 @@ use ash::vk;
 use metal2vulkan::cache::{Hash256, VariantKey};
 use metal2vulkan::device::EnabledCaps;
 use metal2vulkan::library::FunctionCompileKey;
-use metal2vulkan::metal::vertex::vertex_alignment;
+use metal2vulkan::metal::vertex::{vertex_alignment, vk_vertex_format};
 use metal2vulkan::metal::{
     BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
+    VertexStepFunction,
 };
 use metal2vulkan::pipeline::{
     specialize, Axis, BlendColorOrder, BufferKind, CombinedSampler, LinkedFunctions,
@@ -508,12 +509,19 @@ pub(crate) struct DrawBinding {
 
 /// A vertex buffer the vertex function of a content fetches attributes from itself, and reads for
 /// nothing else (`BufferSlot::attributes_alone`).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PulledBuffer {
     /// The vertex buffer index.
     pub(crate) index: u32,
     /// [`DrawBinding::mask`] of the attributes fetched there.
     pub(crate) mask: u64,
+    /// Where they end in a vertex's record.
+    pub(crate) end: u32,
+    /// Their layout's stride, 0 for one whose record is every vertex's; `None` is the bind's
+    /// (`MTLBufferLayoutStrideDynamic`).
+    pub(crate) stride: Option<u32>,
+    /// They step once a vertex, or not at all, and not once an instance or a number of them.
+    pub(crate) per_vertex: bool,
 }
 
 /// Where a fixed-function vertex binding's stride comes from.
@@ -2994,10 +3002,27 @@ fn pulled(pipeline: &RenderPipeline) -> Vec<PulledBuffer> {
         .filter(|a| pipeline.graphics.tessellation.is_none() && alone(a.buffer_index))
     {
         let index = attribute.buffer_index;
-        // Every format the shader fetches has a component or a packed word: link takes no other.
+        let constant = attribute.step_function == VertexStepFunction::Constant;
+        // One layout steps every attribute of a buffer.
+        let buffer = (pulled.entry(index)).or_insert(PulledBuffer {
+            index,
+            mask: 0,
+            end: 0,
+            stride: match attribute.stride {
+                _ if constant => Some(0),
+                VertexStride::Static(stride) => Some(stride),
+                VertexStride::PerBind => None,
+            },
+            per_vertex: constant || attribute.step_function == VertexStepFunction::PerVertex,
+        });
+        // Every format the shader fetches has a component or a packed word, and a size: link takes
+        // no other.
         let alignment = vertex_alignment(attribute.format).unwrap_or(1);
-        let buffer = (pulled.entry(index)).or_insert(PulledBuffer { index, mask: 0 });
+        let size = (vk_vertex_format(attribute.format).ok())
+            .and_then(|format| format.block())
+            .map_or(0, |block| block.size);
         buffer.mask = buffer.mask.max(u64::from(alignment) - 1);
+        buffer.end = buffer.end.max(attribute.offset.saturating_add(size));
     }
     pulled.into_values().collect()
 }
