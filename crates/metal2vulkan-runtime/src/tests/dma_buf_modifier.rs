@@ -912,6 +912,44 @@ mod on_device {
         }
     }
 
+    /// The pitch the driver lays the rows of a linear image of `shape` for the dma-buf's handle at
+    /// (`vkGetImageSubresourceLayout`), which no caller chooses.
+    fn linear_pitch(name: &str, device: &Device, shape: Shape) -> u64 {
+        let core = device.core();
+        let mut external = vk::ExternalMemoryImageCreateInfo::default()
+            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(shape.format)
+            .extent(vk::Extent3D {
+                width: shape.width,
+                height: shape.height,
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::LINEAR)
+            .usage(usage())
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED)
+            .push_next(&mut external);
+        let color = vk::ImageSubresource {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            mip_level: 0,
+            array_layer: 0,
+        };
+        // SAFETY: the device's queries offer the linear image for the handle ([`route`]); it is the
+        // device's, and nothing holds it, bound to nothing.
+        unsafe {
+            let image = (core.device.create_image(&info, None))
+                .unwrap_or_else(|error| panic!("{name}: vkCreateImage: {error:?}"));
+            let laid = core.device.get_image_subresource_layout(image, color);
+            core.device.destroy_image(image, None);
+            laid.row_pitch
+        }
+    }
+
     /// The device tests' stand-in a place of the plane layout test runs under.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Stand {
@@ -1252,6 +1290,159 @@ mod on_device {
     /// (`Stands::dma_buf_dups_refused`).
     fn sparing_no_fd(device: &Device, refused: bool) {
         (device.core().stands.dma_buf_dups_refused).store(refused, Ordering::Relaxed);
+    }
+
+    /// Where the device makes a linear image for a dma-buf ([`Route::Linear`]) but lays its rows
+    /// closer than a texture's lie, and takes them as the plane of an explicit modifier image
+    /// ([`drivers_answer`]), the texture is that image: in place on an import of its own, with no
+    /// copy, its texels read exact by a blit, before and after the CPU writes them again. Asked at
+    /// the linear image's own pitch it is the linear image, with no import of its own. Where the
+    /// driver refuses the plane (`Stands::plane_layout_refused`), and over a block that holds no fd
+    /// for that import ([`sparing_no_fd`]), it stays the linear image's counted copy under
+    /// `OverCause::Pitch`, which without an fd asks no image but the making's own. A Vulkan failure
+    /// of either question (`Stands::fail_fit_image`) is the call's error, of
+    /// `Buffer::new_texture` and `Buffer::texture_copy_cause` alike, never an answer of the place:
+    /// the next call finds the image. A `BGRA8Unorm` 64x16 at the dma-buf's first byte.
+    #[test]
+    fn a_texture_over_a_dma_buf_at_a_pitch_its_linear_image_lacks_takes_the_explicit_image() {
+        each_device(|name, _, device| {
+            let shape = SHAPES[2];
+            let d = shape.descriptor();
+            let test = "dma_buf_modifier pitch rescue";
+            let routed = route(&device, shape, false);
+            // The explicit image's offer, as the runtime asks it where the linear image is refused.
+            let explicit = route(&device, shape, true);
+            if (routed, explicit) != (Route::Linear, Route::Explicit) {
+                skipped(
+                    name,
+                    format_args!("{test}: routes {routed:?} and {explicit:?}"),
+                );
+                return;
+            }
+            // The driver's own pitch, and one it does not lay by itself. Both are multiples of 256
+            // bytes, which every linear texture alignment divides.
+            let own = linear_pitch(name, &device, shape);
+            if own < shape.row() || !own.is_multiple_of(256) {
+                skipped(
+                    name,
+                    format_args!("{test}: the linear image's rows lie {own} bytes apart"),
+                );
+                return;
+            }
+            let wide = own + 256;
+            let len = (wide * u64::from(shape.height)).next_multiple_of(4096);
+            let Some((block, file, released)) =
+                import_memfd(name, &device, &round_bytes(len, 0), len)
+            else {
+                return;
+            };
+            if drivers_answer(name, &device, shape, 0, wide) != Some((0, wide)) {
+                skipped(
+                    name,
+                    format_args!("{test}: the driver takes no plane at {wide}"),
+                );
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
+            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let stands = &device.core().stands;
+            let imports = || counters.gauges().over_imports;
+            let copies = || counters.metrics().over_copies;
+            let ask = |pitch| buffer.texture_copy_cause(&d, 0, pitch);
+            let answers = |what: &str, want: Option<OverCause>| {
+                let got = ask(wide).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                assert_eq!(got, want, "{name}: {what}");
+            };
+
+            // Before any texture: the linear image's own pitch, and the wide one.
+            let (held, copied) = (imports(), copies());
+            let linear = (buffer.new_texture(&d, Some(first), 0, own)).expect("a texture");
+            assert_eq!(
+                (form(&linear).as_str(), imports()),
+                ("in place", held),
+                "{name}"
+            );
+            answers("before any", None);
+            let texture = (buffer.new_texture(&d, Some(first + 1), 0, wide)).expect("a texture");
+            assert_eq!(
+                (form(&texture).as_str(), imports()),
+                ("in place", held + 1),
+                "{name}"
+            );
+            for round in 0..2 {
+                file.write_all_at(&round_bytes(len, round), 0)
+                    .expect("the CPU's bytes");
+                let got = read(name, &device, &queue, &texture, shape);
+                assert!(
+                    got == texels(shape, 0, wide, round),
+                    "{name}: round {round}"
+                );
+            }
+            assert_eq!(copies(), copied, "{name}: no copy");
+
+            // A failure of the question about the linear image, then of the one about the explicit.
+            for at in 1..=2 {
+                let failing = || stands.fail_fit_image.store(at, Ordering::Relaxed);
+                failing();
+                let made = buffer.new_texture(&d, Some(first + 2), 0, wide);
+                assert!(
+                    matches!(made, Err(Error::Vulkan { .. })),
+                    "{name}: question {at}"
+                );
+                failing();
+                assert!(
+                    matches!(ask(wide), Err(Error::Vulkan { .. })),
+                    "{name}: question {at}"
+                );
+                assert_eq!(
+                    stands.fail_fit_image.load(Ordering::Relaxed),
+                    0,
+                    "{name}: asked"
+                );
+            }
+            answers("after the failures", None);
+            assert_eq!(imports(), held + 1, "{name}: after the failures");
+
+            // The driver refuses the plane.
+            stands.plane_layout_refused.store(true, Ordering::Relaxed);
+            let refused = buffer.new_texture(&d, Some(first + 3), 0, wide);
+            answers("the plane refused", Some(OverCause::Pitch));
+            stands.plane_layout_refused.store(false, Ordering::Relaxed);
+            let refused = refused.expect("a texture");
+            assert_eq!(form(&refused), "copied, Pitch", "{name}: the plane refused");
+            let got = read(name, &device, &queue, &refused, shape);
+            assert!(
+                got == texels(shape, 0, wide, 1),
+                "{name}: the plane refused"
+            );
+            drop((linear, texture, refused, buffer, block));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+
+            // A block with no fd of the dma-buf.
+            sparing_no_fd(&device, true);
+            let bare = import_memfd(name, &device, &round_bytes(len, 0), len);
+            sparing_no_fd(&device, false);
+            let (block, _file, released) = bare.expect("a dma-buf, as before");
+            assert!(!holds_duplicate(&block), "{name}");
+            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let asked = stands.fit_images.load(Ordering::Relaxed);
+            let texture = (buffer.new_texture(&d, Some(first + 4), 0, wide)).expect("a texture");
+            assert_eq!(form(&texture), "copied, Pitch", "{name}: no fd");
+            assert_eq!(
+                stands.fit_images.load(Ordering::Relaxed),
+                asked,
+                "{name}: no question"
+            );
+            let got = read(name, &device, &queue, &texture, shape);
+            assert!(got == texels(shape, 0, wide, 0), "{name}: no fd");
+            assert_eq!(imports(), held, "{name}: no import of its own");
+            drop((texture, buffer, block));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            println!("{test}: {name}: in place at pitch {wide}, the linear image at {own}");
+        });
     }
 
     /// Whether `block`, a dma-buf's one import, holds its own duplicate of the dma-buf's fd

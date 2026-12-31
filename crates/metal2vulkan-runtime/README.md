@@ -1490,7 +1490,9 @@ texture over the same bytes acquires them again at its own move home.
 
 Where the device makes no such linear image for the texture (the external image query refuses the
 dma-buf handle with linear tiling, answers it dedicated-only, or falls short of the texture's
-extent, or the linear tiling lacks a feature the texture's uses need), the texture is in place as
+extent, or the linear tiling lacks a feature the texture's uses need), or makes it with its rows at
+another pitch than the texture's or at an alignment its place does not meet, and the explicit image
+lies there, asked at that place and pitch, the texture is in place as
 an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its own of the same dma-buf. That takes
 four things more. First, the device enables `VK_EXT_image_drm_format_modifier`. Second, its
 modifier list for each format the image takes (`VkDrmFormatModifierPropertiesList2EXT`) holds
