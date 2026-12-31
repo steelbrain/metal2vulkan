@@ -4,6 +4,8 @@
 
 A full rewrite: nothing of 0.1.0's API or command line remains.
 
+- Kernel reflection distinguishes OpenCL arguments passed by value from pointers and reports
+  the buffer address space. Recompile cached pipelines to obtain the new reflection fields.
 - **Compute**: Emulated SIMD groups exchange values through a kernel's own static threadgroup
   array, and restore its contents, where the array leaves no room for their scratch.
 - **Translator** (`metal2vulkan`): Metal AIR (a metallib or AIR bitcode) to Vulkan SPIR-V through

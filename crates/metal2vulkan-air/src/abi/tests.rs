@@ -965,6 +965,47 @@ fn kernel_attributes_and_predicates() {
     );
 }
 
+/// Which arguments a kernel takes by value, from its metadata: gated by a function constant or not,
+/// and no other constant buffer. Another function takes none.
+#[test]
+fn a_kernels_by_value_arguments_are_told_from_its_buffers() {
+    let of = |gated: bool, by_value: bool| {
+        let mut b = ModuleBuilder::new();
+        let params = kernel_params(&mut b);
+        let void = b.void();
+        let f = entry_fn(&mut b, "k", void, &params);
+        let i8t = b.int(8);
+        let zero = b.constant(i8t, Const::Int(0));
+        let pred = b.simple_global("pred", i8t, AddrSpace::Constant, Some(zero));
+        let pnode = node(&mut b, &[G(pred), S("bool"), S("use_s")]);
+        let mut arg = if by_value {
+            constant_arg(2, 4, 8, &[])
+        } else {
+            let mut reference = buffer_arg(2);
+            (reference[5], reference[7]) = (S("air.read"), I(2));
+            reference
+        };
+        if gated {
+            arg.splice(1..1, [S("air.function_constant"), N(pnode)]);
+        }
+        let args = [buffer_arg(0), texture_arg(1), arg, gid_arg(3)];
+        let arg_nodes: Vec<_> = args.iter().map(|a| N(node(&mut b, a))).collect();
+        let inputs = node(&mut b, &arg_nodes);
+        let outputs = node(&mut b, &[]);
+        let e = node(&mut b, &[F(f), N(outputs), N(inputs)]);
+        b.named_md("air.kernel", &[e]);
+        let m = b.finish().unwrap();
+        decode(&m, &PointeeTable::default(), &mut meter()).expect("the kernel decodes");
+        let ask = |f| by_value_arguments(&m, f, &mut meter()).expect("its by-value arguments");
+        assert_eq!(ask(FuncId::new(u32::MAX)), []);
+        ask(f)
+    };
+    for gated in [false, true] {
+        assert_eq!(of(gated, true), [2]);
+        assert_eq!(of(gated, false), []);
+    }
+}
+
 /// A kernel whose root carries the trailing attribute `attr` builds.
 fn kernel_with_attribute(
     attr: impl FnOnce(&mut ModuleBuilder) -> O<'static>,

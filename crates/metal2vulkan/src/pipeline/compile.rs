@@ -657,7 +657,7 @@ pub(crate) fn argument_buffer_layout(
             (&linked, &libraries),
             InputsFrom::Given(&inputs),
             |r| {
-                let (decoded, req) = opened(r, m)?;
+                let (decoded, req, _) = opened(r, m)?;
                 let decoded_layout = {
                     let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
                     let ep = std::borrow::Cow::Borrowed(ep);
@@ -735,7 +735,7 @@ pub(crate) fn stage_reflection(
             (&fd.linked, &fd.libraries),
             InputsFrom::Given(&inputs),
             |r| {
-                let (decoded, req) = opened(r, m)?;
+                let (decoded, req, by_value) = opened(r, m)?;
                 let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
                 if !reflection::needs_resolution(ep, &decoded.abi.structs)
                     && !reflection::specialization_decides_reads(&decoded.abi)
@@ -748,11 +748,12 @@ pub(crate) fn stage_reflection(
                             &decoded.abi.structs,
                             reflection::Channel::Pipeline,
                             &BTreeSet::new(),
+                            &by_value,
                         )?,
                         attributes: reflection::read_attributes(&ep)?,
                     });
                 }
-                let before = reflection::UnspecializedReads::of(&decoded, ep, m)?;
+                let before = reflection::UnspecializedReads::of(&decoded, ep, by_value, m)?;
                 let spec = specialize_request(decoded, &req, r, m)?;
                 let read = reflection::specialized_reads(&spec, &before)?;
                 Ok(reflection::StageReflection {
@@ -761,6 +762,7 @@ pub(crate) fn stage_reflection(
                         &spec.structs,
                         reflection::Channel::Pipeline,
                         &spec.function_tables,
+                        &before.by_value,
                     )?,
                     attributes: reflection::read_attributes(&read)?,
                 })
@@ -1613,14 +1615,14 @@ pub(crate) fn specialized_properties(
             (&linked, &libraries),
             InputsFrom::Given(&inputs),
             |r| {
-                let (decoded, req) = opened(r, m)?;
+                let (decoded, req, by_value) = opened(r, m)?;
                 let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
                 if !reflection::needs_resolution(ep, &decoded.abi.structs)
                     && !reflection::specialization_decides_reads(&decoded.abi)
                 {
                     return reflection::entry_properties(ep);
                 }
-                let before = reflection::UnspecializedReads::of(&decoded, ep, m)?;
+                let before = reflection::UnspecializedReads::of(&decoded, ep, by_value, m)?;
                 let spec = air::specialize_linked(decoded, &req, &[], m)?;
                 reflection::entry_properties(&reflection::specialized_reads(&spec, &before)?)
             },
@@ -2958,16 +2960,16 @@ fn specialize_one(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> 
 fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> {
     #[cfg(test)]
     tests::inject::panic_if_armed();
-    let (decoded, req) = opened(r, m)?;
-    // Only a module that declares function constants, or that binds at program scope, needs them;
-    // specialization selects the entry the same way.
+    let (decoded, req, by_value) = opened(r, m)?;
+    // Only a module that declares function constants, or that binds at program scope, needs its
+    // reads; specialization selects the entry the same way.
     let before = if reflection::specialization_decides_reads(&decoded.abi)
         || !decoded.abi.global_bindings.is_empty()
     {
         let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
-        reflection::UnspecializedReads::of(&decoded, ep, m)?
+        reflection::UnspecializedReads::of(&decoded, ep, by_value, m)?
     } else {
-        reflection::UnspecializedReads::default()
+        reflection::UnspecializedReads::of_plain(by_value)
     };
     let spec = specialize_request(decoded, &req, r, m)?;
     Ok(Specialized {
@@ -2978,18 +2980,24 @@ fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, E
     })
 }
 
-/// The request's module, decoded ([`decoded_module`]) and checked against its container's tags,
-/// and what its specialization asks for: a stage compiles under its pipeline's
-/// `maxCallStackDepth` for it, and a kernel under its pipeline's OpenCL mode.
-fn opened(r: &Request<'_>, m: &mut Meter) -> Result<(air::Decoded, SpecRequest), Error> {
-    let mut decoded = decoded_module(r, m)?;
+/// The request's module, decoded ([`decoded_module`]) and checked against its container's tags;
+/// what its specialization asks for: a stage compiles under its pipeline's `maxCallStackDepth` for
+/// it, and a kernel under its pipeline's OpenCL mode; and the arguments the entry takes by value,
+/// which only the metadata of the whole decode states.
+fn opened(
+    r: &Request<'_>,
+    m: &mut Meter,
+) -> Result<(air::Decoded, SpecRequest, BTreeSet<u32>), Error> {
+    let (mut decoded, whole) = decoded_module(r, m)?;
     if let Some(c) = r.container {
         decoded.abi.check_container(&decoded.module, c, m)?;
     }
     let mut req = spec_request(&decoded, r.entry, r.consts)?;
     req.call_stack_depth = r.inputs.call_stack_depth();
     req.open_cl_mode = r.inputs.open_cl_mode();
-    Ok((decoded, req))
+    let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
+    let by_value = reflection::by_value(whole.as_deref().unwrap_or(&decoded), ep, m)?;
+    Ok((decoded, req, by_value))
 }
 
 /// The decode of the request's module to specialize from: a copy of the code of the one the
@@ -3000,10 +3008,18 @@ fn opened(r: &Request<'_>, m: &mut Meter) -> Result<(air::Decoded, SpecRequest),
 /// descriptor and depth of one function, decodes the same bytes to the same module. A request
 /// that shares nothing ([`Shared::Nothing`], which is what [`compile_stage`] and every
 /// reflection read of a lone function make) decodes as it always did and keeps nothing.
-fn decoded_module(r: &Request<'_>, m: &mut Meter) -> Result<air::Decoded, Error> {
+///
+/// A copy leaves the metadata behind, so the decode it is of comes with it.
+fn decoded_module(
+    r: &Request<'_>,
+    m: &mut Meter,
+) -> Result<(air::Decoded, Option<Arc<air::Decoded>>), Error> {
     match r.shared {
-        Shared::Decode(entries) => Ok(entries.module(&r.air_hash, r.bitcode, m)?.code()),
-        Shared::Entry(..) | Shared::Nothing => Ok(air::decode(r.bitcode, m)?),
+        Shared::Decode(entries) => {
+            let whole = entries.module(&r.air_hash, r.bitcode, m)?;
+            Ok((whole.code(), Some(whole)))
+        }
+        Shared::Entry(..) | Shared::Nothing => Ok((air::decode(r.bitcode, m)?, None)),
     }
 }
 
@@ -3560,6 +3576,7 @@ fn kept_reflection(
                 &spec.structs,
                 reflection::Channel::Pipeline,
                 &spec.function_tables,
+                &before.by_value,
             )?,
             attributes: reflection::read_attributes(&read)?,
         })

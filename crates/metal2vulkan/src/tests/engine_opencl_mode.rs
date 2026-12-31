@@ -11,13 +11,15 @@
 //! by value is a read-only buffer of its own type, size and alignment, a struct's `Struct`. The
 //! modules are LLVM text written here (`llvm-as`).
 
-use crate::budget::Budget;
+use crate::budget::{Budget, Meter};
 use crate::error::{DescriptorError, Error, Feature, LowerFamily};
 use crate::library::Library;
 use crate::lower::select::LowerInputs;
 use crate::metal::{BindingAccess, BindingType, DataType};
+use crate::pipeline::compile::{compile_stage_from, InputsFrom, StageEntries};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
+use crate::reflection::{Binding, BufferBinding};
 
 use crate::pipeline::testing::device;
 
@@ -460,7 +462,8 @@ fn an_opencl_mode_kernel_compiles_in_its_mode_alone() {
 
 /// An argument passed by value reflects as the M3 Max reflects it in OpenCL mode: a read-only
 /// buffer 3 past its index, of its own type, size and alignment, a struct's data type `Struct`
-/// (size 8, alignment 4 for `struct { float; int; }`). The kernel compiles.
+/// (size 8, alignment 4 for `struct { float; int; }`). It says that it is passed by value, as the
+/// kernel's own reflection does, and a pointer does not. The kernel compiles.
 #[test]
 fn an_opencl_mode_argument_by_value_reflects_as_a_constant_buffer_of_its_type() {
     let v = function(BY_VALUE, "__entry_v");
@@ -501,6 +504,39 @@ fn an_opencl_mode_argument_by_value_reflects_as_a_constant_buffer_of_its_type() 
         ]
     );
     assert_eq!(rows.len(), 6);
+    let by_value = |bindings: &[Binding]| -> Vec<String> {
+        (bindings.iter())
+            .filter(|b| b.buffer().is_some_and(BufferBinding::is_by_value))
+            .map(|b| b.name().to_owned())
+            .collect()
+    };
+    let d = descriptor(StageSource::Function(v.clone()), true);
+    let pipeline = d.reflection(&Budget::standard()).expect("reflection");
+    assert_eq!(by_value(pipeline.bindings()), ["k", "s"]);
+    let own = (v
+        .function
+        .reflection(&Budget::standard())
+        .expect("reflection"))
+    .expect("a kernel's");
+    assert_eq!(by_value(own.bindings()), ["k", "s"]);
+    let constant =
+        (own.bindings().iter()).map(|b| b.buffer().is_some_and(BufferBinding::is_constant));
+    assert_eq!(constant.collect::<Vec<_>>(), [false, true, true]);
+    // A stage compiled from a decode its library's entries share, as a runtime's device compiles
+    // every one, says it too: the code it copies has no metadata.
+    let mut inputs = LowerInputs::new();
+    inputs.open_cl_mode = true;
+    let compiled = compile_stage_from(
+        &v,
+        device("moltenvk-m3").profile(),
+        InputsFrom::Given(&inputs),
+        &StageEntries::new(),
+        &mut Meter::new(&Budget::standard()),
+    )
+    .expect("compiled from a shared decode");
+    let made = descriptor(StageSource::Compiled(compiled), true);
+    let made = made.reflection(&Budget::standard()).expect("reflection");
+    assert_eq!(by_value(made.bindings()), ["k", "s"]);
     device("moltenvk-m3")
         .compile_compute_pipeline(
             &descriptor(StageSource::Function(v), true),

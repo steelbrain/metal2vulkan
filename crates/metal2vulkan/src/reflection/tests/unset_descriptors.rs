@@ -49,10 +49,19 @@ fn function(library: &Library, name: &str, constants: &[(u32, DataType, &[u8])])
     StageSource::Function(f)
 }
 
-/// The descriptor's buffers among `lines`, the bindings of a stage.
+/// The descriptor's buffers among `lines`, the bindings of a stage. None is an argument of the
+/// function, so none is constant or passed by value: Metal's `isConstantBuffer` is `NO` for both
+/// `vertexBuffer.N` and `stageInBuffer.N`.
 fn listed(bindings: &[super::Binding], prefix: &str) -> Vec<String> {
     let of_the_descriptor = bindings.iter().filter(|b| b.name().starts_with(prefix));
-    of_the_descriptor.map(binding).collect()
+    of_the_descriptor
+        .inspect(|b| {
+            let buffer = b.buffer().expect("a descriptor buffer");
+            assert!(!buffer.is_constant(), "{}: constant", b.name());
+            assert!(!buffer.is_by_value(), "{}: by value", b.name());
+        })
+        .map(binding)
+        .collect()
 }
 
 /// The lines [`listed`] answers for the buffers `made`.

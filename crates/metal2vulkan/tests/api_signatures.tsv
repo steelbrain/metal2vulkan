@@ -2729,6 +2729,7 @@ field	metal2vulkan::vk::SamplerDesc.mipmap_mode	pub mipmap_mode: SamplerMipmapMo
 field	metal2vulkan::vk::SpecializationMapEntry.constant_id	pub constant_id: u32
 field	metal2vulkan::vk::SpecializationMapEntry.offset	pub offset: u32
 field	metal2vulkan::vk::SpecializationMapEntry.size	pub size: u32
+fn	metal2vulkan-air::abi::by_value_arguments	pub fn by_value_arguments(module: &Module, func: FuncId, meter: &mut Meter) -> Result<Vec<u32>, Error>
 fn	metal2vulkan-air::abi::data_type_is	pub fn data_type_is(m: &Module, ty: DataType, ir: TypeId) -> bool
 fn	metal2vulkan-air::abi::decode	pub fn decode(module: &Module, pointees: &PointeeTable, meter: &mut Meter) -> Result<AirAbi, Error>
 fn	metal2vulkan-air::bitcode::decode_module	pub fn decode_module(stream: &[u8], opts: DecodeOptions, meter: &mut Meter) -> Result<ModuleTables, Error>
@@ -7288,6 +7289,8 @@ method	metal2vulkan::reflection::BufferBinding::buffer_data_size	pub fn buffer_d
 method	metal2vulkan::reflection::BufferBinding::buffer_data_type	pub fn buffer_data_type(&self) -> DataType
 method	metal2vulkan::reflection::BufferBinding::buffer_pointer_type	pub fn buffer_pointer_type(&self) -> Option<PointerType<'_>>
 method	metal2vulkan::reflection::BufferBinding::buffer_struct_type	pub fn buffer_struct_type(&self) -> Option<StructType<'_>>
+method	metal2vulkan::reflection::BufferBinding::is_by_value	pub fn is_by_value(&self) -> bool
+method	metal2vulkan::reflection::BufferBinding::is_constant	pub fn is_constant(&self) -> bool
 method	metal2vulkan::reflection::ComputePipelineReflection::bindings	pub fn bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::FunctionConstant::data_type	pub fn data_type(&self) -> DataType
 method	metal2vulkan::reflection::FunctionConstant::index	pub fn index(&self) -> u32

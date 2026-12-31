@@ -99,8 +99,8 @@ mod linked_tests;
 mod tests;
 
 pub(crate) use derive::{
-    bindings, needs_resolution, read_attributes, specialization_decides_reads, specialized_reads,
-    with_program_scope, Channel, UnspecializedReads,
+    bindings, by_value, needs_resolution, read_attributes, specialization_decides_reads,
+    specialized_reads, with_program_scope, Channel, UnspecializedReads,
 };
 pub(crate) use function::{
     entry_properties, intersection_properties, metallib_constants, metallib_properties,
@@ -157,7 +157,8 @@ pub(crate) fn function_reflection(
 ) -> Result<FunctionReflection, Error> {
     let answer = |ep: &air::abi::EntryPoint, decoded: &air::Decoded, m: &mut Meter| {
         let structs = &decoded.abi.structs;
-        let list = |ep| bindings(ep, structs, Channel::Library, &BTreeSet::new());
+        let by_value = by_value(decoded, ep, m)?;
+        let list = |ep| bindings(ep, structs, Channel::Library, &BTreeSet::new(), &by_value);
         let own = list(ep)?;
         // The library lists what a fragment function reads at program scope only behind a binding
         // of its own.
@@ -332,7 +333,15 @@ fn descriptor_buffers(
             element_is_argument_buffer: false,
             element: TypeDetail::Plain,
         };
-        let buffer = BufferBinding::new(4, stride, DataType::Struct, pointer, Vec::new());
+        let buffer = BufferBinding::new(
+            4,
+            stride,
+            false,
+            false,
+            DataType::Struct,
+            pointer,
+            Vec::new(),
+        );
         out.push(Binding::new(
             format!("{prefix}.{n}"),
             BindingType::Buffer,
@@ -619,6 +628,8 @@ impl ObjectPayloadBinding {
 pub struct BufferBinding {
     pub(crate) alignment: u64,
     pub(crate) data_size: u64,
+    pub(crate) constant: bool,
+    pub(crate) by_value: bool,
     pub(crate) data_type: DataType,
     pub(crate) pointer: PointerBody,
     pub(crate) structs: Vec<StructBody>,
@@ -628,6 +639,8 @@ impl BufferBinding {
     pub(crate) fn new(
         alignment: u64,
         data_size: u64,
+        constant: bool,
+        by_value: bool,
         data_type: DataType,
         pointer: PointerBody,
         structs: Vec<StructBody>,
@@ -635,6 +648,8 @@ impl BufferBinding {
         BufferBinding {
             alignment,
             data_size,
+            constant,
+            by_value,
             data_type,
             pointer,
             structs,
@@ -652,6 +667,24 @@ impl BufferBinding {
     /// 0 is no length to bind it by.
     pub fn buffer_data_size(&self) -> u64 {
         self.data_size
+    }
+
+    /// Whether AIR puts this buffer in the constant address space. This includes arguments
+    /// passed by value. Use [`Self::is_by_value`] to distinguish those from constant pointers.
+    /// A read-only device pointer still belongs to the device address space. The implicit
+    /// buffers in vertex and stage input descriptors return false.
+    ///
+    /// On an M4, an OpenCL value's pointer reports `isConstantBuffer` as false on the original
+    /// function and true on the pipeline. This method reports AIR's address space in both cases.
+    pub fn is_constant(&self) -> bool {
+        self.constant
+    }
+
+    /// Whether the kernel takes this argument by value. Apple's OpenCL compiler describes a
+    /// scalar, vector or structure parameter with the `air.constant` role. A Metal kernel's
+    /// `constant T &` parameter refers to a buffer and returns false here.
+    pub fn is_by_value(&self) -> bool {
+        self.by_value
     }
 
     /// `bufferDataType`.
