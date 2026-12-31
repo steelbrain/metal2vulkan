@@ -1825,7 +1825,8 @@ for dependency in &pipeline.dependencies {
 - `interface.slots` holds every statically used Metal slot (`SlotRef`: stage, table, index): how
   the shader accesses it, and for a buffer the byte window it can touch. A buffer slot's `kind`
   says whether Metal binds a buffer, a visible-function table or an intersection function table
-  there.
+  there, and its `attributes_alone` that the shader reads the slot for the attributes it fetches
+  itself and for nothing else.
 - Under the identity domains (section 1) a buffer slot's `PushField::SlotGuestBase` is its
   address, the bound buffer's `gpuAddress` plus the bind offset (or the address of its
   `setBytes` copy, or of the consumer's nil buffer where nothing is bound), less 2^31, modulo

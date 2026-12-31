@@ -3640,6 +3640,7 @@ fn stage_interface(
                 } else {
                     BufferKind::Buffer
                 },
+                attributes_alone: false,
             }),
         );
     }

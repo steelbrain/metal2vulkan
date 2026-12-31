@@ -294,6 +294,7 @@ pub fn slot_interfaces(plan: &Plan) -> impl Iterator<Item = (SlotRef, SlotInterf
                 window: Window::Whole,
                 form: BufferForm::Descriptor,
                 kind: BufferKind::IntersectionFunctionTable,
+                attributes_alone: false,
             }),
         )
     })

@@ -424,6 +424,7 @@ mod serde_round_trips {
                 window: Window::Bounded { start: -8, len: 24 },
                 form: BufferForm::Descriptor,
                 kind: BufferKind::VisibleFunctionTable,
+                attributes_alone: true,
             }),
         );
         slots.insert(

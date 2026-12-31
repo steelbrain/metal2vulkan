@@ -1,6 +1,6 @@
 use super::{
     update_offset, BindingStride, DrawBinding, DrawPlace, FieldValue, OffsetLayout, OffsetUse,
-    FRAGMENT, VERTEX,
+    PulledBuffer, FRAGMENT, VERTEX,
 };
 use crate::hazard::Access;
 
@@ -16,6 +16,16 @@ fn indexes_offset_uses_by_stage_and_slot() {
             (DrawPlace::Push(12), VERTEX, FieldValue::BufferBounds(3)),
             (DrawPlace::Push(20), FRAGMENT, FieldValue::BufferBounds(3)),
             (DrawPlace::Push(28), VERTEX, FieldValue::Word(42)),
+            (
+                DrawPlace::Push(32),
+                VERTEX,
+                FieldValue::BufferAddress { slot: 5, mask: 0 },
+            ),
+            (
+                DrawPlace::Push(40),
+                FRAGMENT,
+                FieldValue::BufferAddress { slot: 5, mask: 0 },
+            ),
         ],
         &[(7, 4), (1, 3)].map(|(binding, index)| DrawBinding {
             binding,
@@ -25,8 +35,18 @@ fn indexes_offset_uses_by_stage_and_slot() {
             end: 16,
             per_vertex: true,
         }),
+        &[PulledBuffer { index: 5, mask: 3 }],
         &[(FRAGMENT, 3, Access::Read), (VERTEX, 4, Access::Write)],
     );
+    // The vertex function fetches attributes of 4 bytes from its slot 5.
+    assert!(matches!(
+        layout.uses(VERTEX, 5),
+        [OffsetUse::Address { at: 32, mask: 3 }]
+    ));
+    assert!(matches!(
+        layout.uses(FRAGMENT, 5),
+        [OffsetUse::Address { at: 40, mask: 0 }]
+    ));
     assert!(matches!(
         layout.uses(VERTEX, 4),
         [OffsetUse::Vertex {

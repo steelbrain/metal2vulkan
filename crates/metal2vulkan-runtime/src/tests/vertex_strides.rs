@@ -415,13 +415,16 @@ mod on_device {
     /// Bind offsets that are no multiple of the attribute's component size: a draw fetches from
     /// the multiple below, as an Apple M3 Max does (`vertex-offset-misaligned`), whether the offset
     /// comes with the buffer or alone, at a layout's own stride and at the bind's. Vulkan's vertex
-    /// input fetches at no other address (`VUID-vkCmdDraw-format-10389`).
+    /// input fetches at no other address (`VUID-vkCmdDraw-format-10389`), and the draw gives the
+    /// multiple below to a vertex function that fetches the attribute itself too, that of a state
+    /// made for indirect command buffers. The buffer ends where the last draw's last element does,
+    /// so a fetch checked against the bytes past the offset itself would read zero there.
     #[test]
     fn every_device_rounds_a_vertex_bind_s_offset_down_to_the_component() {
         let library = library(&engine_dir().join("icb_render_stride_template.ll"));
         const OFFSETS: [u64; 6] = [0, 1, 2, 3, 5, 7];
         // Byte `b` holds `0x10 + b`, so an element names the bytes read.
-        let bytes: Vec<u8> = (0x10..0x50).collect();
+        let bytes: Vec<u8> = (0x10..0x24).collect();
         each_device(|name, _, device| {
             for (format, size) in [
                 (VertexFormat::UInt, 4),
@@ -437,9 +440,13 @@ mod on_device {
                         want.extend([u32::from_le_bytes(element), v]);
                     }
                 }
-                for (stride, alone) in [(Some(4), false), (Some(4), true), (None, false)] {
-                    let label = format!("{name}, {format:?}, stride {stride:?}, alone {alone}");
-                    let mut d = descriptor(&library, ENTRY, false);
+                let binds = [(Some(4), false), (Some(4), true), (None, false)];
+                let forms = binds.map(|bind| [(bind, false), (bind, true)]);
+                for ((stride, alone), pulled) in forms.into_iter().flatten() {
+                    let label = format!(
+                        "{name}, {format:?}, stride {stride:?}, alone {alone}, pulled {pulled}"
+                    );
+                    let mut d = descriptor(&library, ENTRY, pulled);
                     let v = d.vertex_descriptor.as_mut().expect("a descriptor");
                     v.attributes.get_mut(&0).expect("attribute").format = format;
                     v.layouts.get_mut(&ATTRIBUTES).expect("layout").stride = stride;
@@ -468,12 +475,33 @@ mod on_device {
                             );
                         }
                     });
-                    assert!(!in_shader, "{label}: vertex input fetches");
+                    assert_eq!(in_shader, pulled, "{label}");
                     let got = first_words(&out, want.len());
                     assert_eq!(got, want, "{label}: each vertex's element and id");
                 }
             }
             println!("{name}: each bind offset rounded down to the component");
+        });
+    }
+
+    /// A draw rounds the offset of a buffer the shader reads for its attributes alone, and of no
+    /// other: a vertex function that takes the buffer as its argument too reads the argument at the
+    /// offset itself.
+    #[test]
+    fn every_device_rounds_no_offset_of_a_buffer_an_argument_takes_too() {
+        let library = library(&engine_dir().join("icb_render_stride_template.ll"));
+        each_device(|name, _, device| {
+            for (index, rounded) in [(ATTRIBUTES, vec![(ATTRIBUTES, 3)]), (0, vec![])] {
+                let mut d = descriptor(&library, ENTRY, true);
+                let v = d.vertex_descriptor.as_mut().expect("a descriptor");
+                let layout = v.layouts.remove(&ATTRIBUTES).expect("layout");
+                v.layouts.insert(index, layout);
+                v.attributes.get_mut(&0).expect("attribute").buffer_index = index;
+                let state = state(name, &device, &d);
+                let pulled = state.inner.compiled.draws.pulled.iter();
+                let masks: Vec<_> = pulled.map(|pulled| (pulled.index, pulled.mask)).collect();
+                assert_eq!(masks, rounded, "{name}: attributes from buffer {index}");
+            }
         });
     }
 }

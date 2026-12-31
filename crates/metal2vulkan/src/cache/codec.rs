@@ -1058,7 +1058,7 @@ codec_struct! {
         max_tessellation_factor, partition_mode, factor_format, factor_step_function,
         output_winding_order, control_point_index_type, factor_scale_enabled,
     }
-    BufferSlot { access, window, form, kind }
+    BufferSlot { access, window, form, kind, attributes_alone }
     TextureSlot {
         texture_type, sampled_type, depth_compare, access, storage, declared_format, rows,
     }

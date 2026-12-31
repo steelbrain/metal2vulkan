@@ -133,6 +133,14 @@ pub struct BufferSlot {
     /// words. Metal binds each with its own call, and its API validation stops a dispatch whose
     /// slot holds the other kind.
     pub kind: BufferKind,
+    /// The shader reads the slot for its attributes alone, which it fetches itself
+    /// (`VertexInputState::pulled`, a kernel's `[[stage_in]]`), and the function has no argument
+    /// there. A consumer can then bind the slot as it binds a fixed-function vertex buffer:
+    /// at an offset rounded down to the attributes' alignment, and read in the range of the
+    /// vertices drawn. `false` where an argument, or an element of an array of buffers, takes the
+    /// slot too.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub attributes_alone: bool,
 }
 
 /// What a buffer slot holds: the function's parameter at its index in the AIR ABI (`air.buffer`,

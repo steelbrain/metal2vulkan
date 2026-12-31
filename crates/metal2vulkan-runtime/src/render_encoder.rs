@@ -83,7 +83,7 @@ use crate::device::Core;
 use crate::drawn_clears;
 use crate::dynamic::{line_width, needed, Several, MAX_VIEWPORTS};
 use crate::encoder::{
-    check_alignment, check_arguments, check_bicubic, check_read_planes, check_read_write,
+    bounds, check_alignment, check_arguments, check_bicubic, check_read_planes, check_read_write,
     check_usage, recording, usage_refused, Resource, ResourceUsage, BUFFER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
@@ -114,8 +114,8 @@ use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
     BindingStride, DepthClip, DrawBinding, DrawPlace, Draws, Fold, IdPlace, OffsetLayout,
-    OffsetUse, Polygon, Raster, RenderCompiled, RenderPipelineState, FRAGMENT, MESH, OBJECT,
-    TABLES, VERTEX,
+    OffsetUse, Polygon, PulledBuffer, Raster, RenderCompiled, RenderPipelineState, FRAGMENT, MESH,
+    OBJECT, TABLES, VERTEX,
 };
 use crate::restart::PrimitiveRestart;
 use crate::ring::Placed;
@@ -12396,6 +12396,34 @@ fn fill_push(
             // No render content is lowered under `LoweringInputs::texture_rows` (the runtime
             // README, Known gaps of textures): its draws reach every texture's image.
             FieldValue::TextureRows(_) => {}
+        }
+    }
+    // Vertex input fetches from the bind's offset rounded down to the component
+    // ([`vertex_range`]), and so does a vertex function that fetches the attributes itself.
+    for &PulledBuffer { index, mask } in &draws.pulled {
+        let Some(Bound::Buffer { buffer, offset, .. }) = tables[VERTEX].buffers.get(index as usize)
+        else {
+            continue;
+        };
+        let from = offset & !mask;
+        if from == *offset {
+            continue;
+        }
+        for &(place, table, value) in &draws.fields {
+            let word = match value {
+                FieldValue::BufferAddress { slot, .. } if (table, slot) == (VERTEX, index) => {
+                    address_word(buffer.gpu_address().wrapping_add(from)).to_le_bytes()
+                }
+                FieldValue::BufferBounds(slot) if (table, slot) == (VERTEX, index) => {
+                    bounds(buffer.length(), from)
+                }
+                _ => continue,
+            };
+            let (bytes, at) = match place {
+                DrawPlace::Push(offset) => (&mut *push, offset as usize),
+                DrawPlace::Block(of, offset) => (&mut blocks[of], offset as usize),
+            };
+            bytes[at..at + 8].copy_from_slice(&word);
         }
     }
 }

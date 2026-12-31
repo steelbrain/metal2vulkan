@@ -2279,6 +2279,7 @@ field	metal2vulkan::pipeline::BlendState.dst_color	pub dst_color: vk::BlendFacto
 field	metal2vulkan::pipeline::BlendState.src_alpha	pub src_alpha: vk::BlendFactor
 field	metal2vulkan::pipeline::BlendState.src_color	pub src_color: vk::BlendFactor
 field	metal2vulkan::pipeline::BufferSlot.access	pub access: AccessSet
+field	metal2vulkan::pipeline::BufferSlot.attributes_alone	pub attributes_alone: bool
 field	metal2vulkan::pipeline::BufferSlot.form	pub form: BufferForm
 field	metal2vulkan::pipeline::BufferSlot.kind	pub kind: BufferKind
 field	metal2vulkan::pipeline::BufferSlot.window	pub window: Window

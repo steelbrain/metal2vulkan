@@ -170,6 +170,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         bicubic: Vec::new(),
         levels: Vec::new(),
         bindings: Vec::new(),
+        pulled: Vec::new(),
         strides: false,
         mesh_records: false,
         blend_color_order: Default::default(),

@@ -89,7 +89,8 @@ pub(super) fn shared_access(access: AccessSet) -> AccessSet {
 
 /// The artifact's statement of every source buffer with a slot of its own: a read-only `Whole` slot
 /// of its Metal vertex-buffer index, in its chosen form, which the consumer binds like any other
-/// buffer slot of the stage. A shared source buffer is its slot's
+/// buffer slot of the stage, and which nothing but the fetch reads
+/// ([`BufferSlot::attributes_alone`]). A shared source buffer is its slot's
 /// [`crate::lower::select::SlotChoice`].
 pub fn slot_interfaces(plan: &AccessPlan) -> impl Iterator<Item = (SlotRef, SlotInterface)> + '_ {
     plan.pulled.iter().filter_map(|p| match p.reach {
@@ -103,6 +104,7 @@ pub fn slot_interfaces(plan: &AccessPlan) -> impl Iterator<Item = (SlotRef, Slot
                     SlotLowering::Psb { .. } => BufferForm::Psb,
                 },
                 kind: BufferKind::Buffer,
+                attributes_alone: true,
             }),
         )),
         Reach::Shared { .. } => None,

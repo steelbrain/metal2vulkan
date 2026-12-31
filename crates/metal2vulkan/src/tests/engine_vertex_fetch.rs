@@ -182,7 +182,8 @@ fn bindings_of(a: &FunctionArtifact, b: u32) -> Vec<vk::DescriptorType> {
 }
 
 /// Every step compiles and validates on every profile, and the artifact carries the slots, push
-/// fields and builtins the fetch reads: each source buffer read whole at its device address.
+/// fields and builtins the fetch reads: each source buffer read whole at its device address, for
+/// the attributes alone.
 #[test]
 fn pulled_attributes_compile_and_state_their_inputs() {
     let bc = fixture();
@@ -206,6 +207,7 @@ fn pulled_attributes_compile_and_state_their_inputs() {
                         Some(SlotInterface::Buffer(s)) if s.access == AccessSet::READ
                             && s.window == Window::Whole
                             && s.form == BufferForm::Psb
+                            && s.attributes_alone
                     ),
                     "{what} {b}: {:?}",
                     a.interface.slots.get(&slot(b))
@@ -356,7 +358,8 @@ fn integer_formats_feed_float_attributes() {
 
 /// A source buffer whose Metal index is also the function's `scale` argument reads through the
 /// argument's slot. The slot is one, read `Whole` at its device address (alone, `scale` is a
-/// `Bounded` window), read-only, with the address the fetch reads.
+/// `Bounded` window), read-only, with the address the fetch reads, and it states that it is not the
+/// attributes' alone.
 #[test]
 fn a_source_buffer_shares_its_arguments_slot() {
     let bc = fixture();
@@ -365,7 +368,7 @@ fn a_source_buffer_shares_its_arguments_slot() {
         let alone = compile_with(&bc, &p, all_pulled(1)).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let scale = buffer_slot(&alone, 1).expect("scale's slot");
         assert!(
-            matches!(scale.window, Window::Bounded { start: 0, .. }),
+            matches!(scale.window, Window::Bounded { start: 0, .. }) && !scale.attributes_alone,
             "{stem}: {scale:?}"
         );
         for rate in [1, 3] {
@@ -377,7 +380,8 @@ fn a_source_buffer_shares_its_arguments_slot() {
             assert!(
                 s.is_some_and(|s| s.access == AccessSet::READ
                     && s.window == Window::Whole
-                    && s.form == BufferForm::Psb),
+                    && s.form == BufferForm::Psb
+                    && !s.attributes_alone),
                 "{what}: {s:?}"
             );
             assert_eq!(buffer_slot(&a, 0), None, "{what}: buffer 0 is not read");

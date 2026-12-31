@@ -92,6 +92,7 @@ use ash::vk;
 use metal2vulkan::cache::{Hash256, VariantKey};
 use metal2vulkan::device::EnabledCaps;
 use metal2vulkan::library::FunctionCompileKey;
+use metal2vulkan::metal::vertex::vertex_alignment;
 use metal2vulkan::metal::{
     BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
 };
@@ -267,8 +268,15 @@ impl OffsetLayout {
     pub(crate) fn new(
         fields: &[(DrawPlace, usize, FieldValue)],
         bindings: &[DrawBinding],
+        pulled: &[PulledBuffer],
         buffers: &[(usize, u32, Access)],
     ) -> Self {
+        // An offset a draw rounds down is one the fast path leaves, as one it refuses.
+        let rounds = |table: usize, slot: u32| {
+            (pulled.iter())
+                .find(|pulled| table == VERTEX && pulled.index == slot)
+                .map_or(0, |pulled| pulled.mask)
+        };
         let mut uses: Vec<_> = fields
             .iter()
             .filter_map(|&(place, table, value)| {
@@ -280,7 +288,7 @@ impl OffsetLayout {
                         slot,
                         OffsetUse::Address {
                             at: at as usize,
-                            mask,
+                            mask: mask | rounds(table, slot),
                         },
                     ),
                     FieldValue::BufferBounds(slot) => (slot, OffsetUse::Bounds(at as usize)),
@@ -498,6 +506,16 @@ pub(crate) struct DrawBinding {
     pub(crate) per_vertex: bool,
 }
 
+/// A vertex buffer the vertex function of a content fetches attributes from itself, and reads for
+/// nothing else (`BufferSlot::attributes_alone`).
+#[derive(Clone, Copy)]
+pub(crate) struct PulledBuffer {
+    /// The vertex buffer index.
+    pub(crate) index: u32,
+    /// [`DrawBinding::mask`] of the attributes fetched there.
+    pub(crate) mask: u64,
+}
+
 /// Where a fixed-function vertex binding's stride comes from.
 #[derive(Clone, Copy)]
 pub(crate) enum BindingStride {
@@ -643,6 +661,12 @@ pub(crate) struct Draws {
     /// Each fixed-function vertex binding: its binding, the vertex buffer index it reads, and its
     /// stride.
     pub(crate) bindings: Vec<DrawBinding>,
+    /// The vertex buffers whose attributes the vertex function fetches itself
+    /// (`VertexInputState::pulled`) and which it reads for nothing else, in their order: a draw
+    /// gives it a bind's offset there rounded down, as vertex input fetches at one. None where the
+    /// function is post-tessellation, whose attributes no record on Metal reads at an offset off
+    /// their alignment.
+    pub(crate) pulled: Vec<PulledBuffer>,
     /// Whether a binding's stride is set per bind (`MTLBufferLayoutStrideDynamic`): the
     /// content's pipelines take every binding's stride as dynamic state
     /// (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`), and each draw binds its vertex buffers
@@ -847,6 +871,7 @@ impl Draws {
             bicubic: _,
             levels: _,
             bindings: _,
+            pulled: _,
             strides: _,
             blend_color_order: _,
             pushes_blend_color: _,
@@ -2771,6 +2796,7 @@ fn draws(
             }
         })
         .collect::<Vec<_>>();
+    let pulled = pulled(pipeline);
     let divided = (pipeline.vertex_input.bindings.iter()).any(|binding| binding.divisor != 1);
     // Only a fragment stage states them.
     let mut own_pixel: Vec<u32> = (pipeline.stages.iter())
@@ -2822,7 +2848,8 @@ fn draws(
             _ => true,
         });
     let pushed = blocks == [None; TABLES];
-    let offsets = pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
+    let offsets =
+        pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &pulled, &buffers)));
     let ids = pushed.then(|| Box::new(IdLayout::new(&fields, &usages, &in_place_textures)));
     let writes = pipeline.graphics.vertex_writes_memory || mesh && translated.writes_memory;
     let addresses_early =
@@ -2851,6 +2878,7 @@ fn draws(
         bicubic,
         levels,
         bindings,
+        pulled,
         strides: per_bind_strides(pipeline),
         reads_unbound: translated.reads_unbound_resources,
         blend_color_order: pipeline.graphics.blend_color_order,
@@ -2946,6 +2974,32 @@ fn attributes(pipeline: &RenderPipeline, binding: u32) -> (u32, u32) {
         end = end.max(attribute.offset.saturating_add(size));
     }
     (alignment, end)
+}
+
+/// [`Draws::pulled`] of `pipeline`.
+fn pulled(pipeline: &RenderPipeline) -> Vec<PulledBuffer> {
+    let alone = |index: u32| {
+        let slot = SlotRef {
+            stage: Stage::Vertex,
+            class: SlotClass::Buffer,
+            index,
+        };
+        matches!(
+            pipeline.interface.slots.get(&slot),
+            Some(SlotInterface::Buffer(buffer)) if buffer.attributes_alone
+        )
+    };
+    let mut pulled = BTreeMap::new();
+    for attribute in (pipeline.vertex_input.pulled.iter())
+        .filter(|a| pipeline.graphics.tessellation.is_none() && alone(a.buffer_index))
+    {
+        let index = attribute.buffer_index;
+        // Every format the shader fetches has a component or a packed word: link takes no other.
+        let alignment = vertex_alignment(attribute.format).unwrap_or(1);
+        let buffer = (pulled.entry(index)).or_insert(PulledBuffer { index, mask: 0 });
+        buffer.mask = buffer.mask.max(u64::from(alignment) - 1);
+    }
+    pulled.into_values().collect()
 }
 
 /// The table of `stage`'s slots in a state's draws, `None` for a stage no render state has.
