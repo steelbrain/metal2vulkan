@@ -98,9 +98,8 @@ fn a_buffer_without_its_types_name_answers_all_else() {
 /// The functions of a module in the form of Apple's OpenGL front end translate to the same words
 /// with no buffer's type named as with each named, and so with no texture's or attribute's type
 /// named. They translate, to words of their own, with no buffer's size, alignment or address space
-/// stated. Refused is the reflection of what no compiler is known to write: a buffer that names its
-/// type and states no size, threadgroup memory without one, and a texture and an attribute without
-/// a name, in which alone their type stands.
+/// stated. Refused is the reflection of what no compiler is known to write: a texture and an
+/// attribute without a name, in which alone their type stands.
 #[test]
 fn a_function_translates_without_its_types_names_and_sizes() {
     let named = text("metadata/open_gl_language");
@@ -115,10 +114,8 @@ fn a_function_translates_without_its_types_names_and_sizes() {
     ] {
         sizeless = without(&sizeless, BUFFERS, key);
     }
-    let named_sizeless = without(&named, BUFFERS, "air.arg_type_size");
-    let texts = [&named, &unnamed, &none_named, &sizeless, &named_sizeless];
-    let [named, unnamed, none_named, sizeless, named_sizeless] =
-        texts.map(|text| llvm_assemble_text(text));
+    let texts = [&named, &unnamed, &none_named, &sizeless];
+    let [named, unnamed, none_named, sizeless] = texts.map(|text| llvm_assemble_text(text));
     let floor = profile("runtime-floor").expect("profile");
     for entry in ["gl_vertex", "gl_cutout", "gl_cutout_edge", "gl_transform"] {
         let compiled = |bc: &[u8]| {
@@ -131,16 +128,74 @@ fn a_function_translates_without_its_types_names_and_sizes() {
         assert_eq!(compiled(&none_named), want, "{entry}, nothing named");
         compiled(&sizeless);
     }
-    for (bc, entry) in [
-        (&named_sizeless, "gl_vertex"),
-        (&sizeless, "gl_transform"),
-        (&none_named, "gl_cutout_edge"),
-    ] {
-        let library = Library::from_air(bc).expect("library");
-        let function = library.function(entry).expect("function");
-        match function.reflection(&Budget::standard()) {
-            Err(Error::Unsupported(u)) => assert_eq!(u.feature, Feature::Reflection, "{entry}"),
-            other => panic!("{entry}: {other:?}"),
+    let library = Library::from_air(&none_named).expect("library");
+    let function = library.function("gl_cutout_edge").expect("function");
+    match function.reflection(&Budget::standard()) {
+        Err(Error::Unsupported(u)) => assert_eq!(u.feature, Feature::Reflection),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A buffer and threadgroup memory answer 0 for the size and for the alignment their node leaves
+/// out, each without the other, whatever their type's name: Metal's answers on an M4. A `constant`
+/// buffer's least alignment is 4. The length `air.buffer_size` states, as Apple's OpenGL front end
+/// states a uniform block's, is not the size.
+#[test]
+fn a_size_and_an_alignment_nothing_states_are_0() {
+    let size = "!\"air.arg_type_size\", i32 16, ";
+    let align = "!\"air.arg_type_align_size\", i32 16, ";
+    let both = format!("{size}{align}");
+    for (space, least) in [(1, 0), (2, 4), (3, 0)] {
+        for name in ["float4", "uchar", "void"] {
+            for (stated, want) in [
+                ("", (0, 0)),
+                (size, (16, 0)),
+                (align, (0, 16)),
+                (&both, (16, 16)),
+            ] {
+                for length in ["", "!\"air.buffer_size\", i32 272, "] {
+                    if space == 3 && !length.is_empty() {
+                        continue;
+                    }
+                    let what = format!("space {space}, {name}, {length}{stated}");
+                    let access = if space == 2 { "read" } else { "read_write" };
+                    let text = format!(
+                        r#"target triple = "air64-apple-macosx11.0.0"
+define void @k(ptr addrspace({space}) %b, ptr addrspace(1) %o) {{
+  %v = load <4 x float>, ptr addrspace({space}) %b, align 16
+  store <4 x float> %v, ptr addrspace(1) %o, align 16
+  ret void
+}}
+!air.kernel = !{{!0}}
+!air.version = !{{!5}}
+!air.language_version = !{{!6}}
+!0 = !{{ptr @k, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4}}
+!3 = !{{i32 0, !"air.buffer", {length}!"air.location_index", i32 0, i32 1, !"air.{access}", !"air.address_space", i32 {space}, {stated}!"air.arg_type_name", !"{name}", !"air.arg_name", !"b"}}
+!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"o"}}
+!5 = !{{i32 2, i32 3, i32 0}}
+!6 = !{{!"Metal", i32 2, i32 3, i32 0}}
+"#
+                    );
+                    let library = Library::from_air(&llvm_assemble_text(&text)).expect(&what);
+                    let function = library.function("k").expect(&what);
+                    let reflection = function.reflection(&Budget::standard());
+                    let reflection = reflection.expect(&what).expect("present");
+                    let binding = &reflection.bindings()[0];
+                    let got = match binding.threadgroup() {
+                        Some(of) => (
+                            of.threadgroup_memory_data_size(),
+                            of.threadgroup_memory_alignment(),
+                        ),
+                        None => {
+                            let of = binding.buffer().expect("a buffer's fields");
+                            (of.buffer_data_size(), of.buffer_alignment())
+                        }
+                    };
+                    assert_eq!(got, (want.0, want.1.max(least)), "{what}");
+                }
+            }
         }
     }
 }
