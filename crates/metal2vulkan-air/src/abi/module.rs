@@ -46,6 +46,7 @@ enum Named {
     WorkingDirectory,
     RecordedSources,
     DebugCompileUnits,
+    GlPluginInfo,
 }
 
 const NAMED: &[(&str, Named)] = &[
@@ -80,6 +81,7 @@ const NAMED: &[(&str, Named)] = &[
     ("llvm_utils.workingdir", Named::WorkingDirectory),
     ("llvm_utils.sources", Named::RecordedSources),
     ("llvm.dbg.cu", Named::DebugCompileUnits),
+    ("gld.plugin_info", Named::GlPluginInfo),
 ];
 
 /// Decode every named list of `m`. Entries are decoded kernel, vertex, fragment, object, mesh,
@@ -135,6 +137,7 @@ pub(super) fn decode(
     // `agx.allow_mismatched_component_counts` stated as 1: the module's, so its producing
     // functions' (`EntryPoint::mismatched_component_counts`).
     let mut mismatched = false;
+    let linked = renderer_linked(m, &lists, &Site::module(), cx.meter)?;
     for &(kind, ops) in &lists {
         let site = Site::module();
         match kind {
@@ -143,20 +146,16 @@ pub(super) fn decode(
                 abi.air_version = Some(stated(ops, &site, "air.version", cx.meter, read)?);
             }
             Named::LanguageVersion => {
-                let key = "air.language_version";
-                let read = |id| {
-                    let mut n = Ops::node(m, id, site.clone())?;
-                    let language = match n.string(Some(key))? {
-                        b"Metal" => LanguageVersion::Metal,
-                        b"OpenGL GLSL" => LanguageVersion::OpenGl,
-                        b"OpenGL Program" => LanguageVersion::OpenGlProgram,
-                        _ => return Err(site.err(AbiError::BadValue, Some(key))),
-                    };
-                    version(n, key).map(language)
-                };
-                abi.language = Some(stated(ops, &site, key, cx.meter, read)?);
+                abi.language = Some(if linked {
+                    program_language(m, ops, &site, cx.meter)?
+                } else {
+                    let read = |id| language(m, id, &site);
+                    stated(ops, &site, "air.language_version", cx.meter, read)?
+                });
             }
-            Named::CompileOptions => abi.compile = compile_options(m, ops, &site, cx.meter)?,
+            Named::CompileOptions => {
+                abi.compile = compile_options(m, ops, &site, linked, cx.meter)?;
+            }
             Named::ModuleFlags => {
                 (abi.limits, mismatched) = module_flags(m, ops, &site, cx.meter)?;
             }
@@ -170,6 +169,21 @@ pub(super) fn decode(
                     if abi.producer.is_none() {
                         abi.producer = Some(kept_diag(producer, cx.meter)?);
                     }
+                }
+            }
+            // What the OpenGL code generator hands back to the OpenGL renderer that called it: a tag
+            // and opaque bytes. It states nothing of the function. An empty list is valid.
+            Named::GlPluginInfo => {
+                let key = Some("gld.plugin_info");
+                for &id in ops {
+                    cx.meter.tick(1)?;
+                    let mut n = Ops::node(m, id, site.clone())?;
+                    let tag = n.string(key)?;
+                    if tag != b"gld.plugin_return_data" {
+                        return Err(site.unknown(key, saw_str(tag)));
+                    }
+                    n.string(key)?;
+                    n.finish()?;
                 }
             }
             Named::SourceFileName => strings(m, ops, &site, "air.source_file_name", cx.meter)?,
@@ -374,6 +388,87 @@ fn stated<T: PartialEq>(
     Ok(value)
 }
 
+/// Whether Apple's OpenGL renderer linked functions of its own into a program's. It has them in Metal,
+/// so the module's lists then state what two compilers say. It is told from any other contradiction by
+/// the list of what the renderer's code generator returns ([`Named::GlPluginInfo`]), by its one entry
+/// point, which is the program's, and by a language of OpenGL's beside Metal. The entry point is a
+/// vertex or fragment function, or the kernel the renderer makes of a vertex or geometry shader to keep
+/// what it writes. The list is there without a node in such a kernel and in a post-tessellation vertex
+/// function, of which the generator returns nothing.
+fn renderer_linked(
+    m: &Module,
+    lists: &[(Named, &[MdId])],
+    site: &Site,
+    meter: &mut Meter,
+) -> Result<bool, Error> {
+    let (mut listed, mut other, mut entries) = (false, false, 0usize);
+    let (mut metal, mut opengl) = (false, false);
+    for &(kind, ops) in lists {
+        meter.tick(1)?;
+        match kind {
+            Named::GlPluginInfo => listed = true,
+            Named::Vertex | Named::Fragment | Named::Kernel => {
+                entries = entries.saturating_add(ops.len());
+            }
+            Named::Object
+            | Named::Mesh
+            | Named::Visible
+            | Named::Intersection
+            | Named::CoreImage => other |= !ops.is_empty(),
+            Named::LanguageVersion => {
+                for &id in ops {
+                    meter.tick(1)?;
+                    match language(m, id, site)? {
+                        LanguageVersion::Metal(_) => metal = true,
+                        LanguageVersion::OpenGl(_) | LanguageVersion::OpenGlProgram(_) => {
+                            opengl = true;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(listed && entries == 1 && !other && metal && opengl)
+}
+
+/// A node of `!air.language_version`.
+fn language(m: &Module, id: MdId, site: &Site) -> Result<LanguageVersion, Error> {
+    let key = "air.language_version";
+    let mut n = Ops::node(m, id, site.clone())?;
+    let language = match n.string(Some(key))? {
+        b"Metal" => LanguageVersion::Metal,
+        b"OpenGL GLSL" => LanguageVersion::OpenGl,
+        b"OpenGL Program" => LanguageVersion::OpenGlProgram,
+        _ => return Err(site.err(AbiError::BadValue, Some(key))),
+    };
+    version(n, key).map(language)
+}
+
+/// The language of a [`renderer_linked`] module's one entry point: the program's. Two languages of
+/// OpenGL's, or two versions of Metal, contradict each other there as anywhere.
+fn program_language(
+    m: &Module,
+    ops: &[MdId],
+    site: &Site,
+    meter: &mut Meter,
+) -> Result<LanguageVersion, Error> {
+    let bad = || site.err(AbiError::BadValue, Some("air.language_version"));
+    let (mut metal, mut opengl) = (None, None);
+    for &id in ops {
+        meter.tick(1)?;
+        let stated = language(m, id, site)?;
+        let of = match stated {
+            LanguageVersion::Metal(_) => &mut metal,
+            LanguageVersion::OpenGl(_) | LanguageVersion::OpenGlProgram(_) => &mut opengl,
+        };
+        if *of.get_or_insert(stated) != stated {
+            return Err(bad());
+        }
+    }
+    opengl.ok_or_else(bad)
+}
+
 /// The three numbers of a version, the rest of node `n` of the list `key`.
 fn version(mut n: Ops<'_>, key: &'static str) -> Result<Version, Error> {
     let key = Some(key);
@@ -393,11 +488,14 @@ fn version(mut n: Ops<'_>, key: &'static str) -> Result<Version, Error> {
 /// takes it (the conformance case `metadata-open-gl-program`: a product of `half`s reaches a 32-bit
 /// float attachment unrounded). The option decides which precision notes a color output takes and
 /// nothing the module computes, whose instructions carry their own flags. Framebuffer fetch both
-/// enabled and disabled is refused: the format gives neither precedence.
+/// enabled and disabled is refused: the format gives neither precedence. In a [`renderer_linked`]
+/// module (`linked`) the renderer's own functions state it enabled, so that it is disabled is what the
+/// program states.
 fn compile_options(
     m: &Module,
     ops: &[MdId],
     site: &Site,
+    linked: bool,
     meter: &mut Meter,
 ) -> Result<CompileOptions, Error> {
     let key = Some("air.compile_options");
@@ -428,10 +526,11 @@ fn compile_options(
             | b"air.compile.native_wide_vectors_disable" => continue,
             _ => return Err(site.unknown(key, saw_str(option))),
         };
-        if slot.is_some_and(|stated| stated != value) {
-            return Err(site.err(AbiError::BadValue, key));
-        }
-        *slot = Some(value);
+        *slot = match *slot {
+            Some(stated) if stated != value && linked => Some(false),
+            Some(stated) if stated != value => return Err(site.err(AbiError::BadValue, key)),
+            _ => Some(value),
+        };
     }
     Ok(c)
 }
