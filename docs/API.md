@@ -12,6 +12,9 @@ This guide walks the flow on the repository's own fixtures. Every `rust` block i
 runs (`tests/api_preview_example.rs` fails when a block here stops matching it). Sections 9 and 10
 also cover the runtime crate (`metal2vulkan-runtime`): the precision notes it carries and its deliberate
 differences from Metal. The runtime's own guide is [its README](../crates/metal2vulkan-runtime/README.md).
+For recovery after a refused commit, see
+[queues, command buffers and events](../crates/metal2vulkan-runtime/README.md#queues-command-buffers-and-events).
+`CommandBuffer::give_up` retires just that buffer. `CommandQueue::abandon` can end other work too.
 
 ## Stability
 

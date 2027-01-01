@@ -1685,6 +1685,72 @@ pub(crate) mod on_device {
         });
     }
 
+    /// One given up ends `NotRun` in its place alone. In a queue of one place its place comes free
+    /// again, without which the next command buffer's making never returned. In a queue where one
+    /// waits on an event ahead of it, and one is committed behind the place it was enqueued at, both
+    /// of those run, its handlers run after the first one's and before the second's, and what it
+    /// recorded and signals does not come. A second try and a commit after it are refused.
+    #[test]
+    fn every_device_gives_up_a_command_buffer_in_its_place_alone() {
+        each_device(|name, _, device| {
+            let mut arena = Arena::new(&device);
+            let (a, b, c) = (arena.buffer(), arena.buffer(), arena.buffer());
+            let filled = |queue: &CommandQueue, buffer: &Buffer, word: u32| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                fill(&command_buffer, buffer, word);
+                command_buffer
+            };
+            let single = device.new_command_queue(1).expect("a queue of one");
+            for n in 1..4 {
+                filled(&single, &a, 9).give_up().expect("given up");
+                let next = filled(&single, &b, n);
+                next.commit().expect("a commit");
+                finished(name, &next);
+                assert!(word(&a) != 9 && word(&b) == n, "{name}");
+            }
+
+            let (event, own) = (shared_event(&device), shared_event(&device));
+            let queue = queue(&device);
+            let order = Arc::new(Mutex::new(Vec::new()));
+            let told = |cb: &CommandBuffer, scheduled: u32, completed: u32| {
+                let (one, two) = (Arc::clone(&order), Arc::clone(&order));
+                (cb.add_scheduled_handler(move |_| lock(&one).push(scheduled))).expect("a handler");
+                (cb.add_completed_handler(move |_| lock(&two).push(completed))).expect("a handler");
+            };
+            let before = queue.command_buffer().expect("a command buffer");
+            (before.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            fill(&before, &a, 3);
+            told(&before, 1, 2);
+            let gone = filled(&queue, &c, 4);
+            (gone.encode_signal_event(own.as_event(), 1)).expect("a signal");
+            told(&gone, 3, 4);
+            let behind = filled(&queue, &b, 5);
+            told(&behind, 5, 6);
+            before.enqueue().expect("a place");
+            gone.enqueue().expect("a place");
+            before.commit().expect("a commit");
+            behind.commit().expect("a commit");
+            gone.give_up().expect("given up");
+            assert!(gone.give_up().is_err() && gone.commit().is_err(), "{name}");
+            assert_eq!(gone.status(), CommandBufferStatus::Committed, "{name}");
+            event.set_signaled_value(1);
+            for cb in [&behind, &gone, &before] {
+                finished(name, cb);
+            }
+            assert_eq!(gone.error(), Some(CommandBufferError::NotRun), "{name}");
+            assert_eq!((before.error(), behind.error()), (None, None), "{name}");
+            assert_eq!((word(&a), word(&b)), (3, 5), "{name}");
+            assert_ne!(word(&c), 4, "{name}");
+            assert_eq!(own.signaled_value(), 0, "{name}");
+            within("every handler", || lock(&order).len() == 6);
+            let told: Vec<_> = (lock(&order).iter().copied())
+                .filter(|&n| ![1, 5].contains(&n))
+                .collect();
+            assert_eq!(told, [2, 3, 4, 6], "{name}");
+            drop((a, b, c, arena, event, own, queue, single, device));
+        });
+    }
+
     /// A command buffer that takes no submission of its own sends the group its queue holds, so
     /// its completion waits only on submitted work: one with nothing for the GPU committed behind
     /// the group, and one ended `NotRun` by `abandon` while it waited behind the group on an event

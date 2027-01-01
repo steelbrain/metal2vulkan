@@ -6408,6 +6408,7 @@ method	metal2vulkan-runtime::CommandBuffer::encode_signal_event	pub fn encode_si
 method	metal2vulkan-runtime::CommandBuffer::encode_wait_for_event	pub fn encode_wait_for_event(&self, event: &Event, value: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::CommandBuffer::enqueue	pub fn enqueue(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::CommandBuffer::error	pub fn error(&self) -> Option<CommandBufferError>
+method	metal2vulkan-runtime::CommandBuffer::give_up	pub fn give_up(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::CommandBuffer::gpu_end_time	pub fn gpu_end_time(&self) -> u64
 method	metal2vulkan-runtime::CommandBuffer::gpu_start_time	pub fn gpu_start_time(&self) -> u64
 method	metal2vulkan-runtime::CommandBuffer::kernel_end_time	pub fn kernel_end_time(&self) -> u64

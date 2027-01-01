@@ -5932,6 +5932,12 @@ same colour with the larger mantissas.
   every later one that does, through
   barriers of their own or a command buffer's end barrier. Each Vulkan command buffer ends with a
   barrier, which orders it before the later ones on the device's one `VkQueue`.
+- If `commit` refuses a command buffer and the consumer will not retry it, the consumer can call
+  `CommandBuffer::give_up` before dropping it. This retires that command buffer in queue order
+  without running its commands or signalling its events. Its handlers run and its waiters return.
+  It keeps its enqueued place until retirement, or takes a place at the tail if never enqueued.
+  The error is `NotRun` unless the device or queue already ended it. Other command buffers keep
+  their work. The caller must still arrange any signals they depend on. End an open encoder first.
 - `CommandQueue::abandon` ends every command buffer of the queue held at an event wait or not yet
   scheduled with `NotRun` and runs its handlers, as a Mac drops a dead process's held work, each
   retiring in the queue's order. Segments already submitted still complete, and so does a group
