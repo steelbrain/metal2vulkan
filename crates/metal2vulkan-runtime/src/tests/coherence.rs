@@ -57,6 +57,8 @@
 //! - a command buffer's end, seen by `CommandBuffer::reached_end` before its status reads completed:
 //!   what it may write is flushed and invalidated before the first call that answers true returns,
 //!   and by no later one;
+//! - a settle whose invalidate failed: made again as an event's next value is seen, or as the
+//!   command buffer completes;
 //! - a glyph or tile upload's route, a blit of a sub-range of a 4 KiB Shared source the host
 //!   wrote, its rows no multiple of 64 bytes apart, into an R8 texture over a Shared buffer that
 //!   is also a render attachment: the source and the texture's buffer flushed before the
@@ -91,7 +93,7 @@ mod on_device {
     use crate::tests::draw::on_device as draw;
     use crate::tests::draw::on_device::{bytes_of, fixture, put, texels_of};
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
-    use crate::tests::layouts::{coherence_calls, Recording};
+    use crate::tests::layouts::{coherence_calls, fail_next_invalidate, Recording};
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -1414,6 +1416,106 @@ mod on_device {
                 calls(&after_seg2_event, &after_done),
                 [0; 9],
                 "{name}: split cb retirement skips duplicate settle after segment 2 event"
+            );
+        });
+    }
+
+    /// Under the view: an invalidate that failed leaves the command buffer's writes to be settled
+    /// again. One that failed as a shared event's value was seen is made again as the event's next
+    /// value is seen, and one that failed as an end was seen as the command buffer completes; the
+    /// completion behind a settle that went well makes none.
+    #[test]
+    fn every_device_opened_under_the_view_settles_again_what_a_failed_call_left() {
+        let _recording = Recording::start();
+        const LEN: u64 = 64;
+        each_device_under_the_view(|name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let handle = device.core().device.handle();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let block = (device.take_block(MemoryClass::Shared, 1)).expect("a block");
+            let buffer = (device.new_buffer(block.id, 0, LEN, Some(0))).expect("a buffer");
+            // The first fill, so the counted ones meet no first use.
+            fill(name, &queue, &buffer, 0..LEN, 1);
+            let event = shared_event(&device);
+            let widened = atoms(block.offset, LEN, atom);
+            let signalled = |value, filled: Option<u8>| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                if let Some(byte) = filled {
+                    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                    (encoder.fill_buffer(&buffer, 0..LEN, byte))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    encoder.end_encoding();
+                }
+                (command_buffer.encode_signal_event(event.as_event(), value)).expect("a signal");
+                command_buffer.commit().expect("a commit");
+                command_buffer
+            };
+
+            // The completion side held, so that each value and the end are seen in flight.
+            let before = counters.metrics();
+            let rounds = device.core().done.hold_rounds();
+            fail_next_invalidate(handle);
+            let filled = signalled(1, Some(0x51));
+            let first = (event.wait_until_signaled_value(1, PATIENCE)).expect("a wait");
+            let failed = counters.metrics();
+            let empty = signalled(2, None);
+            let second = (event.wait_until_signaled_value(2, PATIENCE)).expect("a wait");
+            let again = counters.metrics();
+            let bytes = bytes_of(&buffer);
+            drop(rounds);
+            finished(name, &filled);
+            finished(name, &empty);
+            let completed = counters.metrics();
+
+            let rounds = device.core().done.hold_rounds();
+            fail_next_invalidate(handle);
+            let ended = signalled(3, Some(0x52));
+            within("the end", || ended.reached_end());
+            let end_failed = counters.metrics();
+            drop(rounds);
+            finished(name, &ended);
+            let end_completed = counters.metrics();
+
+            assert!(first && second, "{name}: the values seen");
+            for command_buffer in [&filled, &empty, &ended] {
+                assert_eq!(command_buffer.error(), None, "{name}");
+            }
+            assert_eq!(
+                calls(&before, &failed),
+                [2, 2 * widened, 1, widened, 1, widened, 0, widened, 0],
+                "{name}: the settle that failed as the first value was seen"
+            );
+            assert_eq!(
+                calls(&failed, &again),
+                [1, widened, 1, widened, 0, 0, 0, widened, 0],
+                "{name}: the settle made again as the second value was seen"
+            );
+            assert!(
+                bytes.iter().all(|&byte| byte == 0x51),
+                "{name}: the fill's bytes past it"
+            );
+            assert_eq!(
+                calls(&again, &completed),
+                [0; 9],
+                "{name}: none at the completion behind it"
+            );
+            assert_eq!(
+                calls(&completed, &end_failed),
+                [2, 2 * widened, 1, widened, 1, widened, widened, 0, 0],
+                "{name}: the settle that failed as the end was seen"
+            );
+            assert_eq!(
+                calls(&end_failed, &end_completed),
+                [1, widened, 1, widened, 0, 0, widened, 0, 0],
+                "{name}: the settle made again at the completion"
+            );
+            assert!(
+                bytes_of(&buffer).iter().all(|&byte| byte == 0x52),
+                "{name}: the second fill's bytes past the completion"
             );
         });
     }

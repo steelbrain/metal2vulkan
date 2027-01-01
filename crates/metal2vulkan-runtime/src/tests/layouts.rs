@@ -247,6 +247,8 @@ struct Record {
     /// Each recorded device's `vkFlushMappedMemoryRanges` and `vkInvalidateMappedMemoryRanges`
     /// calls and their ranges' bytes ([`coherence_calls`]).
     coherence: HashMap<vk::Device, [u64; 4]>,
+    /// The devices whose next `vkInvalidateMappedMemoryRanges` fails ([`fail_next_invalidate`]).
+    failing_invalidates: HashSet<vk::Device>,
     /// The end of each memory's mapping where `vkMapMemory` named its size, `None` where it named
     /// `VK_WHOLE_SIZE`.
     mapped: HashMap<(vk::Device, vk::DeviceMemory), Option<u64>>,
@@ -584,6 +586,12 @@ pub(crate) fn left_in_feedback(device: vk::Device) -> usize {
 /// `u64::MAX` bytes. `None` for a device made while no [`Recording`] lived.
 pub(crate) fn coherence_calls(device: vk::Device) -> Option<[u64; 4]> {
     record().coherence.get(&device).copied()
+}
+
+/// The next `vkInvalidateMappedMemoryRanges` of `device`, made while a [`Recording`] lived, fails
+/// for want of host memory and does not reach the driver; those after it do.
+pub(crate) fn fail_next_invalidate(device: vk::Device) {
+    record().failing_invalidates.insert(device);
 }
 
 /// The queue create infos of the create info `device` was made with, in its order. `None` for a
@@ -1087,6 +1095,9 @@ unsafe extern "system" fn invalidate_mapped_memory_ranges(
     let driver = record().drivers[&device];
     // SAFETY: the caller's `count` ranges.
     mapped_call(device, 2, unsafe { slice(ranges, count) });
+    if record().failing_invalidates.remove(&device) {
+        return vk::Result::ERROR_OUT_OF_HOST_MEMORY;
+    }
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.invalidate_mapped_memory_ranges)(device, count, ranges) }
 }
