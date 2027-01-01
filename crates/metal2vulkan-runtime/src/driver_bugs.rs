@@ -581,8 +581,9 @@ const ROWS: &[Row] = rows! {
     // rate alone (`force_disable_vrs`). A Radeon RX 550 loses none in any form, nor does lavapipe;
     // no other Radeon was run. No fixed driver is known, so the range is the whole of the driver,
     // the cards without the fault too, which its ID does not tell apart. There every fragment
-    // module declares the mask (`crate::each_pixel`), and a pass that clears begins behind that
-    // barrier (`crate::render_encoder`).
+    // module declares the mask (`crate::each_pixel`), and a pass that clears a small target draws
+    // the clear itself by such a module (`crate::drawn_clears`), of which none was lost in 32,000
+    // steps, or begins behind that barrier (`crate::render_encoder`).
     DriverBug {
         bug: DriverBug::UnblendedBetweenBlends,
         driver: vk::DriverId::MESA_RADV,

@@ -40,6 +40,7 @@ mod deferred;
 mod depth_stencil;
 mod device;
 mod dgc;
+mod drawn_clears;
 mod driver_bugs;
 mod dynamic;
 mod each_pixel;

@@ -9934,18 +9934,40 @@ cache is answered compile-required on both.
   samples another level or slice of one waits. Without unified image layouts it gains nothing, as
   each pass moves its attachments.
 - On a driver of the driver-bug row `floor::DriverBug::UnblendedBetweenBlends`
-  (`src/driver_bugs.rs`: RADV, every version), such a pass that clears a colour of one sample begins
-  behind a barrier where a draw since the last barrier blends (`Metrics::pass_start_barriers`): an
-  execution barrier between colour writes, which makes nothing visible and has no other stage wait.
-  No other driver takes one here. There a blended draw can blend, at a few texels, over what lay
-  under an unblended draw ahead of it, where an earlier blended draw over the same pixels, into any
-  target, still runs; and the driver clears a small target by an unblended draw of its own. A plain
-  Vulkan program (`crates/metal2vulkan-devtools/examples/lost_clear_repro`) shows it on a Radeon
-  780M at Mesa 26.3.2 in 197 to 200 of 200 steps, and behind the barrier in 2 of 32,000 (Known gaps
-  of render encoders); an RX 550 is right. On that 780M at 800 MHz the barrier adds 6.4% to 55
-  passes of 8 to 512 texels a side, each a clear and three blended draws over the whole target: 1.2
-  µs a pass, and nothing at its full clock. An RX 7900 XTX loses the clear in 2 to 6 of 200 steps,
-  and in none of 200 behind the barrier.
+  (`src/driver_bugs.rs`: RADV, every version), such a pass that clears a colour of one sample, where
+  a draw since the last barrier blends, makes the clear itself: the attachment's load is
+  `DONT_CARE`, and the first thing its rendering holds is a draw of the runtime's own that writes
+  the clear colour over the whole render area into that attachment alone (`src/drawn_clears.rs`,
+  `Metrics::clears_drawn`). There a blended draw can blend, at a few texels, over what lay under an
+  unblended draw ahead of it, where an earlier blended draw over the same pixels, into any target,
+  still runs, if the driver shades the unblended one 2x2 pixels at a time; and it makes the clear of
+  an image of one sample and at most 512x512 texels by such a draw, as it keeps no compression for
+  one (`radv_image_use_fast_clear_for_image_early`, `radv_image.c`, Mesa 26.3.2). The 512x512 is
+  that bound and no measurement of ours. The runtime's draw declares the coverage mask, as below,
+  and is shaded by the pixel. In a plain Vulkan program
+  (`crates/metal2vulkan-devtools/examples/lost_clear_repro` holds the case) the driver's clear is
+  lost on a Radeon 780M at Mesa 26.3.2 in 197 to 200 of 200 steps, and one drawn so in 0 of 32,000;
+  on an RX 7900 XTX in 2 to 6 of 200; an RX 550 is right. No other driver takes such a draw, nor
+  does a device without unified image layouts, an RX 550 among them: there each pass moves its
+  target back by a barrier, which orders the blended draw. The draw costs less than the driver's
+  clear up to 64 texels a side, and 0.1 to 0.2 µs of GPU time more at 256 and 512: 1.56, 23.3 and
+  91.5 µs for a pass of 64, 256 and 512 texels a side with four blended draws, against 1.79, 23.1
+  and 91.4, on that 780M at 800 MHz. Its pipelines, one for each set of attachment formats and each
+  colour a state made for that set blends into, are made with that state's own `VkPipeline`, on the
+  thread that makes it, at most 64 a device, so that no encoder makes one: a clear is lost only
+  under a draw that blends.
+- A pass whose clear that draw doesn't take begins behind a barrier in its place
+  (`Metrics::pass_start_barriers`): an execution barrier between colour writes, which makes nothing
+  visible and has no other stage wait. Those are a larger image, a pass of several layers, one whose
+  format Metal holds in two planes, one on a device without the attachment feedback loop, a colour
+  that no state of the pass's formats blends into (an integer format's, or a pass's with no such
+  state), and one past the 64 pipelines. Behind the barrier the driver's own clear can still be
+  lost, rarely (Known gaps of render encoders). Behind a barrier that makes writes visible, as a
+  pass that shares an image with one before it has, none was in 70,000 steps on that 780M. A larger
+  image waits because the driver makes a clear of any size by such a draw where it keeps no
+  compression for the image, as for a linear one, or clears less than all of it
+  (`radv_can_fast_clear_color` and `emit_color_clear`, `radv_meta_clear.c`), and Vulkan has no way
+  to ask which it does.
 - On such a driver every fragment function's module declares the coverage mask as an input that it
   does not read (`src/each_pixel.rs`), so that the three draws are right inside one pass. The
   unblended draw that is lost is one whose fragment function takes nothing that varies between
@@ -10660,11 +10682,12 @@ cache is answered compile-required on both.
   the draw. Intel's Windows driver reports 7. A colour of a format the device does not blend, or an
   `RGB10A8_2P_XR10` alpha plane, past them is refused as it is on a device with neither read.
 - On RADV (measured on a Radeon 780M at Mesa 26.3.2), a blended draw can still blend at a few texels
-  over what its target held before the clear its pass began with, though the pass begins behind the
-  barrier of the row `floor::DriverBug::UnblendedBetweenBlends` (Render encoders): in a plain Vulkan
-  program 2 of 32,000 steps lost the clear behind it, where 197 to 200 of 200 did without it. The
-  driver clears a small target by a draw of its own that it shades 2x2 pixels at a time, and Vulkan
-  has no way to ask it for another.
+  over what its target held before the clear its pass began with, where the runtime leaves the clear
+  to the driver and puts the barrier of the row `floor::DriverBug::UnblendedBetweenBlends` before it
+  (Render encoders): in a plain Vulkan program 2 of 32,000 steps lost an 8x8 target's clear behind
+  that barrier. It takes a clear the driver makes by a draw of its own, which it shades 2x2 pixels
+  at a time: a pass of several layers, or a larger image the driver keeps no compression for. Vulkan
+  has no way to ask it for another clear.
 - The bound of 128 ranges of bytes a segment's commands are told apart by is fixed, the same on every
   device, as each copy between two such encoders is compared with every range held (a copy with no
   rendering open before it is compared with none). That comparing does not show in the time to

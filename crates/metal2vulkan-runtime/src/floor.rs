@@ -1777,9 +1777,12 @@ pub enum DriverBug {
     /// between fragments, which the driver shades 2x2 pixels at a time. Measured at Mesa 26.3.2 on
     /// a Radeon 780M and an RX 7900 XTX; a Radeon RX 550 is right. There every fragment module
     /// declares the coverage mask as an input it does not read, for which the driver shades each
-    /// pixel; and a pass that clears a colour of one sample and would begin with no barrier begins
-    /// behind one, an execution barrier alone, where a blended draw stands before it with no
-    /// barrier since ([`Metrics::pass_start_barriers`](crate::Metrics::pass_start_barriers)).
+    /// pixel; and where a blended draw stands before a pass that clears a colour of one sample,
+    /// with no barrier since, the pass makes the clear of an image of at most 512x512 texels, into
+    /// which a state of its formats blends, by a first draw of the runtime's own
+    /// ([`Metrics::clears_drawn`](crate::Metrics::clears_drawn)), and begins behind an execution
+    /// barrier for any other
+    /// ([`Metrics::pass_start_barriers`](crate::Metrics::pass_start_barriers)).
     UnblendedBetweenBlends,
     /// Mesa's Intel and Radeon drivers (`VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA`,
     /// `VK_DRIVER_ID_MESA_RADV`), from 26.2.0 to 26.2.6 and at 26.3.0: the compiler takes the largest

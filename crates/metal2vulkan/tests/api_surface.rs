@@ -321,6 +321,8 @@ surface! {
         struct AstcUnpackBlock E;
         enum OwnKernel N;
         fn own_draw;
+        fn own_clear_draw;
+        struct ClearPush E;
         fn own_ycbcr_draw;
         fn own_level_draw;
         fn own_stencil_draw;

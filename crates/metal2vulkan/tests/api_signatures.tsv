@@ -115,6 +115,7 @@ assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::SRGB_AT	pub const SRGB_AT: 
 assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::TEXELS_AT	pub const TEXELS_AT: u32
 assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::TEXEL_ROW_AT	pub const TEXEL_ROW_AT: u32
 assoc-const	metal2vulkan::pipeline::AstcUnpackBlock::TEXEL_SLICE_AT	pub const TEXEL_SLICE_AT: u32
+assoc-const	metal2vulkan::pipeline::ClearPush::BYTES	pub const BYTES: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::CAPACITY_AT	pub const CAPACITY_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	pub const COUNTS_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::FIRST_AT	pub const FIRST_AT: u32
@@ -302,6 +303,7 @@ assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::SRGB_AT	56
 assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::TEXELS_AT	16
 assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::TEXEL_ROW_AT	24
 assoc-const-value	metal2vulkan::pipeline::AstcUnpackBlock::TEXEL_SLICE_AT	28
+assoc-const-value	metal2vulkan::pipeline::ClearPush::BYTES	16
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::CAPACITY_AT	8
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	20
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::FIRST_AT	16
@@ -2836,6 +2838,7 @@ fn	metal2vulkan::pipeline::grid_tile	pub fn grid_tile(threads: [u32; 3]) -> [u32
 fn	metal2vulkan::pipeline::heap_unused_while_pending	pub fn heap_unused_while_pending(p: &DeviceProfile) -> bool
 fn	metal2vulkan::pipeline::in_place_word	pub const fn in_place_word(index: u32, color: u32) -> u32
 fn	metal2vulkan::pipeline::nonuniform_region_bytes	pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
+fn	metal2vulkan::pipeline::own_clear_draw	pub fn own_clear_draw(color: u32, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_draw	pub fn own_draw(write: SampleWrite, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_kernel	pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error>
 fn	metal2vulkan::pipeline::own_level_draw	pub fn own_level_draw(source: LevelSource, texels: LevelTexels, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
@@ -3295,6 +3298,7 @@ macro-member	metal2vulkan-runtime::Metrics::calibration_nanos	calibration_nanos:
 macro-member	metal2vulkan-runtime::Metrics::calibrations	calibrations: u64 = Calibrations,
 macro-member	metal2vulkan-runtime::Metrics::chroma_contents	chroma_contents: u64 = ChromaContents,
 macro-member	metal2vulkan-runtime::Metrics::chroma_launches	chroma_launches: u64 = ChromaLaunches,
+macro-member	metal2vulkan-runtime::Metrics::clears_drawn	clears_drawn: u64 = ClearsDrawn,
 macro-member	metal2vulkan-runtime::Metrics::colorless_attachment_reads	colorless_attachment_reads: u64 = ColorlessAttachmentReads,
 macro-member	metal2vulkan-runtime::Metrics::command_buffers_out_of_memory	command_buffers_out_of_memory: u64 = CommandBuffersOutOfMemory,
 macro-member	metal2vulkan-runtime::Metrics::commit_lock_wait_max_nanos	commit_lock_wait_max_nanos: u64 = CommitLockWaitMaxNanos,
@@ -7695,6 +7699,7 @@ struct	metal2vulkan::pipeline::AliasView	#[cfg_attr(feature = "serde", derive(se
 struct	metal2vulkan::pipeline::AstcUnpackBlock	#[derive(Clone, Copy, Debug)] pub struct AstcUnpackBlock
 struct	metal2vulkan::pipeline::BlendState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BlendState
 struct	metal2vulkan::pipeline::BufferSlot	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BufferSlot
+struct	metal2vulkan::pipeline::ClearPush	#[derive(Clone, Copy, Debug)] pub struct ClearPush
 struct	metal2vulkan::pipeline::ColorAttachmentDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentDescriptor
 struct	metal2vulkan::pipeline::ColorAttachmentState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentState
 struct	metal2vulkan::pipeline::CombinedSampler	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct CombinedSampler

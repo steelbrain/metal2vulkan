@@ -58,6 +58,7 @@ use crate::command_functions::Stated;
 use crate::constants::Constants;
 use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall};
 use crate::device::{lock, Core};
+use crate::drawn_clears;
 use crate::each_pixel::each_pixel;
 use crate::encoder::{
     stepped_lengths, threadgroup_length, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
@@ -4438,6 +4439,7 @@ impl RenderCompiled {
         inputs: bool,
     ) -> Result<vk::Pipeline, Error> {
         use vk::GraphicsPipelineLibraryFlagsEXT as L;
+        self.clears_ahead();
         let stages = self.stages_of(inputs, words);
         if !self.core.capabilities.pipeline_libraries {
             return self.create(stages, topology, raster, inputs, L::empty());
@@ -4469,6 +4471,24 @@ impl RenderCompiled {
             }
         }
         self.link(&libraries, inputs)
+    }
+
+    /// Makes the draws that clear the colours the content blends into, for the passes it draws in
+    /// ([`crate::drawn_clears`]).
+    fn clears_ahead(&self) {
+        let fixed = &self.fixed;
+        let plain = fixed.samples == vk::SampleCountFlags::TYPE_1
+            && fixed.planes == 0
+            && fixed.values.is_none();
+        if !fixed.blended || !plain {
+            return;
+        }
+        let others = [fixed.depth, fixed.stencil];
+        for (color, blend) in (0..).zip(&fixed.blends) {
+            if blend.blend_enable == vk::TRUE && !blend.color_write_mask.is_empty() {
+                drawn_clears::make(&self.core, &fixed.colors, others, color);
+            }
+        }
     }
 
     /// Whether the content has a fragment function's stage.

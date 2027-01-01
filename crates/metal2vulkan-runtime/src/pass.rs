@@ -1616,7 +1616,8 @@ impl Pass {
     /// Records `vkCmdBeginRendering` of the pass into `command`; `resumed`, again after the
     /// encoder ended it early, loading what it stored. Where the pass clears its depth apart
     /// ([`clears_apart`](Self::clears_apart)), the first begin comes after the rendering that does
-    /// ([`clear_apart`](Self::clear_apart)).
+    /// ([`clear_apart`](Self::clear_apart)). The colours of `drawn`, one bit an index, it leaves
+    /// undefined for a draw that clears them (`crate::drawn_clears`).
     ///
     /// # Safety
     ///
@@ -1627,6 +1628,7 @@ impl Pass {
         device: &ash::Device,
         command: vk::CommandBuffer,
         resumed: bool,
+        drawn: u8,
     ) {
         if let Some(objects) = self.rendered_objects() {
             // SAFETY: as the caller states.
@@ -1637,9 +1639,12 @@ impl Pass {
         let mut colors = [vk::RenderingAttachmentInfo::default(); MAX_COLOR_ATTACHMENTS];
         let mut count = self.colors.len() + self.planes.len();
         let targets = (self.colors.iter().map(Option::as_ref)).chain(self.planes.iter().map(Some));
-        for (info, target) in colors.iter_mut().zip(targets) {
+        for (at, (info, target)) in colors.iter_mut().zip(targets).enumerate() {
             if let Some(target) = target {
                 *info = target.info(resumed);
+                if drawn >> at & 1 == 1 {
+                    info.load_op = vk::AttachmentLoadOp::DONT_CARE;
+                }
             }
         }
         if let Some(values) = &self.values {

@@ -20,9 +20,10 @@
 //! fragments: in all but the last. So a driver of the row that takes no notice of the declaration
 //! any more fails here, on a card with the fault.
 //!
-//! And what waits: the row's barrier stands before a pass that clears behind one that blends, and
-//! before no other. A pass that clears behind one that blends nothing, one that loads, and one
-//! behind a barrier since the blend begin with none.
+//! And what waits: a pass that clears behind one that blends draws a small target's clear itself
+//! (`crate::drawn_clears`) and begins with no barrier; one that clears a larger target, or renders
+//! through render pass objects, begins behind the row's barrier. A pass that clears behind one that
+//! blends nothing, one that loads, and one behind a barrier since the blend begin with none.
 
 use crate::floor::DriverBug;
 use crate::tests::command::on_device::{dispatched_on, each_device_with, ran};
@@ -185,7 +186,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !29 = !{i32 1, !"air.fragment_input", !"generated(5colorDv4_f)", !"air.center", !"air.perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"color"}
 "#;
 
-fn with_the_row() -> DeviceOptions {
+pub(super) fn with_the_row() -> DeviceOptions {
     DeviceOptions {
         driver_bugs: &[DriverBug::UnblendedBetweenBlends],
         // The row once, on a driver that has it too.
@@ -195,14 +196,14 @@ fn with_the_row() -> DeviceOptions {
 }
 
 /// What one device draws with into targets of one format.
-struct Kit<'a> {
-    name: &'a str,
-    format: PixelFormat,
-    device: &'a Device,
-    queue: CommandQueue,
+pub(super) struct Kit<'a> {
+    pub(super) name: &'a str,
+    pub(super) format: PixelFormat,
+    pub(super) device: &'a Device,
+    pub(super) queue: CommandQueue,
     /// The rectangle, its colour sampled: blended, and stored as it is.
     blended: RenderPipelineState,
-    stored: RenderPipelineState,
+    pub(super) stored: RenderPipelineState,
     /// A draw of the whole target that stores the clear's colour, by each function of [`WHOLE`].
     whole: [RenderPipelineState; WHOLE.len()],
     /// A texture of one texel of the clear's colour, and an argument buffer that holds it.
@@ -312,7 +313,7 @@ impl<'a> Kit<'a> {
     }
 
     /// The rectangle within the outermost texels, of colour `color`.
-    fn rectangle(
+    pub(super) fn rectangle(
         &self,
         encoder: &mut RenderCommandEncoder,
         state: &RenderPipelineState,
@@ -346,7 +347,13 @@ impl<'a> Kit<'a> {
     }
 
     /// A pass into target `at` that draws the rectangle through `state`.
-    fn pass(&self, command_buffer: &CommandBuffer, at: usize, load: LoadAction, color: usize) {
+    pub(super) fn pass(
+        &self,
+        command_buffer: &CommandBuffer,
+        at: usize,
+        load: LoadAction,
+        color: usize,
+    ) {
         self.pass_of(command_buffer, at, load, (&self.blended, color));
     }
 
@@ -429,7 +436,7 @@ impl<'a> Kit<'a> {
     }
 }
 
-fn each(options: fn() -> DeviceOptions, run: impl Fn(&Kit)) {
+pub(super) fn each(options: fn() -> DeviceOptions, run: impl Fn(&Kit)) {
     each_device_with(options, |name, _, device| {
         (device.grant_indices(IndexClass::Texture, FIRST, 8)).expect("a grant");
         for format in FORMATS {
@@ -485,7 +492,9 @@ fn a_blended_draw_lies_over_the_clear_of_its_pass_in_the_next_command_buffer() {
 
 /// The row's barrier, counted in `Metrics::pass_start_barriers` of a command buffer's second pass,
 /// where `Metrics::passes_apart` counts a pass that began with none: on a device that has the row
-/// before a clear behind a blend alone, on every other before none.
+/// before a clear behind a blend alone, on every other before none. Where passes are dynamic
+/// renderings a small target's clear is the pass's first draw in place of it, counted in
+/// `Metrics::clears_drawn`, and a larger one's waits.
 fn waits(kit: &Kit) {
     let core = kit.device.core();
     // Without unified image layouts each pass moves its target, by a barrier of its own.
@@ -493,30 +502,45 @@ fn waits(kit: &Kit) {
         return;
     }
     let row = core.has_bug(DriverBug::UnblendedBetweenBlends);
-    let counted = |what: &str, waits: bool, encode: &dyn Fn(&CommandBuffer)| {
+    let drawn = row && core.capabilities.feedback_loop;
+    let counted = |what: &str, (waits, draws): (bool, bool), encode: &dyn Fn(&CommandBuffer)| {
         let counts = || {
-            let metrics = kit.device.counters().metrics();
-            [metrics.pass_start_barriers, metrics.passes_apart]
+            let m = kit.device.counters().metrics();
+            [m.pass_start_barriers, m.passes_apart, m.clears_drawn]
         };
         let before = counts();
         let command_buffer = kit.queue.command_buffer().expect("a command buffer");
         encode(&command_buffer);
         ran(kit.name, &command_buffer);
         let after = counts();
-        let got = [after[0] - before[0], after[1] - before[1]];
-        let want = [u64::from(waits), u64::from(!waits)];
-        assert_eq!(got, want, "{}: {what}: barriers, passes apart", kit.name);
+        let got: [u64; 3] = std::array::from_fn(|at| after[at] - before[at]);
+        let want = [waits, !waits, draws].map(u64::from);
+        let what = format!("{}: {what}", kit.name);
+        assert_eq!(got, want, "{what}: barriers, passes apart, clears drawn");
     };
     let (clear, load) = (LoadAction::Clear, LoadAction::Load);
-    counted("a clear behind a blend", row, &|cb| {
+    counted("a clear behind a blend", (row && !drawn, drawn), &|cb| {
         kit.pass(cb, 0, clear, 0);
         kit.pass(cb, 1, clear, 0);
     });
-    counted("a load behind a blend", false, &|cb| {
+    let mut d = TextureDescriptor::new(TextureType::Type2D, kit.format, 520, 520);
+    d.usage = TextureUsage::RENDER_TARGET;
+    d.storage_mode = StorageMode::Private;
+    let large = (kit.device.new_texture(&d, Some(FIRST + 7))).expect("a large target");
+    // Out of its undefined layout first.
+    let first = kit.queue.command_buffer().expect("a command buffer");
+    let pass = begun(&large, clear);
+    (first.render_command_encoder(&pass).expect("a pass")).end_encoding();
+    ran(kit.name, &first);
+    counted("a large clear behind a blend", (row, false), &|cb| {
+        kit.pass(cb, 0, clear, 0);
+        (cb.render_command_encoder(&pass).expect("a pass")).end_encoding();
+    });
+    counted("a load behind a blend", (false, false), &|cb| {
         kit.pass(cb, 0, clear, 0);
         kit.pass(cb, 1, load, 0);
     });
-    counted("a clear behind no blend", false, &|cb| {
+    counted("a clear behind no blend", (false, false), &|cb| {
         kit.pass_of(cb, 0, clear, (&kit.stored, 0));
         kit.pass(cb, 1, clear, 0);
     });
@@ -530,6 +554,7 @@ fn a_pass_that_clears_behind_a_blend_waits_on_a_driver_of_the_row_alone() {
 #[test]
 fn with_the_row_a_pass_that_clears_behind_a_blend_waits_and_no_other() {
     each(with_the_row, waits);
+    each(without_the_loop, waits);
 }
 
 /// The draws of a pass of [`over_a_draw`].
@@ -610,7 +635,7 @@ fn with_the_row_a_blended_draw_lies_over_an_unblended_draw_of_its_pass() {
 }
 
 /// The row on a device without the attachment feedback loop, whose passes are render pass objects.
-fn without_the_loop() -> DeviceOptions {
+pub(super) fn without_the_loop() -> DeviceOptions {
     DeviceOptions {
         without: &[ash::ext::attachment_feedback_loop_layout::NAME],
         ..with_the_row()

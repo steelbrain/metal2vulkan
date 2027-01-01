@@ -148,6 +148,15 @@ mod on_device {
         });
     }
 
+    /// The `VkPipeline`s the first state that blends into a colour has made beside its own:
+    /// the draw of that colour's clear, on a driver of the row that draws one
+    /// (`crate::drawn_clears`).
+    fn clears_ahead(device: &Device) -> u64 {
+        let core = device.core();
+        let row = core.has_bug(crate::floor::DriverBug::UnblendedBetweenBlends);
+        u64::from(row && core.capabilities.feedback_loop)
+    }
+
     #[test]
     fn every_device_shares_a_render_content_among_its_states() {
         let library = library();
@@ -198,9 +207,13 @@ mod on_device {
                 let before = counters.metrics();
                 let c = state(name, &device, d);
                 let (lowered, pipelines) = made(&before, &counters.metrics());
+                let ahead = match *other {
+                    "blended" => clears_ahead(&device),
+                    _ => 0,
+                };
                 assert_eq!(
                     pipelines,
-                    forms(&device),
+                    forms(&device) + ahead,
                     "{name}: {other}: its own pipeline"
                 );
                 assert!(lowered <= 2, "{name}: {other}: at most two lowerings");

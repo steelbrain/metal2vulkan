@@ -2,7 +2,8 @@
 //! [`own_draw`]), built from no Metal function. Each has the interface every function the
 //! translator compiles has: the pipeline layout's one push range, which holds the module's one
 //! field at offset 0, the device address (`u64`) of its parameter block in memory the consumer
-//! writes for the dispatch or draw ([`PushField::ArgumentTableAddress`]). A kernel is a compute
+//! writes for the dispatch or draw ([`PushField::ArgumentTableAddress`]), but for
+//! [`own_clear_draw`]'s, which takes its colour there ([`ClearPush`]). A kernel is a compute
 //! stage, entry point `main`, dispatched with the workgroups the kernel names; one names no
 //! descriptor but [`OwnKernel::SamplesToBytes`], which reads set 1's sampled-image array, and
 //! [`OwnKernel::YCbCrStore`], which reads it and writes set 1's storage-image array. The push range
@@ -10,6 +11,7 @@
 //! ([`PushField::OwnBlock`]).
 
 mod astc;
+mod clears;
 mod converted;
 mod dispatches;
 mod levels;
@@ -18,6 +20,7 @@ mod stencils;
 mod visibility;
 
 pub use astc::AstcUnpackBlock;
+pub use clears::{own_clear_draw, ClearPush};
 pub(crate) use converted::plane_texels;
 pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
 pub use dispatches::RangeDispatches;

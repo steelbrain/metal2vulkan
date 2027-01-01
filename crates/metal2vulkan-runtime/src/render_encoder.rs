@@ -80,6 +80,7 @@ use crate::counters::{home_moves, Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::depth_stencil::{DepthStencilState, Face, Tests};
 use crate::device::Core;
+use crate::drawn_clears;
 use crate::dynamic::{line_width, needed, Several, MAX_VIEWPORTS};
 use crate::encoder::{
     check_alignment, check_arguments, check_bicubic, check_read_planes, check_read_write,
@@ -10553,7 +10554,11 @@ impl RenderCommandEncoder {
             building.count(waits);
         }
         if away.is_empty() && early.is_none() && self.beside() {
-            match self.clears_behind_a_blend() {
+            // Of the clears that may be lost, those the pass draws itself need no barrier.
+            let lost = self.clears_behind_a_blend()
+                && drawn_clears::drawn(&drawn_clears::clears(&self.core, &self.pass))
+                    != self.pass.cleared_colors();
+            match lost {
                 true => self.building().order_colors(command),
                 false => self.building().count(Metric::PassesApart),
             }
@@ -10582,14 +10587,30 @@ impl RenderCommandEncoder {
         if self.begun {
             return;
         }
+        // Asked before the pass's first barrier, behind which no blended draw is known to run. The
+        // draws are looked up behind it: one that is made stays, so each that spared the pass the
+        // row's barrier is found.
+        let behind = self.clears_behind_a_blend();
         self.flush_away();
+        let clears = behind
+            .then(|| drawn_clears::clears(&self.core, &self.pass))
+            .filter(|clears| drawn_clears::drawn(clears) != 0);
         self.begun = true;
         // A secondary inherits the rendering. Its primary begins it in execute_secondary.
         if !self.secondary {
+            let drawn = clears.as_ref().map_or(0, drawn_clears::drawn);
             // SAFETY: the command buffer records outside any rendering and keeps each texture
             // until it retires. The first barrier or a move to the feedback layout placed
             // each attachment and stand-in in the layout the pass names.
-            unsafe { self.pass.begin(&self.core.device, self.command, false) };
+            unsafe { (self.pass).begin(&self.core.device, self.command, false, drawn) };
+            if let Some(clears) = &clears {
+                let building = recording(&mut self.building);
+                // SAFETY: the rendering began just now, those colours of it undefined.
+                unsafe {
+                    drawn_clears::record(building, &self.core, self.command, &self.pass, clears)
+                };
+                self.reset_draw_state();
+            }
             if self.pass.clears_apart {
                 let building = recording(&mut self.building);
                 building.count(Metric::OtherBarriers);
@@ -10657,7 +10678,7 @@ impl RenderCommandEncoder {
             };
         } else {
             // SAFETY: the same primary, recording inline. Commit will report the failed end.
-            unsafe { self.pass.begin(device, primary, false) };
+            unsafe { self.pass.begin(device, primary, false, 0) };
         }
         // A resume records inline. Executing the secondary left the primary's state undefined.
         self.reset_draw_state();
@@ -10905,7 +10926,7 @@ impl RenderCommandEncoder {
         // texture until it retires; each attachment stays in the layout the pass renders it in,
         // and what `record` recorded orders itself after the rendering and before the next by
         // barriers of its own.
-        unsafe { self.pass.begin(&core.device, self.command, true) };
+        unsafe { self.pass.begin(&core.device, self.command, true, 0) };
         if recorded.is_ok() {
             (self.owed, self.pixel_owed, self.wrote) = (false, false, false);
             (self.read_alone, self.sampled_alone) = (0, 0);

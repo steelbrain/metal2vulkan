@@ -584,6 +584,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   Metal counterpart (the runtime's save and restore of a multisample texture's contents): a 24-bit
   depth's code in the low bits of its word (`SampleAspect::Depth24`), and a 32-bit float depth's bits
   (`SampleAspect::Depth32`, which a blit's copy out of such a depth takes too).
+- **A pass's clear made by a draw**, for a consumer whose driver's own clear won't do.
+  `pipeline::own_clear_draw(color, profile)`: the same vertex stage, and a fragment stage that
+  writes one colour of four floats into color attachment `color` alone, whose format is no integer
+  one. The colour itself is the push field at offset 0 (`ClearPush`, 16 bytes), and no address.
 - **A kernel's bound buffers** (`DeviceProfile::binds_kernel_buffers`). Under the identity
   domains, on a device that answers this query, a kernel reaches each buffer argument through a
   storage buffer of set 0 bound over that buffer, not at its address. The descriptor covers the

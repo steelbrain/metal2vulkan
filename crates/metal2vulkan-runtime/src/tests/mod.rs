@@ -93,6 +93,8 @@ mod dma_bufs;
 pub(crate) mod draw;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod drawn_again;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod drawn_clears;
 mod driver_bugs;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod dynamic;

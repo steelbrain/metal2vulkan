@@ -15,15 +15,17 @@
 use crate::cache::Key;
 use crate::counters::{FirstUse, Gauge, OWN};
 use crate::device::{lock, Core};
+use crate::each_pixel::each_pixel;
 use crate::error::Error;
+use crate::pass::MAX_COLOR_ATTACHMENTS;
 use crate::pipeline::made_through_cache;
 use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan::pipeline::{
-    own_draw, own_kernel, own_level_draw, own_stencil_draw, own_ycbcr_draw, LevelSource,
-    LevelTexels, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes, SampleWrite, TexelBytes,
-    YCbCrDraw,
+    own_clear_draw, own_draw, own_kernel, own_level_draw, own_stencil_draw, own_ycbcr_draw,
+    LevelSource, LevelTexels, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes, SampleWrite,
+    TexelBytes, YCbCrDraw,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -45,6 +47,39 @@ type LevelKey = (LevelSource, vk::Format, LevelTexels);
 /// What a draw that stores a bit of a fragment function's stencil outputs is made for: the format
 /// of the stencil attachment, and its samples.
 type StencilKey = (vk::Format, vk::SampleCountFlags);
+
+/// What a draw that clears a colour of a pass is made for ([`crate::drawn_clears`]): the formats of
+/// the pass's attachments, one sample each, and which color attachment it writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ClearKey {
+    /// As `Pass::formats`, undefined past its last.
+    colors: [vk::Format; MAX_COLOR_ATTACHMENTS],
+    count: u8,
+    depth: vk::Format,
+    stencil: vk::Format,
+    color: u8,
+}
+
+/// How many such draws a device makes: a pass past them keeps its load's clear.
+pub(crate) const CLEAR_DRAWS: usize = 64;
+
+impl ClearKey {
+    /// The draw into color attachment `color` of a rendering of `colors`, at most
+    /// [`MAX_COLOR_ATTACHMENTS`], and of `depth` and `stencil`, undefined for none.
+    pub(crate) fn new(
+        colors: &[vk::Format],
+        [depth, stencil]: [vk::Format; 2],
+        color: u8,
+    ) -> ClearKey {
+        ClearKey {
+            colors: std::array::from_fn(|at| colors.get(at).copied().unwrap_or_default()),
+            count: colors.len() as u8,
+            depth,
+            stencil,
+            color,
+        }
+    }
+}
 
 impl DrawKey {
     /// The draws that write one region of the attachment, each its bit ([`SampleBytes::BIT_AT`],
@@ -155,6 +190,10 @@ pub(crate) struct OwnKernels {
     ycbcr: Mutex<Vec<(YCbCrDraw, [vk::ShaderModule; 2], vk::Pipeline)>>,
     levels: Mutex<Vec<(LevelKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
     stencils: Mutex<Vec<(StencilKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
+    /// At most [`CLEAR_DRAWS`].
+    clears: Mutex<Vec<(ClearKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
+    /// Held by the thread that makes one of `clears`.
+    making_clear: Mutex<()>,
     /// Made at the first use ([`OwnKernels::reads`]).
     reads: Mutex<Option<Reads>>,
 }
@@ -350,6 +389,9 @@ struct DrawStates<'a> {
     /// What the states differ by among the pipelines of one pair of modules: the format of the
     /// attachment it renders into, undefined where the modules state it, and its samples.
     of: (vk::Format, vk::SampleCountFlags),
+    /// Where it writes one color attachment and leaves the rendering's others as they are, which,
+    /// and the format of each of the rendering's attachments.
+    alone: Option<(u8, &'a [vk::Format])>,
     multisample: vk::PipelineMultisampleStateCreateInfo<'a>,
     depth_stencil: vk::PipelineDepthStencilStateCreateInfo<'a>,
     /// The formats of the attachments it renders into.
@@ -360,7 +402,7 @@ struct DrawStates<'a> {
 }
 
 /// The pipeline of one draw of the runtime's own, of `words`, with its two modules: one triangle
-/// with no vertex input, every colour attachment written whole and unblended.
+/// with no vertex input, every colour attachment written whole and unblended, or one alone.
 ///
 /// Err: [`Error::Vulkan`] where a module or the pipeline cannot be made.
 fn draw_pipeline(
@@ -400,7 +442,12 @@ fn draw_pipeline(
         .line_width(1.0);
     let written = vk::PipelineColorBlendAttachmentState::default()
         .color_write_mask(vk::ColorComponentFlags::RGBA);
-    let written = vec![written; states.rendering.color_attachment_count as usize];
+    let written: Vec<_> = (0..states.rendering.color_attachment_count)
+        .map(|at| match states.alone {
+            Some((color, _)) if u32::from(color) != at => Default::default(),
+            _ => written,
+        })
+        .collect();
     let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&written);
     let dynamic = [
         &[vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR][..],
@@ -423,9 +470,12 @@ fn draw_pipeline(
         .push_next(&mut rendering);
     let call = "vkCreateGraphicsPipelines";
     let (format, samples) = states.of;
-    let key = (Key::of(&words.vertex).with(Key::of(&words.fragment)))
+    let mut key = (Key::of(&words.vertex).with(Key::of(&words.fragment)))
         .and(format.as_raw() as u64)
         .and(u64::from(samples.as_raw()));
+    for format in states.alone.iter().flat_map(|(_, formats)| *formats) {
+        key = key.and(format.as_raw() as u64);
+    }
     let pipeline = made_through_cache(core, &OWN, Some(key), call, |cache, feedback| {
         let info = info.push_next(feedback);
         // SAFETY: the modules, the layout and the cache are the device's; the rendering's formats
@@ -526,6 +576,7 @@ impl OwnKernels {
         };
         let states = DrawStates {
             of: (key.format, key.samples),
+            alone: None,
             multisample,
             depth_stencil,
             rendering,
@@ -563,6 +614,7 @@ impl OwnKernels {
         };
         let states = DrawStates {
             of: (vk::Format::UNDEFINED, vk::SampleCountFlags::TYPE_1),
+            alone: None,
             multisample: vk::PipelineMultisampleStateCreateInfo::default()
                 .rasterization_samples(vk::SampleCountFlags::TYPE_1),
             depth_stencil: vk::PipelineDepthStencilStateCreateInfo::default(),
@@ -593,6 +645,7 @@ impl OwnKernels {
         let formats = [format];
         let states = DrawStates {
             of: (format, vk::SampleCountFlags::TYPE_1),
+            alone: None,
             multisample: vk::PipelineMultisampleStateCreateInfo::default()
                 .rasterization_samples(vk::SampleCountFlags::TYPE_1),
             depth_stencil: vk::PipelineDepthStencilStateCreateInfo::default(),
@@ -624,6 +677,7 @@ impl OwnKernels {
             .map_err(Error::translation)?;
         let states = DrawStates {
             of: key,
+            alone: None,
             multisample: vk::PipelineMultisampleStateCreateInfo::default()
                 .rasterization_samples(samples)
                 .sample_shading_enable(multisampled)
@@ -640,6 +694,53 @@ impl OwnKernels {
         list.push((key, modules, pipeline));
         waited(core, began);
         Ok(pipeline)
+    }
+
+    /// The pipeline of the draw that clears the colour `key` names, null where none was made
+    /// ([`make_clear_draw`](Self::make_clear_draw)): a lookup, which waits for no make.
+    pub(crate) fn clear_draw(&self, key: &ClearKey) -> vk::Pipeline {
+        (lock(&self.clears).iter())
+            .find(|(held, ..)| held == key)
+            .map_or(vk::Pipeline::null(), |&(_, _, pipeline)| pipeline)
+    }
+
+    /// Makes [`clear_draw`](Self::clear_draw)'s pipeline of `key` where it is not made, one past
+    /// [`CLEAR_DRAWS`] never: a draw that writes that color attachment whole, unblended, with the
+    /// colour in the push range (`metal2vulkan::pipeline::own_clear_draw`), and no other, tests and
+    /// writes neither depth nor stencil, and is shaded by the pixel (`crate::each_pixel`). One
+    /// thread makes at a time.
+    ///
+    /// Err: as [`draw`](Self::draw).
+    pub(crate) fn make_clear_draw(&self, core: &Core, key: ClearKey) -> Result<(), Error> {
+        let _making = lock(&self.making_clear);
+        if self.clear_draw(&key) != vk::Pipeline::null() || lock(&self.clears).len() == CLEAR_DRAWS
+        {
+            return Ok(());
+        }
+        let mut words = own_clear_draw(key.color.into(), core.translator.profile())
+            .map_err(Error::translation)?;
+        words.fragment = each_pixel(words.fragment);
+        let colors = &key.colors[..usize::from(key.count)];
+        let formats = [colors, &[key.depth, key.stencil]].concat();
+        let states = DrawStates {
+            of: (
+                key.colors[usize::from(key.color)],
+                vk::SampleCountFlags::TYPE_1,
+            ),
+            alone: Some((key.color, &formats)),
+            multisample: vk::PipelineMultisampleStateCreateInfo::default()
+                .rasterization_samples(vk::SampleCountFlags::TYPE_1),
+            depth_stencil: vk::PipelineDepthStencilStateCreateInfo::default(),
+            rendering: vk::PipelineRenderingCreateInfo::default()
+                .color_attachment_formats(colors)
+                .depth_attachment_format(key.depth)
+                .stencil_attachment_format(key.stencil),
+            dynamic: &[],
+            layout: core.layout,
+        };
+        let (modules, pipeline) = draw_pipeline(core, &words, states)?;
+        lock(&self.clears).push((key, modules, pipeline));
+        Ok(())
     }
 
     /// Destroys every kernel and draw made.
@@ -675,7 +776,12 @@ impl OwnKernels {
         let stencils = stencils
             .drain(..)
             .map(|(_, modules, pipeline)| (modules, pipeline));
-        for (modules, pipeline) in drawn.chain(ycbcr).chain(levels).chain(stencils) {
+        let mut clears = lock(&self.clears);
+        let clears = clears
+            .drain(..)
+            .map(|(_, modules, pipeline)| (modules, pipeline));
+        for (modules, pipeline) in (drawn.chain(ycbcr).chain(levels).chain(stencils)).chain(clears)
+        {
             // SAFETY: the caller's contract.
             unsafe {
                 core.device.destroy_pipeline(pipeline, None);

@@ -2378,7 +2378,8 @@ counted! {
     /// resolves an image directly). A pass that touches nothing an earlier one touched has one all
     /// the same where the driver-bug row
     /// [`DriverBug::UnblendedBetweenBlends`](crate::floor::DriverBug::UnblendedBetweenBlends)
-    /// applies and it clears a colour of one sample behind a blended draw.
+    /// applies and it clears a colour of one sample behind a blended draw, by the load and not by a
+    /// draw of its own ([`clears_drawn`](Self::clears_drawn)).
     pass_start_barriers: u64 = PassStartBarriers,
     /// Of [`barriers`](Self::barriers), the barrier at a render pass's end that moves its
     /// attachments back to their home layouts. A pass that moves none home owes its barrier: the
@@ -3942,6 +3943,13 @@ counted! {
     /// counts in [`rendering_interrupts`](Self::rendering_interrupts). No Metal counterpart: Metal
     /// orders two passes by the resources they share.
     passes_apart: u64 = PassesApart,
+    /// Colours a pass's clear load action clears that its rendering's first draws cleared, each by
+    /// a draw of the runtime's own, in place of the driver's clear: on a driver of the row
+    /// [`DriverBug::UnblendedBetweenBlends`](crate::floor::DriverBug::UnblendedBetweenBlends), of
+    /// images of one sample and at most 512x512 texels, behind a draw that blends with no barrier
+    /// since, where a render pipeline state of the pass's formats blends into that colour. No Metal
+    /// counterpart.
+    clears_drawn: u64 = ClearsDrawn,
     /// Images a pass read as its own attachments that it found in the attachment feedback layout,
     /// where an earlier pass of the command buffer that read them left them: each is a move there,
     /// and one home before it, that was not made. No Metal counterpart: Metal has no layouts.
