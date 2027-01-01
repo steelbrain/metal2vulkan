@@ -3564,12 +3564,13 @@ pub(crate) fn texture_copy(
     }
     // Plain Metal takes a region that ends past the destination's edge, which its validation layer
     // stops, and lands the texels inside it (probe `copies_past_an_edge.m` in the conformance
-    // crate). The edge is the one the level's last block rounds up to.
+    // crate). The edge is the one the level's last block rounds up to. A size of no whole blocks is
+    // left as it is: plain Metal lands those by no one rule (`crate::texture::place`).
     if to.level < d.mipmap_level_count {
         let into = level_size(d, to.level);
         for (axis, grid) in [block[0], block[1], 1].into_iter().enumerate() {
             let inside = (into[axis].next_multiple_of(grid)).saturating_sub(to.origin[axis]);
-            if inside > 0 {
+            if inside > 0 && size[axis].is_multiple_of(grid) {
                 size[axis] = size[axis].min(inside);
             }
         }

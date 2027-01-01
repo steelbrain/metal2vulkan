@@ -6866,8 +6866,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the measured rows), and what Metal's validation refuses, a region past the source's edge, where
   plain Metal repeats the texels of that edge, one that starts past the destination's, or one off
   its block grid (`Refusal::TextureRegion`), a size past the block the source level's edge rounds up
-  to among them (8 x 4 from a level of 4 x 2). A size of no whole blocks that stops at the source level's edge
-  and inside the destination's level is off the destination's grid too: 4 x 2 texels of a
+  to among them (8 x 4 from a level of 4 x 2), and a size of no whole blocks past either edge. A
+  size of no whole blocks that stops at the source level's edge and inside the destination's level
+  is off the destination's grid too: 4 x 2 texels of a
   compressed level of 4 x 2 into the second block of a level of 8 x 4, the size Apple's page
   asks for. It stays refused for three facts:
   - the validation layer stops it ("size.height(2) must be a multiple of MTLPixelFormatBC1_RGBA

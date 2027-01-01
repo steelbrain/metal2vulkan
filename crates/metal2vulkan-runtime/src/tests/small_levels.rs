@@ -122,6 +122,7 @@ fn whole_blocks_past_a_level_s_edge_in_its_last_block_place_to_the_edge() {
         (9, [0, 0, 0], [4, 8, 1], true),
         (9, [4, 0, 0], [4, 4, 1], false),
         (9, [0; 3], [4, 3, 1], false),
+        (9, [0; 3], [6, 4, 1], false),
         (10, [0; 3], [3, 1, 1], false),
     ] {
         let copy = texture_copy(&s, at(level, origin), size, &s, at(level, origin), false);
