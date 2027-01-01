@@ -77,3 +77,27 @@ fn a_step_that_stands_in_several_jobs_of_ci_is_one_text() {
     }
     assert!(twice > 0, "no step of CI stands in two jobs");
 }
+
+/// Apple's compiler is a part of Xcode that not every runner holds, and the test that runs it is red
+/// on each source without it. Its step fetches the compiler where it does not run, and says so where
+/// that fails.
+#[test]
+fn the_step_that_runs_apples_compiler_fetches_it_first() {
+    let workflow = workflow();
+    let mut steps = workflow.split("\n      - ").filter(|step| {
+        let test = "a_function_translates_under_every_compiler_setting)";
+        step.contains(test)
+    });
+    let step = steps.next().expect("no step of CI runs the test");
+    assert!(steps.next().is_none(), "two steps of CI run the test");
+    let places = [
+        "xcrun metal --version || xcodebuild -downloadComponent MetalToolchain",
+        "xcrun metal --version || { echo \"::error::",
+        "cargo nextest run ",
+    ]
+    .map(|text| {
+        step.find(text)
+            .unwrap_or_else(|| panic!("no {text} in {step}"))
+    });
+    assert!(places.is_sorted(), "the step's commands in another order");
+}

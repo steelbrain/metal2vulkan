@@ -202,10 +202,15 @@ jobs:
       # Each of our Metal sources, compiled with each compiler setting that adds to its AIR (debug
       # information among them), keeps every function that translates without the setting. Apple's
       # compiler runs thousands of times, so the test is ignored and has a step of its own,
-      # in release as it is run by hand. It takes all the machine's cores.
+      # in release as it is run by hand. It takes all the machine's cores. That compiler is a part
+      # of Xcode that not every runner holds, so the step fetches it where it does not run.
       - name: Translate our Metal sources under every compiler setting (macOS)
         if: runner.os == 'macOS'
-        run: cargo nextest run --release -p metal2vulkan --all-features --run-ignored only -E 'test(=tests::engine_debug_info::a_function_translates_under_every_compiler_setting)'
+        run: |
+          set -euo pipefail
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain || true
+          xcrun metal --version || { echo "::error::this runner has no Metal toolchain, and Xcode did not fetch it"; exit 1; }
+          cargo nextest run --release -p metal2vulkan --all-features --run-ignored only -E 'test(=tests::engine_debug_info::a_function_translates_under_every_compiler_setting)'
 
   # The suites that open no device. The translator's is run in parts, each on a machine of its own
   # (`PART`), and one part alone would say nothing of a test that no part holds, so each part first
