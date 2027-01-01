@@ -36,7 +36,7 @@ mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, each_device_and_without, ran, Without};
     use crate::tests::draw::on_device::{
-        floats, forms, library, pass, read, state, target, texels, Buffers, BLACK, SIDE,
+        floats, library, pass, read, state, target, texels, Buffers, BLACK, SIDE,
     };
     use crate::{
         Buffer, ColorAttachmentDescriptor, CullMode, DepthClipMode, DrawKind, Error,
@@ -172,7 +172,7 @@ mod on_device {
                     after.first_use_raster_waits - before.first_use_raster_waits,
                     after.first_use_waits - before.first_use_waits,
                 ),
-                (made * forms(&device), made, made),
+                (made, made, made),
                 "{name}: pipelines made, raster first-use waits, first-use waits"
             );
             let all = |c| texels(|_, _| c);
@@ -268,7 +268,7 @@ mod on_device {
                     after.first_use_raster_waits - before.first_use_raster_waits,
                 ));
             }
-            let once = (forms(&device), 1);
+            let once = (1, 1);
             assert_eq!(
                 made[1..4],
                 [if points { once } else { (0, 0) }, (0, 0), (0, 0)],

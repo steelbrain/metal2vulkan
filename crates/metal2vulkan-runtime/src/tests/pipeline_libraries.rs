@@ -10,8 +10,8 @@
 //! library lives as long as its content. In the view of a device that lists neither extension
 //! (`DeviceOptions::without`), each `VkPipeline` is made whole and no library is made. In the view
 //! of a device without the attachment feedback loop's extensions, a content whose fragment
-//! function reads its attachment, through an input attachment there, makes the same counts in
-//! both render pass object forms, under the validation layer. Every `vkCreateGraphicsPipelines`
+//! function reads its attachment, through an input attachment there, makes the same counts, under
+//! the validation layer. Every `vkCreateGraphicsPipelines`
 //! call of such a content, a link's included, names its form's render pass object on a device
 //! without the loop and none on a device with it. In that view, on a device that offers raster
 //! order (`floor::Capabilities::raster_order`), the own inputs form's render pass object orders
@@ -23,9 +23,9 @@
 //! Under a device cfg, on every device of the cfg's kind, of the owned fixture
 //! `examples/runtime_examples.ll`'s `colored_vertex` and `colored_fragment`, or for the view
 //! without the loop its `own_pixel_fragment`, which reads its attachment (for raster order, both),
-//! its descriptor naming no class. On a device without the attachment feedback loop each make
-//! makes the pipeline of both render pass object forms (`RenderCompiled::make_formed`), each of
-//! its own libraries, so twice as many are made. Lavapipe offers the libraries and raster order,
+//! its descriptor naming no class. On a device without the attachment feedback loop a content makes
+//! the pipelines of a render pass object form where a draw takes that form, of the form's own
+//! libraries: the tests of the forms draw in both. Lavapipe offers the libraries and raster order,
 //! so under `m2v_cpu_icd` the tests assert that its own form links them and that its view without
 //! the loop orders.
 
@@ -35,9 +35,12 @@ mod on_device {
     use crate::floor::{ATTACHMENT_READ_EXTENSIONS, PIPELINE_LIBRARY_EXTENSIONS};
     use crate::render::{DepthClip, PipelineCall, Raster};
     use crate::tests::command::on_device::{each_device_with, within};
-    use crate::tests::draw::on_device::{descriptor, examples, forms, state};
+    use crate::tests::draw::on_device::{descriptor, examples, state};
     use crate::tests::fetch::on_device::offers_raster_order;
-    use crate::{Device, DeviceOptions, Gauges, Metrics, PixelFormat, RenderPipelineDescriptor};
+    use crate::{
+        Device, DeviceOptions, Gauges, Metrics, PixelFormat, RenderPipelineDescriptor,
+        RenderPipelineState,
+    };
     use ash::vk;
 
     /// The pipelines created, those linked, the libraries made, the fronts made and found, the
@@ -219,6 +222,23 @@ mod on_device {
         });
     }
 
+    /// Has `state` make the pipeline a draw of `topology` takes in a pass of the own inputs form
+    /// where `inputs`, else of the no inputs form.
+    fn drawn(
+        name: &str,
+        state: &RenderPipelineState,
+        topology: vk::PrimitiveTopology,
+        inputs: bool,
+    ) {
+        let compiled = &state.inner.compiled;
+        (compiled.pipeline(topology, Raster::default(), false, inputs)).unwrap_or_else(|error| {
+            panic!(
+                "{name}: class {}, own inputs {inputs}: {error}",
+                topology.as_raw()
+            )
+        });
+    }
+
     /// The subpass order and the colour blend flags each `vkCreateGraphicsPipelines` call
     /// (`RenderCompiled::passes`) names, of a state of `own`, whose fragment function reads its
     /// attachment through an input attachment, and of one of `plain`, which reads none, on
@@ -238,6 +258,9 @@ mod on_device {
         let ordered = device.core().capabilities.raster_order;
         let reading = state(name, device, own);
         let other = state(name, device, plain);
+        for state in [&reading, &other] {
+            drawn(name, state, vk::PrimitiveTopology::TRIANGLE_LIST, false);
+        }
         let reading = lock(&reading.inner.compiled.passes).clone();
         let other = lock(&other.inner.compiled.passes).clone();
         let own_pass = |calls: &[PipelineCall]| {
@@ -287,28 +310,29 @@ mod on_device {
 
     /// The render pass object each `vkCreateGraphicsPipelines` call's create info names
     /// (`RenderCompiled::passes`), of a state of `own` on `device` with its triangle and line
-    /// classes made: on a device without the feedback loop, every call of a form, a library's, a
+    /// classes made in each form it has: on a device without the feedback loop, every call of a form, a library's, a
     /// link's or a whole pipeline's, names that form's one render pass object; on a device with
     /// it, every call names none (dynamic rendering). A device with graphics pipeline libraries
     /// links the two classes' pipelines of each form.
     fn names(name: &str, device: &Device, own: &RenderPipelineDescriptor) {
         let state = state(name, device, own);
-        let compiled = &*state.inner.compiled;
-        (compiled.pipeline(
-            vk::PrimitiveTopology::LINE_LIST,
-            Raster::default(),
-            false,
-            true,
-        ))
-        .unwrap_or_else(|error| panic!("{name}: lines: {error}"));
-        let passes = lock(&compiled.passes).clone();
+        let looped = device.core().capabilities.feedback_loop;
+        let forms = if looped { &[true][..] } else { &[true, false] };
+        for &inputs in forms {
+            for class in [
+                vk::PrimitiveTopology::TRIANGLE_LIST,
+                vk::PrimitiveTopology::LINE_LIST,
+            ] {
+                drawn(name, &state, class, inputs);
+            }
+        }
+        let passes = lock(&state.inner.compiled.passes).clone();
         let links = (passes.iter()).filter(|call| call.linked).count() as u64;
         let want = match device.core().capabilities.pipeline_libraries {
-            true => 2 * forms(device),
+            true => 2 * forms.len() as u64,
             false => 0,
         };
         assert_eq!(links, want, "{name}: the links of {passes:?}");
-        let looped = device.core().capabilities.feedback_loop;
         for inputs in [true, false] {
             let form: Vec<_> = (passes.iter())
                 .filter(|call| call.inputs == inputs)
@@ -343,25 +367,24 @@ mod on_device {
     /// and every gauge at 0 once the state and the device are gone.
     fn makes(name: &str, device: Device, plain: &RenderPipelineDescriptor) {
         let linked = device.core().capabilities.pipeline_libraries;
-        let forms = forms(&device);
         let counters = device.counters();
         let before = made(&counters.metrics());
         let since = || {
             let now = made(&counters.metrics());
             std::array::from_fn::<u64, 8, _>(|at| now[at] - before[at])
         };
-        // The expected counts: the state's one content, and each make one pipeline of each form,
+        // The expected counts: the state's one content, and each make one pipeline,
         // and in the library form one link and the libraries it adds: the first make a front and
         // a back, each later one a front of its own and the back found.
         let mut want = [0; 8];
         want[7] = 1;
         let mut step = |first: bool| {
-            want[0] += forms;
+            want[0] += 1;
             if linked {
-                want[1] += forms;
-                want[2] += forms * if first { 2 } else { 1 };
-                want[3] += forms;
-                want[if first { 5 } else { 6 }] += forms;
+                want[1] += 1;
+                want[2] += if first { 2 } else { 1 };
+                want[3] += 1;
+                want[if first { 5 } else { 6 }] += 1;
             }
             want
         };
@@ -426,7 +449,7 @@ mod on_device {
             "{name}: no translation past the state's creation"
         );
         let gauges = counters.gauges();
-        let live = if linked { 6 * forms } else { 0 };
+        let live = if linked { 6 } else { 0 };
         assert_eq!(gauges.libraries, live, "{name}: the content's libraries");
         println!(
             "pipeline_libraries: {name}: {} form: pipelines created, linked, libraries made, \

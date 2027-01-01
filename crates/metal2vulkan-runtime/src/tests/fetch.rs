@@ -44,7 +44,11 @@ pub(crate) mod on_device {
 
     /// `colored_vertex` with `fragment` of the owned fixture `engine/<fixture>.ll`, into one colour
     /// attachment of `format`.
-    fn fetching(fixture: &str, fragment: &str, format: PixelFormat) -> RenderPipelineDescriptor {
+    pub(crate) fn fetching(
+        fixture: &str,
+        fragment: &str,
+        format: PixelFormat,
+    ) -> RenderPipelineDescriptor {
         let vertex: Library = examples();
         let engine = library(&engine_dir().join(format!("{fixture}.ll")));
         let mut d = descriptor(&vertex, "colored_fragment", format);

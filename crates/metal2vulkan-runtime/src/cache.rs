@@ -205,17 +205,10 @@ const RECORD: &[u8; 8] = b"m2vrndr2";
 /// The length of a render content's record ([`record_bytes`]): its first bytes, two versions, the
 /// descriptor's key, three stages of a tag and a digest each, and the checksum.
 pub(crate) const RECORD_LEN: usize = 8 + 4 + 4 + 32 + 3 * 33 + 8;
-/// The first bytes of a render content's observed render-pass forms marker.
-const FORMS: &[u8; 8] = b"m2vfrm01";
-/// The length of a render content's observed render-pass forms marker ([`form_bytes`]): magic,
-/// semantics version, content digest, observed form bitmask, and checksum.
-pub(crate) const FORM_LEN: usize = 8 + 4 + 32 + 1 + 8;
-/// Observed render-pass form bit for the own-inputs form (`inputs = true`).
-pub(crate) const FORM_OWN: u8 = 1 << 0;
-/// Observed render-pass form bit for the no-inputs (`bare`) form (`inputs = false`).
-pub(crate) const FORM_BARE: u8 = 1 << 1;
-/// Mask of all valid observed render-pass form bits (`FORM_OWN | FORM_BARE`).
-pub(crate) const FORM_ALL: u8 = FORM_OWN | FORM_BARE;
+/// What the file of a render content one of whose draws took its other render pass object form
+/// holds ([`keep_other_form`]). The name says all it tells, so it is the same in every version, and
+/// a file cut short is a miss.
+pub(crate) const OTHER_FORM: &[u8] = b"m2v-other-form";
 /// The directory, under a generation, the store writes each file in before it renames it into its
 /// own ([`write_through`]).
 pub(crate) const NEW: &str = "new";
@@ -563,26 +556,6 @@ impl Store {
         None
     }
 
-    /// Reads and decodes `file` from young, then old, without queuing `Left::Move`/`Left::Remove`,
-    /// touching read-ahead, or adding to lookup timing: returns `(in_young, value)` for the cache
-    /// thread to merge a `-form` write with any existing mask before writing to young.
-    fn peek<T>(&self, file: &str, decode: impl FnOnce(&[u8]) -> Option<T>) -> Option<(bool, T)> {
-        let young = self.young()?;
-        for (number, in_young) in [(young, true), (young.saturating_sub(1), false)] {
-            if self.lacks(number, file) {
-                continue;
-            }
-            let path = self.generation(number).join(file);
-            let bytes = match read_fitting(&path, |_| true) {
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                Ok(Some(bytes)) => bytes,
-                Ok(None) | Err(_) => return None,
-            };
-            return decode(&bytes).map(|value| (in_young, value));
-        }
-        None
-    }
-
     /// On the cache thread, at the device's start: takes up the list of the files the last run used
     /// ([`read_ahead::LIST`]), for [`Store::read_ahead`] to read.
     pub(crate) fn begin_ahead(&self) {
@@ -795,12 +768,6 @@ impl Store {
             let used = used.map(|number| (name.to_owned(), number, counted));
             for (name, number, len) in used.into_iter().chain(left.into_iter().flatten()) {
                 let from = self.generation(number).join(&name);
-                // Leave a newer file already written to young alone (e.g. a merged `-form` marker).
-                if self.generation(young).join(&name).exists() {
-                    let _ = fs::remove_file(&from);
-                    lost += len;
-                    continue;
-                }
                 if (self.place(young, &name, |to| fs::rename(&from, to))).is_err() {
                     lost += len;
                 }
@@ -1541,44 +1508,6 @@ fn recorded_stage(bytes: &[u8]) -> Option<(Option<Hash256>, &[u8])> {
     Some((stage, rest))
 }
 
-/// The observed render-pass forms marker for a render content of descriptor key digest `digest`:
-/// [`FORMS`], the translator's semantics version, `digest`, the non-zero bitmask
-/// (`FORM_OWN` / `FORM_BARE`), and the [`checksum`] of all preceding bytes.
-pub(crate) fn form_bytes(digest: &Hash256, mask: u8) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(FORM_LEN);
-    bytes.extend_from_slice(FORMS);
-    bytes.extend_from_slice(&SEMANTICS_VERSION.to_le_bytes());
-    bytes.extend_from_slice(digest);
-    bytes.push(mask & FORM_ALL);
-    let sum = checksum(&bytes);
-    bytes.extend_from_slice(&sum.to_le_bytes());
-    bytes
-}
-
-/// The content digest and observed render-pass forms bitmask `bytes` record, or `None` if
-/// malformed, for another semantics version, empty, or containing unknown bits.
-fn read_forms_any(bytes: &[u8]) -> Option<(Hash256, u8)> {
-    let (body, sum) = bytes.split_last_chunk::<8>()?;
-    let (magic, rest) = body.split_first_chunk::<8>()?;
-    let (semantics, rest) = rest.split_first_chunk::<4>()?;
-    let (key, rest) = rest.split_first_chunk::<32>()?;
-    let (&mask, rest) = rest.split_first()?;
-    (rest.is_empty()
-        && magic == FORMS
-        && u32::from_le_bytes(*semantics) == SEMANTICS_VERSION
-        && mask != 0
-        && (mask & !FORM_ALL) == 0
-        && u64::from_le_bytes(*sum) == checksum(body))
-    .then_some((*key, mask))
-}
-
-/// The observed render-pass forms bitmask `bytes` record for `digest`, or `None` if malformed,
-/// for another digest or version, empty, or containing unknown bits.
-pub(crate) fn read_forms(bytes: &[u8], digest: &Hash256) -> Option<u8> {
-    let (key, mask) = read_forms_any(bytes)?;
-    (key == *digest).then_some(mask)
-}
-
 /// A device's caches: the lowerings in the store, and the `VkPipelineCache` every `VkPipeline`
 /// is made through, in parts.
 pub(crate) struct Caches {
@@ -1966,14 +1895,10 @@ pub(crate) fn keep_record(
     );
 }
 
-/// Hands the observed render-pass forms bitmask (`FORM_OWN` / `FORM_BARE`) for a render content
-/// of descriptor key digest `digest` to the cache thread to persist under `renders/`.
-pub(crate) fn keep_forms(core: &Core, digest: &Hash256, mask: u8) {
-    let mask = mask & FORM_ALL;
-    if mask == 0 {
-        return;
-    }
-    keep(core, Caches::form_file(digest), form_bytes(digest, mask));
+/// Has the cache thread keep that a draw made a main `VkPipeline` of the no inputs form of the
+/// render content of descriptor key digest `content` ([`Caches::other_form`]).
+pub(crate) fn keep_other_form(core: &Core, content: &Hash256) {
+    keep(core, Caches::other_form_file(content), OTHER_FORM.to_vec());
 }
 
 /// Hands `bytes` to the cache thread, to write as `file` in the store ([`keep_translation`]).
@@ -2022,7 +1947,8 @@ pub(crate) enum Kept<T> {
 pub(crate) enum Change {
     /// Move or remove a file a lookup left ([`Store::tidy`]).
     Tidy,
-    /// Write a lowering, refusal or record under its file name.
+    /// Write a lowering, a refusal, a record or a content's other form ([`keep_other_form`]) under
+    /// its file name.
     Write(String, Vec<u8>),
     /// Mark the stage entry of a key used now ([`stage::mark_used`]).
     Used([u8; 32]),
@@ -2464,28 +2390,19 @@ impl Caches {
         format!("{RENDERS}/{}{form}", hex(content))
     }
 
-    /// Whether the device holds a writable on-disk store large enough to persist `-form` markers.
-    pub(crate) fn can_store_forms(&self) -> bool {
-        self.store
-            .as_ref()
-            .is_some_and(|store| store.writable && store.half >= FORM_LEN as u64)
+    /// The file, under a generation, that says that a draw of the render content of descriptor key
+    /// digest `content` made a main `VkPipeline` of its no inputs form.
+    pub(crate) fn other_form_file(content: &Hash256) -> String {
+        format!("{RENDERS}/{}-form", hex(content))
     }
 
-    /// The file, under a generation, holding observed render-pass forms for a render content of
-    /// descriptor key digest `digest`.
-    pub(crate) fn form_file(digest: &Hash256) -> String {
-        format!("{RENDERS}/{}-form", hex(digest))
-    }
-
-    /// The observed render-pass forms bitmask for `digest`, or `0` if none is persisted.
-    pub(crate) fn forms(&self, digest: &Hash256) -> u8 {
-        let Some(store) = self.store.as_ref() else {
-            return 0;
-        };
-        let file = Caches::form_file(digest);
-        store
-            .get(&file, |bytes| read_forms(bytes, digest))
-            .unwrap_or(0)
+    /// Whether a draw of the render content of descriptor key digest `content` once made a main
+    /// `VkPipeline` of its no inputs form (`RenderCompiled::finish`), on this device or an earlier
+    /// one of the cache directory; false without a directory.
+    pub(crate) fn other_form(&self, content: &Hash256) -> bool {
+        let file = Caches::other_form_file(content);
+        let kept = |bytes: &[u8]| (bytes == OTHER_FORM).then_some(());
+        (self.store.as_ref()).is_some_and(|store| store.get(&file, kept).is_some())
     }
 
     /// The lowerings the record of the render content of descriptor key digest `content` and form
@@ -2566,30 +2483,12 @@ impl Caches {
             Change::Tidy => {
                 store.tidy();
             }
-            Change::Write(file, mut bytes) => {
-                let mut skip = false;
-                if file.ends_with("-form") {
-                    if let Some((digest, mask)) = read_forms_any(&bytes) {
-                        if let Some((in_young, existing)) =
-                            store.peek(&file, |b| read_forms(b, &digest))
-                        {
-                            let merged = existing | mask;
-                            if in_young && merged == existing {
-                                skip = true;
-                            } else {
-                                bytes = form_bytes(&digest, merged);
-                            }
-                        }
-                    }
+            Change::Write(file, bytes) => {
+                if store.put(&file, &bytes) {
+                    counters.count_by(Metric::CacheBytesWritten, bytes.len() as u64);
                 }
-                if !skip {
-                    if store.put(&file, &bytes) {
-                        lock(&store.left).remove(&file);
-                        counters.count_by(Metric::CacheBytesWritten, bytes.len() as u64);
-                    }
-                    // So a removal keeps up with writes that never pause.
-                    store.remove_some();
-                }
+                // So a removal keeps up with writes that never pause.
+                store.remove_some();
             }
         }
         store.list();

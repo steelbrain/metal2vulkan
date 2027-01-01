@@ -300,10 +300,11 @@ mod on_device {
     /// rendering, which ends and begins again only around the first's move. Without it the pass
     /// is of the no inputs form, as colour 1 is not its own input
     /// (`crate::render_pass::own_inputs`), though colour 0 takes the input usage: its draws take
-    /// their states' pipelines of that form, made with the states (no pipeline made, no first-use
-    /// wait), and read colour 0 through its shadow (one copy, around which the rendering ends and
-    /// begins again), nothing in place and no in-pass barrier. Every texel of colour 0 is the one
-    /// the in-place form leaves. Each device prints its form.
+    /// their states' pipelines of that form, which the first draw of each of the two makes and
+    /// waits for where the states' `finish_pipeline` made the other form's alone, and read colour 0
+    /// through its shadow (one copy, around which the rendering ends and begins again), nothing in
+    /// place and no in-pass barrier. Every texel of colour 0 is the one the in-place form leaves.
+    /// Each device prints its form.
     #[test]
     fn every_device_reads_by_copy_in_a_pass_whose_other_colour_takes_no_input() {
         let library = examples();
@@ -408,7 +409,16 @@ mod on_device {
                     "the feedback loop, ordered at its pixels",
                     [2, 0, 1, 0, 0, 0, 1],
                 ),
-                false => ("the no inputs form, its shadow", [0, 0, 0, 1, 0, 0, 1]),
+                // The states' `finish_pipeline` made the own inputs form's alone, so each state's
+                // first draw here makes its own; on a device with the bug it made both.
+                false => {
+                    let bug = crate::floor::DriverBug::InputAttachmentReads;
+                    let made = 2 * u64::from(!device.core().has_bug(bug));
+                    (
+                        "the no inputs form, its shadow",
+                        [0, 0, 0, 1, made, made, 1],
+                    )
+                }
             };
             assert_eq!(
                 counted, want,

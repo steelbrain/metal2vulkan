@@ -524,16 +524,6 @@ pub(crate) mod on_device {
         encoder.expect("a render encoder").end_encoding();
     }
 
-    /// The `VkPipeline`s a make of one pipeline makes: one on a device with the feedback loop;
-    /// without it, one of each render pass object form, the own inputs and the no inputs
-    /// (`crate::render_pass`).
-    pub(crate) fn forms(device: &Device) -> u64 {
-        match device.core().capabilities.feedback_loop {
-            true => 1,
-            false => 2,
-        }
-    }
-
     /// The RGBA8 texel `color` of a float colour of 0 or 1 channels.
     pub(crate) fn rgba8(color: [f32; 4]) -> [u8; 4] {
         color.map(|c| (c * 255.0) as u8)
@@ -1689,7 +1679,7 @@ pub(crate) mod on_device {
                         after.pipelines_created - before.pipelines_created,
                         after.first_use_waits - before.first_use_waits,
                     ),
-                    (made * forms(&device), made),
+                    (made, made),
                     "{name}: round {round}: pipelines made, first-use waits"
                 );
                 let texels = read(&color, 4);
@@ -1851,7 +1841,7 @@ pub(crate) mod on_device {
             let created = counters.metrics();
             assert_eq!(
                 created.pipelines_created - made.pipelines_created,
-                2 * forms(&device),
+                2,
                 "{name}: the triangle and the line pipelines, made by finish_pipeline"
             );
             // A line across row 2's centres, Metal's y up.
@@ -1981,7 +1971,7 @@ pub(crate) mod on_device {
             let finished_at = counters.metrics();
             assert_eq!(
                 moved(&answered, &finished_at),
-                (forms(&device), 1, 0, 0),
+                (1, 1, 0, 0),
                 "{name}: the triangle class's pipeline, made after the answer"
             );
             assert!(
@@ -2003,7 +1993,7 @@ pub(crate) mod on_device {
             let drawn_at = counters.metrics();
             assert_eq!(
                 moved(&before, &drawn_at),
-                (forms(&device), 0, 0, 1),
+                (1, 0, 0, 1),
                 "{name}: the draw made the unfinished pipeline and waited for it"
             );
             never.finish_pipeline().expect("finished after the draw");
@@ -2082,7 +2072,7 @@ pub(crate) mod on_device {
             let created = counters.metrics();
             assert_eq!(
                 created.pipelines_created - made.pipelines_created,
-                2 * forms(&device),
+                2,
                 "{name}: the point class's state: the triangle and the point pipelines"
             );
             let mut buffers = Buffers::new(&device);
@@ -2128,7 +2118,7 @@ pub(crate) mod on_device {
                         after.pipelines_created - before.pipelines_created,
                         after.first_use_point_waits - before.first_use_point_waits,
                     ),
-                    (made * forms(&device), made),
+                    (made, made),
                     "{name}: round {round}: pipelines made, first-use point waits"
                 );
                 for y in 0..SIDE {

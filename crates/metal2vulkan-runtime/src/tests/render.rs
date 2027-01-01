@@ -23,7 +23,7 @@ mod on_device {
         each_device, each_device_with, push_window_128, within,
     };
     use crate::tests::draw::on_device::descriptor;
-    use crate::tests::draw::on_device::{forms, ABSENT_READ};
+    use crate::tests::draw::on_device::ABSENT_READ;
     use crate::tests::extended_range::on_device::coded;
     use crate::tests::skips::skipped;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations, keeps_parts};
@@ -100,7 +100,7 @@ mod on_device {
             let made_state = state(name, &device, &d);
             assert_eq!(
                 made(&before, &counters.metrics()).1,
-                forms(&device),
+                1,
                 "{name}: the fill's pipeline"
             );
             drop(made_state);
@@ -186,7 +186,7 @@ mod on_device {
             let a = state(name, &device, &first);
             assert_eq!(
                 made(&before, &counters.metrics()),
-                (2, forms(&device)),
+                (2, 1),
                 "{name}: the first state's lowerings and pipelines"
             );
             let held = counters.gauges();
@@ -211,11 +211,7 @@ mod on_device {
                     "blended" => clears_ahead(&device),
                     _ => 0,
                 };
-                assert_eq!(
-                    pipelines,
-                    forms(&device) + ahead,
-                    "{name}: {other}: its own pipeline"
-                );
+                assert_eq!(pipelines, 1 + ahead, "{name}: {other}: its own pipeline");
                 assert!(lowered <= 2, "{name}: {other}: at most two lowerings");
                 assert!(!shared(&a, &c), "{name}: {other}: another content");
             }
@@ -438,8 +434,6 @@ mod on_device {
                     [(2, 0), (0, 2)][round],
                     "{name}: device {round}'s lowerings"
                 );
-                // With an on-disk cache store, finish() compiles only the default form until a
-                // draw observes the other form.
                 assert_eq!(metrics.pipelines_created, 1, "{name}: device {round}");
                 drop(made);
                 drop(device);

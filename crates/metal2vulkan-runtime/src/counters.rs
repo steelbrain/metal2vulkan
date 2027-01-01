@@ -2698,8 +2698,9 @@ counted! {
     /// [`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)),
     /// met by a dispatch or a draw before a make of it had ended: one that waited for a
     /// `finish_pipeline` call still in the driver, or that made the pipeline itself where no call
-    /// had made it (including the first cold draw of an uncompiled render-pass form when a
-    /// writable cache directory is set), or where the call's make had failed.
+    /// had made it, or where the call's make had failed. On a device without the attachment
+    /// feedback loop, also those for a main pipeline of the render pass object form the call did
+    /// not make.
     first_use_unfinished_waits: u64 = FirstUseUnfinishedWaits,
     /// The nanoseconds of the [`first_use_unfinished_waits`](Self::first_use_unfinished_waits),
     /// in total.
@@ -2736,8 +2737,8 @@ counted! {
     /// [`pipeline_creation_nanos`](Self::pipeline_creation_nanos) and in the time of the make
     /// that made it.
     word_pipeline_nanos: u64 = WordPipelineNanos,
-    /// The states' main pipelines that `finish_pipeline` calls made on their callers' threads,
-    /// after the state's creation answered
+    /// The states' main pipelines that `finish_pipeline` calls made, after the state's creation
+    /// answered, those of a render state's two render pass object forms each counted
     /// ([`ComputePipelineState::finish_pipeline`](crate::ComputePipelineState::finish_pipeline),
     /// [`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)):
     /// the driver's side of a state's make, which a consumer reads beside the creation's own time

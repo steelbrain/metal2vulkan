@@ -17,7 +17,7 @@
 //! - No inputs: the subpass takes no input attachment and has no dependency. Every other pass
 //!   takes it, and a draw of it reads an attachment through the copy form.
 //!
-//! Each render pipeline content can make its `VkPipeline`s against both forms' objects of its
+//! Each render pipeline content can make its `VkPipeline`s against either form's object of its
 //! formats (`crate::render`), and a draw takes the one of its current rendering's form. So
 //! the object a pipeline is made against is a function of the attachments' formats and samples and
 //! of the form alone, which the pipeline state knows ([`Form`]): one `VkPipeline` of each form

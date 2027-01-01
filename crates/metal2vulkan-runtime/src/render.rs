@@ -943,13 +943,10 @@ pub(crate) struct RenderCompiled {
     /// draw of a pass of that form takes: of the content's own modules where its fragment function
     /// reads no input attachment, else of its second translation's, lowered without them
     /// (`VariantKey::input_attachments` false), which reads every attachment through the copy
-    /// form. Without a writable on-disk cache store (and for mesh states or indirect-execution /
-    /// pass-specific variants), each `VkPipeline` is made in the same make as the own inputs
-    /// form's of its class and raster state ([`make_formed`](Self::make_formed)), so a draw of
-    /// either form makes nothing a draw of the other would not; otherwise, the non-default form is
-    /// built lazily on first draw and persisted under `renders/` so later runs pre-warm only
-    /// observed forms. Absent on a device with the loop, for a fragment function that requires an
-    /// ordered input attachment, and for one that needs a second plane's input attachment.
+    /// form. The first draw that takes one of its `VkPipeline`s makes it, but the main ones that
+    /// [`finish`](Self::finish) makes. Absent on a device with the loop, for a fragment function
+    /// that requires an ordered input attachment, and for one that needs a second plane's input
+    /// attachment.
     bare: Option<FormSets>,
     /// The fixed-function state every `VkPipeline` of the content takes.
     fixed: Fixed,
@@ -1035,8 +1032,12 @@ pub(crate) struct RenderCompiled {
     /// The content's number, which no other content of the process takes: the key of its
     /// executions' shapes (`crate::indirect`), which outlive no content they name.
     pub(crate) id: u64,
-    /// For the device tests: where held, the meeting of the two forms' makes of one make of both
-    /// ([`RenderCompiled::make_formed`]).
+    /// The descriptor's key digest, which names the content's file of a draw in the no inputs form
+    /// ([`finish`](Self::finish)) in the cache directory: of a state's own content that has two
+    /// forms and whose `finish` makes one ([`takes_either`](Self::takes_either)), else none.
+    form_key: Option<Hash256>,
+    /// For the device tests: where held, the meeting of the two forms' makes of one
+    /// [`finish`](RenderCompiled::finish).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) meeting: Meeting,
     /// For the device tests: each `vkCreateGraphicsPipelines` call of the content, in the calls'
@@ -1045,13 +1046,6 @@ pub(crate) struct RenderCompiled {
     pub(crate) passes: Mutex<Vec<PipelineCall>>,
     /// What the content was made for beside its descriptor, as [`render_pipeline_state`] takes it.
     content: MadeFor,
-    /// Descriptor key digest used to key on-disk `-form` markers under `renders/` for a state's
-    /// own render content (`None` for mesh states and non-own variants, which stay eager).
-    form_key: Option<Hash256>,
-    /// Observed render-pass forms (`cache::FORM_OWN` / `cache::FORM_BARE`) drawn on a device with
-    /// a writable on-disk cache store, seeded to `cache::FORM_ALL` when lazy mode is off so the
-    /// draw fast path checks this atomic alone without dereferencing `Core`.
-    observed_forms: std::sync::atomic::AtomicU8,
 }
 
 /// Metal's `maxTotalThreadgroupsPerMeshGrid` of a mesh descriptor that states 0, as an M3 Max
@@ -1673,8 +1667,8 @@ pub(crate) struct PipelineCall {
     pub(crate) writes_off: bool,
 }
 
-/// For the device tests: the meeting of the two forms' makes of one make of both
-/// ([`RenderCompiled::make_formed`]). Where [`hold`](Self::hold) held it, each form's make waits
+/// For the device tests: the meeting of the two forms' makes of one
+/// [`RenderCompiled::finish`]. Where [`hold`](Self::hold) held it, each form's make waits
 /// at its start, up to [`Meeting::PATIENCE`], until both forms' makes have been in flight at once,
 /// and counts a meeting where they have: two for a make whose forms ran at once, none for one
 /// whose forms ran one after the other, each giving up its wait.
@@ -2339,10 +2333,8 @@ fn render_pipeline_state(
                 if own && (!kept || bared) {
                     cache::keep_record(core, content, &lowerings);
                 }
-                if own && compiled.bare.is_some() && core.caches.can_store_forms() {
-                    compiled.form_key = Some(*content.0);
-                    compiled.observed_forms.store(0, Relaxed);
-                }
+                let one = compiled.bare.is_some() && !compiled.takes_either();
+                compiled.form_key = (own && one).then_some(*content.0);
                 compiled.origin = Origin::render(descriptor, began);
                 let twins = [
                     (fold.depth(), Metric::DepthRangeTwins),
@@ -3915,7 +3907,6 @@ impl RenderCompiled {
             id: crate::pipeline::CONTENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             content: content.made_for,
             form_key: None,
-            observed_forms: std::sync::atomic::AtomicU8::new(cache::FORM_ALL),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             meeting: Meeting::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3923,153 +3914,69 @@ impl RenderCompiled {
         })
     }
 
-    /// Which render-pass form (`inputs = true` for own-inputs, `false` for bare/no-inputs)
-    /// ordinary passes take on this device when no prior session has recorded a `-form` marker.
-    /// Callers check `bare.is_some()` first (which also implies `!needs_inputs()`).
-    fn default_form_inputs(&self) -> bool {
-        let has_in_place_color = (self.fixed.colors.iter())
-            .take(self.core.capabilities.in_place_colors as usize)
-            .any(|&format| format != vk::Format::UNDEFINED);
-        let can_defer_inputs = self.own.pass.as_ref().is_some_and(|pass| pass.separate)
-            && self.fixed.planes == 0
-            && !self.indirect
-            && has_in_place_color
-            && self.draws.in_place_colors.is_empty()
-            && self.draws.fetched.is_empty();
-        !can_defer_inputs
+    /// Whether the content has both forms and either may be its draws', as a pass's attachments
+    /// decide and no state tells: where a pass may start without inputs until a draw reads a colour
+    /// in place (`Begun::deferred_inputs`). Elsewhere nearly every pass is of the own inputs form.
+    fn takes_either(&self) -> bool {
+        let separate = (self.own.pass.as_ref()).is_some_and(|pass| pass.separate);
+        separate && self.bare.is_some()
     }
 
-    /// Whether this content uses lazy single-form compilation backed by on-disk `-form` markers.
-    #[inline]
-    fn lazy_forms(&self) -> bool {
-        self.form_key.is_some()
-    }
-
-    /// Form(s) to compile in `finish`: `None` compiles both forms via `make_formed` (storeless
-    /// devices, contents without a `form_key`, or contents observed in both forms);
-    /// `Some(inputs)` compiles only that single form via `make_twinned`.
-    fn finish_single_form(&self) -> Option<bool> {
-        if self.bare.is_none() {
-            return Some(true);
-        }
-        let key = self.form_key.as_ref()?;
-        let observed = self.core.caches.forms(key);
-        let mem = if observed != 0 {
-            self.observed_forms.fetch_or(observed, Relaxed) | observed
-        } else {
-            self.observed_forms.load(Relaxed)
-        };
-        if mem != 0 {
-            if observed != 0 && mem != observed {
-                cache::keep_forms(&self.core, key, mem);
-            }
-            let want_own = (mem & cache::FORM_OWN) != 0;
-            let want_bare = (mem & cache::FORM_BARE) != 0;
-            return match (want_own, want_bare) {
-                (true, true) => None,
-                (true, false) => Some(true),
-                (false, true) => Some(false),
-                (false, false) => unreachable!("observed_forms only holds FORM_OWN / FORM_BARE"),
-            };
-        }
-        Some(self.default_form_inputs())
-    }
-
-    /// Notes that a draw used render-pass form `inputs` (`true` = own-inputs, `false` = bare).
-    /// When lazy mode is off, `observed_forms` is seeded with `FORM_ALL`, so this is one relaxed
-    /// load and branch with no `Core` dereference.
-    #[inline]
-    fn note_observed_form(&self, inputs: bool) {
-        let bit = if inputs {
-            cache::FORM_OWN
-        } else {
-            cache::FORM_BARE
-        };
-        if (self.observed_forms.load(Relaxed) & bit) == 0 {
-            self.record_observed_form(bit);
-        }
-    }
-
-    /// Slow path of [`note_observed_form`](Self::note_observed_form): persists the observed form
-    /// bitmask once the non-default form is seen so later sessions pre-warm only the form(s) this
-    /// content draws in. Merging with any existing on-disk marker runs on the cache thread.
-    #[cold]
-    #[inline(never)]
-    fn record_observed_form(&self, bit: u8) {
-        let prev = self.observed_forms.fetch_or(bit, Relaxed);
-        let merged = prev | bit;
-        let default_bit = if self.default_form_inputs() {
-            cache::FORM_OWN
-        } else {
-            cache::FORM_BARE
-        };
-        if (merged & !default_bit) == 0 || (prev & bit) != 0 {
-            return;
-        }
-        if let Some(key) = &self.form_key {
-            cache::keep_forms(&self.core, key, merged);
-        }
-    }
-
-    /// Makes the content's main `VkPipeline`s on the calling thread where they are neither made
-    /// nor being made ([`RenderPipelineState::finish_pipeline`]): the primary class's, then the
-    /// named class's, each counted as made, both tried where the first fails. Err: the first
-    /// make's error, the call counted as failed.
+    /// Makes the content's main `VkPipeline`s where they are neither made nor being made
+    /// ([`RenderPipelineState::finish_pipeline`]): the primary class's, then the named class's,
+    /// each counted as made, both tried where the first fails. Of the own inputs form, on the
+    /// calling thread, and of the no inputs form too where the content's draws take either
+    /// ([`takes_either`](Self::takes_either)) or the cache directory says that one once made a main
+    /// one of it ([`Caches::other_form`](cache::Caches::other_form)), on one helper thread that
+    /// lives only for this call: the two share nothing but the device's pipeline cache, which
+    /// creating threads share, so the call takes as long as the longer of them. Err: the first
+    /// make's error, the own inputs form's before the other's, the call counted as failed.
     fn finish(&self) -> Result<(), Error> {
-        fn pick(cells: &Cells, primary: bool) -> &Main {
-            if primary {
-                &cells.primary
-            } else {
-                &cells.named
-            }
-        }
         // The state a draw goes through holds the lengths its encoder set, which none has yet.
         if self.object_memory.is_some() {
             return Ok(());
         }
-        let single = self.finish_single_form();
-        let classes = std::iter::once((self.class(vk::PrimitiveTopology::TRIANGLE_LIST), true))
-            .chain(self.named.map(|list| (list, false)));
-        let mut failed = None;
-        for (class, is_primary) in classes {
-            match single {
-                Some(inputs) => {
-                    let main = pick(&self.of_form(inputs).plain.cells, is_primary);
-                    match main.make_ahead(|| self.make_twinned(class, self.usual, inputs)) {
-                        Ok(Some(nanos)) => self.core.counters.finished(nanos),
-                        Ok(None) => {}
-                        Err(error) => failed = failed.or(Some(error)),
-                    }
-                }
-                None => {
-                    let main = pick(&self.own.plain.cells, is_primary);
-                    match main.make_ahead(|| self.make_formed(class, self.usual, true)) {
-                        Ok(Some(nanos)) => self.core.counters.finished(nanos),
-                        Ok(None) => {
-                            // In lazy mode, a racing draw may have filled `own` alone; ensure
-                            // `bare` is warmed too.
-                            if let Some(bare) = self.bare.as_ref().filter(|_| self.lazy_forms()) {
-                                match pick(&bare.plain.cells, is_primary)
-                                    .make_ahead(|| self.make_twinned(class, self.usual, false))
-                                {
-                                    Ok(Some(nanos)) => self.core.counters.finished(nanos),
-                                    Ok(None) => {}
-                                    Err(error) => failed = failed.or(Some(error)),
-                                }
-                            }
-                        }
-                        Err(error) => failed = failed.or(Some(error)),
-                    }
+        let makes = |inputs: bool| {
+            let cells = &self.of_form(inputs).plain.cells;
+            let primary = (
+                self.class(vk::PrimitiveTopology::TRIANGLE_LIST),
+                &cells.primary,
+            );
+            let named = self.named.map(|list| (list, &cells.named));
+            let mut failed = None;
+            for (class, main) in std::iter::once(primary).chain(named) {
+                let make = || self.formed(|| self.make_twinned(class, self.usual, inputs));
+                match main.make_ahead(make) {
+                    Ok(Some(nanos)) => self.core.counters.finished(nanos),
+                    Ok(None) => {}
+                    Err(error) => failed = failed.or(Some(error)),
                 }
             }
+            failed.map_or(Ok(()), Err)
+        };
+        let drawn = |key: &Hash256| self.core.caches.other_form(key);
+        let made = match self.takes_either() || self.form_key.as_ref().is_some_and(drawn) {
+            true => std::thread::scope(|scope| {
+                let helper = std::thread::Builder::new()
+                    .name("m2v-form".into())
+                    .stack_size(crate::device::COMPILE_STACK)
+                    .spawn_scoped(scope, || makes(false));
+                let made = makes(true);
+                let other = match helper {
+                    Ok(helper) => {
+                        (helper.join()).unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                    }
+                    // No helper started: the calling thread makes the other form after its own.
+                    Err(_) => makes(false),
+                };
+                made.and(other)
+            }),
+            false => makes(true),
+        };
+        if made.is_err() {
+            self.core.counters.count(Metric::FailedFinishes);
         }
-        match failed {
-            Some(error) => {
-                self.core.counters.count(Metric::FailedFinishes);
-                Err(error)
-            }
-            None => Ok(()),
-        }
+        made
     }
 
     /// The list topology of `topology`'s class, which its `VkPipeline` is made with: a
@@ -4181,10 +4088,8 @@ impl RenderCompiled {
     /// pipeline's before its `finish_pipeline` made it, as the line or point class's at the
     /// default raster state, and as a raster state's otherwise. A draw making one waits for no
     /// make of another. On a device without the feedback loop, of the own inputs form where
-    /// `inputs`, else of the no inputs form (`crate::render_pass`). Without a writable cache
-    /// directory (or for mesh and non-own variants), each make makes both
-    /// ([`make_formed`](Self::make_formed)) where the content has both; with one, a draw makes
-    /// only its pass's form and records the form once it succeeds.
+    /// `inputs`, else of the no inputs form (`crate::render_pass`): a draw makes the one it takes
+    /// alone.
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)
     /// where `raster` sets sample positions and the fragment module interpolates at a sample by its
@@ -4226,20 +4131,14 @@ impl RenderCompiled {
         let inputs = inputs || self.bare.is_none();
         let sets = self.of_form(inputs);
         let plain = self.found(&sets.plain.cells, (class, raster), || {
-            if !self.lazy_forms() {
-                self.make_formed(class, raster, inputs)
-            } else {
-                self.make_twinned(class, raster, inputs)
-            }
+            self.make_drawn(class, raster, inputs)
         })?;
-        let out = match &sets.words {
+        match &sets.words {
             Some(twin) if words => self.found(&twin.cells, (class, raster), || {
                 self.make_twin(class, raster, inputs)
-            })?,
-            _ => plain,
-        };
-        self.note_observed_form(inputs);
-        Ok(out)
+            }),
+            _ => Ok(plain),
+        }
     }
 
     /// The `VkPipeline` nearly every draw takes, and what [`pipeline`](Self::pipeline) answers of
@@ -4259,11 +4158,7 @@ impl RenderCompiled {
         if words || !usual || lines && !self.draws.patches || !inputs && self.needs_inputs() {
             return None;
         }
-        let got = self.of_form(inputs).plain.cells.primary.get();
-        if got.is_some() {
-            self.note_observed_form(inputs);
-        }
-        got
+        self.of_form(inputs).plain.cells.primary.get()
     }
 
     /// The content's sets of the own inputs form where `inputs` or where it has no other, else of
@@ -4335,19 +4230,42 @@ impl RenderCompiled {
             .pipeline(counters, site, make)
     }
 
+    /// A draw's make of the plain `VkPipeline` it takes ([`make_twinned`](Self::make_twinned)).
+    /// Where it is a main one of the no inputs form, which [`finish`](Self::finish) did not make,
+    /// the cache directory keeps that a draw made it, and `finish` makes it from the next device
+    /// on.
+    fn make_drawn(
+        &self,
+        class: vk::PrimitiveTopology,
+        raster: Raster,
+        inputs: bool,
+    ) -> Result<vk::Pipeline, Error> {
+        use vk::PrimitiveTopology as T;
+        let made = self.make_twinned(class, raster, inputs)?;
+        let main = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST) || self.named == Some(class);
+        if let Some(key) = &self.form_key {
+            if main && raster.word() == self.usual.word() && !inputs {
+                cache::keep_other_form(&self.core, key);
+            }
+        }
+        Ok(made)
+    }
+
     /// For the device tests: [`pipeline`](Self::pipeline) for a draw of `topology` at the default
-    /// raster state that binds no texture buffer held as words, which runs `during` in its make,
-    /// where it makes one, before the driver's create.
+    /// raster state that binds no texture buffer held as words, in a pass of the own inputs form
+    /// where `inputs`, else of the no inputs form, which runs `during` in its make, where it makes
+    /// one, before the driver's create.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn pipeline_during(
         &self,
         topology: vk::PrimitiveTopology,
+        inputs: bool,
         during: impl FnOnce(),
     ) -> Result<vk::Pipeline, Error> {
-        let class = self.class(topology);
-        self.found(&self.own.plain.cells, (class, Raster::default()), || {
+        let (class, raster) = (self.class(topology), Raster::default());
+        self.found(&self.of_form(inputs).plain.cells, (class, raster), || {
             during();
-            self.make_formed(class, Raster::default(), true)
+            self.make_drawn(class, raster, inputs)
         })
     }
 
@@ -4377,57 +4295,8 @@ impl RenderCompiled {
         }
     }
 
-    /// [`make_twinned`](Self::make_twinned) of the form `inputs` names, and, on a device without
-    /// the feedback loop, of the other form in the same make, kept in its cells: so a draw of a
-    /// pass of either form makes nothing a draw of the other would not, and a state's
-    /// `finish_pipeline` makes both forms' main `VkPipeline`s. The two forms' makes share nothing
-    /// but the device's pipeline cache, which creating threads share (`crate::cache`), so the
-    /// other form's runs on one helper thread that lives only for this make, with
-    /// [`COMPILE_STACK`](crate::device::COMPILE_STACK), beside this form's
-    /// on the calling thread, and the make takes as long as the longer of the two. Where the
-    /// helper cannot start, the calling thread makes the other form after its own. Where the
-    /// other's fails, this form's is given back and the error answered; where this form's fails,
-    /// the other's stays in its cell.
-    fn make_formed(
-        &self,
-        class: vk::PrimitiveTopology,
-        raster: Raster,
-        inputs: bool,
-    ) -> Result<vk::Pipeline, Error> {
-        if self.bare.is_none() {
-            return self.make_twinned(class, raster, inputs);
-        }
-        let cells = &self.of_form(!inputs).plain.cells;
-        let other = || {
-            let make = || self.formed(|| self.make_twinned(class, raster, !inputs));
-            self.ahead(cells, (class, raster), make)
-        };
-        let (made, other) = std::thread::scope(|scope| {
-            let helper = std::thread::Builder::new()
-                .name("m2v-form".into())
-                .stack_size(crate::device::COMPILE_STACK)
-                .spawn_scoped(scope, other);
-            let made = self.formed(|| self.make_twinned(class, raster, inputs));
-            let other = match helper {
-                Ok(helper) => {
-                    (helper.join()).unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-                }
-                Err(_) => other(),
-            };
-            (made, other)
-        });
-        match (made, other) {
-            (Ok(made), Ok(())) => Ok(made),
-            (Ok(made), Err(error)) => {
-                (self.core.reaper).give(Job::Free(Free::Pipeline(made)));
-                Err(error)
-            }
-            (Err(error), _) => Err(error),
-        }
-    }
-
-    /// `make`, one form's make of a make of both ([`make_formed`](Self::make_formed)), for the
-    /// device tests met by the other form's where the content's `Meeting` is held.
+    /// `make`, one form's make of a [`finish`](Self::finish), for the device tests met by the other
+    /// form's where the content's `Meeting` is held.
     fn formed<T>(&self, make: impl FnOnce() -> T) -> T {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.meeting.arrive();
@@ -5632,13 +5501,13 @@ impl RenderPipelineState {
     /// samplers' numbering) and answers, and this call runs the driver's create, so a consumer
     /// can answer the program before the driver's compile ends and let that compile overlap the
     /// program's own work. The runtime starts no standing thread for it: the consumer calls it on a
-    /// thread of its own after it has answered. On a device without the attachment feedback loop,
-    /// when a make builds both render pass object forms (without a writable cache directory, for
-    /// mesh states or states reading indirect command records, or once prior draws have used both
-    /// forms), the no inputs form's is made on one helper thread that lives only for that make,
-    /// beside the own inputs form's on the calling thread; otherwise `finish_pipeline` builds only
-    /// the default or previously observed form, and the first cold draw of an uncompiled form
-    /// builds it lazily.
+    /// thread of its own after it has answered. On a device without the attachment feedback loop a
+    /// pipeline is made against one of two render pass object forms: this call makes the one most
+    /// passes take, and the first draw in a pass of the other makes that one and waits for it, a
+    /// first-use wait. Where the device keeps a cache directory
+    /// ([`DeviceOptions::pipeline_cache_dir`](crate::DeviceOptions::pipeline_cache_dir)), this call
+    /// makes the other one too from the next device on, on one helper thread that lives only for
+    /// the call.
     ///
     /// The main pipelines are the triangle class's (a post-tessellation vertex function's patch
     /// class's, its only class) and, where the descriptor's `inputPrimitiveTopology` names the
