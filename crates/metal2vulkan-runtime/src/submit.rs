@@ -83,6 +83,7 @@ use crate::over::{self, Leans, PrivateOvers, Sides};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::replaces::{Replace, Replaces};
+use crate::rows_ahead::RowsAhead;
 use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGIONS, REGION_LEN};
 use crate::texture::blocks::{self, Boxed, Unpacks};
 use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
@@ -307,6 +308,16 @@ pub(crate) struct Work {
     pub(crate) room_limit: AtomicU64,
 }
 
+/// What the device was given so far that may change an image's texels: two that are equal have
+/// nothing between them ([`Work::moment`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Moment {
+    /// The progress value of the last submission.
+    pub(crate) progress: u64,
+    /// The calls recorded into uploads.
+    pub(crate) uploads: u64,
+}
+
 pub(crate) struct WorkState {
     /// The queues with command buffers enqueued, committed, held or in flight.
     fifos: Vec<Fifo>,
@@ -325,6 +336,8 @@ pub(crate) struct WorkState {
     pub(crate) walked: std::cell::Cell<usize>,
     /// The progress value of the last submission.
     progress: u64,
+    /// The calls recorded into uploads so far ([`Moment`]).
+    uploads: u64,
     /// The progress value at which the uploads the last submission to take any took complete:
     /// that submission's, or the one their own batch signals where the host waits for them
     /// ([`WorkState::close`]); 0 before the first.
@@ -1317,6 +1330,7 @@ impl Work {
                 queues: Vec::new(),
                 queues_made: 0,
                 next_seq: 0,
+                uploads: 0,
                 next_place: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 walked: std::cell::Cell::new(0),
@@ -1886,8 +1900,10 @@ impl Work {
                 upload.held.push(item);
             }
         }
+        state.uploads += 1;
         let mut half = false;
         if let Some(stage) = stage {
+            let upload = state.upload.as_mut().expect("the upload recorded into");
             upload.spans.push((stage.region, stage.number));
             upload.span_bytes += stage.len;
             let mut staging = self.staging();
@@ -2160,6 +2176,10 @@ impl Work {
         first: bool,
         held: &mut bool,
     ) -> Option<Result<Loose, Wake>> {
+        if pass == Pass::Quiet {
+            // The program is done reading: the texels read ahead for it go too.
+            *lock(&core.rows_ahead) = RowsAhead::default();
+        }
         let mut staging = self.staging();
         if staging.region_making || staging.closed {
             return None;
@@ -2529,6 +2549,26 @@ impl Work {
         value
     }
 
+    /// What the device was given so far ([`Moment`]).
+    pub(crate) fn moment(&self) -> Moment {
+        self.lock().moment()
+    }
+
+    /// [`flush`](Self::flush) behind one call that recorded a copy out of an image: the progress
+    /// value to wait for, and the moment whose texels the copy read, where the device was given
+    /// nothing else since `before`. The copy then goes in the next submission, in a batch of its
+    /// own ahead of a group's ([`WorkState::close`]), so a command buffer that goes with it is
+    /// counted after that moment.
+    pub(crate) fn flush_copy(&self, before: Moment) -> (u64, Option<Moment>) {
+        let mut state = self.lock();
+        let uploads = before.uploads + 1;
+        let alone = state.moment() == Moment { uploads, ..before };
+        let value = state.flush_awaited();
+        self.wake(state);
+        let progress = value;
+        (value, alone.then_some(Moment { progress, uploads }))
+    }
+
     /// For the device tests: the point at which everything recorded into uploads so far has
     /// completed, with no submission of its own: the last upload's not yet submitted, whose
     /// submission sets it, and takes every one before it; where none is, the last submission that
@@ -2723,6 +2763,14 @@ impl WorkState {
     /// The device's live queues, in the order made.
     pub(crate) fn queues(&self) -> impl Iterator<Item = Arc<QueueInner>> + '_ {
         self.queues.iter().filter_map(Weak::upgrade)
+    }
+
+    /// What the device was given so far.
+    fn moment(&self) -> Moment {
+        Moment {
+            progress: self.progress,
+            uploads: self.uploads,
+        }
     }
 
     /// The progress value of the last submission.

@@ -68,9 +68,10 @@ use crate::pass::moved;
 use crate::places::{Fits, Place, IMAGE_UNIT};
 use crate::reaper::{Free, Job};
 use crate::replaces::{Names, Replace};
+use crate::rows_ahead::Read;
 use crate::shadow::{self, Area};
 use crate::staging::{self, Band};
-use crate::submit::Held;
+use crate::submit::{Held, Moment};
 use crate::surface::{OwnedImage, OwnedMemory};
 use crate::tiled::Fill;
 use crate::unordered::IMAGE_ACCESSES;
@@ -2766,8 +2767,7 @@ pub(crate) enum Backing {
 
 /// The unit of a copy between an image and bytes or another image: the aspect, an element's
 /// bytes and the texels an element covers.
-#[derive(Clone, Copy)]
-#[cfg_attr(test, derive(PartialEq))]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct CopyUnit {
     pub(crate) aspect: vk::ImageAspectFlags,
     pub(crate) bytes: u32,
@@ -8987,6 +8987,30 @@ impl Transfer {
         self.row * self.rows * self.images
     }
 
+    /// The copy of `placed`, more of the same slice, into bytes that hold its rows packed.
+    fn widened(&self, placed: Placed) -> Transfer {
+        let [bw, bh] = self.unit.block;
+        let row = u64::from(placed.size[0].div_ceil(bw)) * u64::from(self.unit.bytes);
+        let rows = u64::from(placed.size[1].div_ceil(bh));
+        Transfer {
+            unit: self.unit,
+            placed,
+            row,
+            rows,
+            images: self.images,
+            bytes_per_row: row,
+            bytes_per_image: row * rows,
+        }
+    }
+
+    /// Takes the copy's rows, which lie `row` bytes apart in `from` from its first byte on, into
+    /// `bytes`, the caller's. Of one image.
+    fn take(&self, from: &[u8], row: u64, bytes: &mut [u8]) {
+        for (to, at, len) in self.runs_to(row, row * self.rows) {
+            bytes[to..to + len].copy_from_slice(&from[at..at + len]);
+        }
+    }
+
     /// Its bands ([`staging::bands`]), in order, each its offset in the caller's bytes and its own
     /// copy, of whole rows of the region: the copy whole where it is at most
     /// [`staging::BAND_LEN`] bytes.
@@ -11793,8 +11817,10 @@ impl Texture {
     /// them. The upload copies them to the device's staging regions, the call submits it at once
     /// and waits for it, and copies them out; a read past 4 MiB goes in bands of whole rows of at
     /// most 4 MiB, each submitted, waited for and copied out before the next. Metal's contract
-    /// holds: the program has waited for the work that writes the texture. Counted in
-    /// [`Metrics::bytes_copied`].
+    /// holds: the program has waited for the work that writes the texture. A call that reads beside
+    /// the last one's texels copies more than it asks for, at most 4 MiB, and the calls after it
+    /// take theirs from there while the device is given nothing (`crate::rows_ahead`). Counted in
+    /// [`Metrics::bytes_copied`], what is copied ahead too.
     ///
     /// A texture over a buffer ([`Buffer::new_texture`]) reads them in
     /// the buffer, with no submission or wait: the GPU's writes are there once the work that
@@ -11839,7 +11865,60 @@ impl Texture {
             unsafe { crate::readback::texels(host, bytes, runs) };
             return Ok(());
         }
-        self.read_image(bytes, &copy)
+        self.read_beside(bytes, &copy, level)
+    }
+
+    /// Reads `copy` of the image, of `level` of the texture, into `bytes`: from the texels a call
+    /// before it read ahead, where they are kept and current, else from the image, with more of it
+    /// where the call reads beside the last one (`crate::rows_ahead`).
+    fn read_beside(&self, bytes: &mut [u8], copy: &Transfer, level: u32) -> Result<(), Error> {
+        let inner = &self.inner;
+        let core = &inner.core;
+        let image = inner.imaged();
+        // Texels another name reaches change with no work of the device's, and a band is the most
+        // that is read at once.
+        let apart = inner.named.is_none() && inner.placement().is_none() && image.contents_own();
+        if !apart || copy.images > 1 || copy.len() > staging::BAND_LEN {
+            return self.read_image(bytes, copy, None).map(drop);
+        }
+        let d = &inner.descriptor;
+        let extent = [d.width, d.height].map(|edge| (edge >> level).max(1));
+        // Taken for the call, so none waits for another's copy: one at the same time finds nothing
+        // kept and makes its own, and the last to return leaves its.
+        let mut ahead = std::mem::take(&mut *lock(&core.rows_ahead));
+        let most = staging::BAND_LEN;
+        let now = || core.work.moment();
+        let read = ahead.read(image, &copy.placed, &copy.unit, extent, most, now);
+        let done = match read {
+            Read::Kept { offset, row } => {
+                copy.take(&ahead.bytes[offset..], row as u64, bytes);
+                Ok(())
+            }
+            Read::Copy(placed) if placed == copy.placed => {
+                let read = self.read_image(bytes, copy, None).map(drop);
+                ahead.was_read(image, placed, copy.unit, None);
+                read
+            }
+            Read::Copy(placed) => {
+                let more = copy.widened(placed);
+                let texels = ahead.room(more.len() as usize);
+                let before = core.work.moment();
+                let read = self.read_image(texels, &more, Some(before));
+                if read.is_ok() {
+                    let [x, y] = [0, 1].map(|axis| {
+                        let from = copy.placed.origin[axis] - placed.origin[axis];
+                        u64::from(from / copy.unit.block[axis])
+                    });
+                    let offset = y * more.row + x * u64::from(copy.unit.bytes);
+                    copy.take(&ahead.bytes[offset as usize..], more.row, bytes);
+                }
+                let kept = read.as_ref().map_or(None, |kept| *kept);
+                ahead.was_read(image, placed, copy.unit, kept);
+                read.map(drop)
+            }
+        };
+        *lock(&core.rows_ahead) = ahead;
+        done
     }
 
     /// The image's bytes of `region` of `level` and `slice`, as [`Texture::get_bytes`] reads them
@@ -11868,17 +11947,24 @@ impl Texture {
         let value = core.work.flush();
         core.done.wait(core, value)?;
         match (self.inner).copy(region, level, slice, len, bytes_per_row, len)? {
-            Some(copy) => self.read_image(bytes, &copy),
+            Some(copy) => self.read_image(bytes, &copy, None).map(drop),
             None => Ok(()),
         }
     }
 
     /// Reads `copy` of the image into `bytes` through the staging regions, band by band
     /// ([`Transfer::bands`]): each band's upload submitted and waited for, and its rows copied out,
-    /// before the next band is staged.
-    fn read_image(&self, bytes: &mut [u8], copy: &Transfer) -> Result<(), Error> {
+    /// before the next band is staged. For a copy of one band, `before` is when the call began:
+    /// the moment whose texels were read comes back, where they are the image's of that moment.
+    fn read_image(
+        &self,
+        bytes: &mut [u8],
+        copy: &Transfer,
+        before: Option<Moment>,
+    ) -> Result<Option<Moment>, Error> {
         let inner = &self.inner;
         let core = &inner.core;
+        let mut read = None;
         for (start, band) in copy.bands() {
             let stage = core.work.stage(core, band.len(), true)?;
             let rows = inner.plane_rows(&band, stage.offset);
@@ -11916,7 +12002,14 @@ impl Texture {
                     )
                 },
             )?;
-            let value = core.work.flush();
+            let value = match before {
+                Some(before) => {
+                    let (value, moment) = core.work.flush_copy(before);
+                    read = moment;
+                    value
+                }
+                None => core.work.flush(),
+            };
             let waited = core.done.wait(core, value);
             if waited.is_ok() {
                 // What the copy wrote is the host's before it reads it (`crate::coherence`).
@@ -11941,7 +12034,7 @@ impl Texture {
             waited?;
             core.done.give_back_uploads(core, value);
         }
-        Ok(())
+        Ok(read)
     }
 }
 
