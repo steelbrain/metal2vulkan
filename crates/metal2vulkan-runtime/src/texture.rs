@@ -68,7 +68,7 @@ use crate::pass::moved;
 use crate::places::{Fits, Place, IMAGE_UNIT};
 use crate::reaper::{Free, Job};
 use crate::replaces::{Names, Replace};
-use crate::rows_ahead::Read;
+use crate::rows_ahead::{Read, RowsAhead};
 use crate::shadow::{self, Area};
 use crate::staging::{self, Band};
 use crate::submit::{Held, Moment};
@@ -11822,8 +11822,10 @@ impl Texture {
     /// most 4 MiB, each submitted, waited for and copied out before the next. Metal's contract
     /// holds: the program has waited for the work that writes the texture. A call that reads beside
     /// the last one's texels copies more than it asks for, at most 4 MiB, and the calls after it
-    /// take theirs from there while the device is given nothing (`crate::rows_ahead`). Counted in
-    /// [`Metrics::bytes_copied`], what is copied ahead too.
+    /// take theirs from there while the device is given nothing (`crate::rows_ahead`), with no
+    /// submission or wait, on a device lost since too. Counted in [`Metrics::bytes_copied`], what is
+    /// copied ahead too, and the bytes kept in
+    /// [`Gauges::read_ahead_bytes`](crate::Gauges::read_ahead_bytes).
     ///
     /// A texture over a buffer ([`Buffer::new_texture`]) reads them in
     /// the buffer, with no submission or wait: the GPU's writes are there once the work that
@@ -11834,7 +11836,7 @@ impl Texture {
     /// Of a two-plane YCbCr texture they are its luma plane's, a code a texel, as Metal's are.
     ///
     /// Err: as [`Texture::replace_region`]; [`Error::Vulkan`] with `VK_ERROR_DEVICE_LOST` where
-    /// the device is lost first.
+    /// the device is lost first and the call copies.
     ///
     /// [`Metrics::bytes_copied`]: crate::Metrics::bytes_copied
     pub fn get_bytes(
@@ -11888,7 +11890,8 @@ impl Texture {
         let extent = [d.width, d.height].map(|edge| (edge >> level).max(1));
         // Taken for the call, so none waits for another's copy: one at the same time finds nothing
         // kept and makes its own, and the last to return leaves its.
-        let mut ahead = std::mem::take(&mut *lock(&core.rows_ahead));
+        let last = lock(&core.rows_ahead).take();
+        let mut ahead = last.unwrap_or_else(|| RowsAhead::new(&core.counters));
         let most = staging::BAND_LEN;
         let now = || core.work.moment();
         let read = ahead.read(image, &copy.placed, &copy.unit, extent, most, now);
@@ -11920,7 +11923,7 @@ impl Texture {
                 read.map(drop)
             }
         };
-        *lock(&core.rows_ahead) = ahead;
+        *lock(&core.rows_ahead) = Some(ahead);
         done
     }
 

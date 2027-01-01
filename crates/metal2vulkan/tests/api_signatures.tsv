@@ -3212,6 +3212,7 @@ macro-member	metal2vulkan-runtime::Gauges::private_take_sparse_allocations	priva
 macro-member	metal2vulkan-runtime::Gauges::private_take_sparse_bytes	private_take_sparse_bytes: u64 = PrivateTakeSparseBytes,
 macro-member	metal2vulkan-runtime::Gauges::private_unit_used_bytes	private_unit_used_bytes: u64 = PrivateUnitUsedBytes,
 macro-member	metal2vulkan-runtime::Gauges::private_units	private_units: u64 = PrivateUnits,
+macro-member	metal2vulkan-runtime::Gauges::read_ahead_bytes	read_ahead_bytes: u64 = ReadAheadBytes,
 macro-member	metal2vulkan-runtime::Gauges::recorder_command_buffers	recorder_command_buffers: u64 = RecorderCommandBuffers,
 macro-member	metal2vulkan-runtime::Gauges::releases_behind_unsubmitted	releases_behind_unsubmitted: u64 = ReleasesBehindUnsubmitted,
 macro-member	metal2vulkan-runtime::Gauges::releases_waiting	releases_waiting: u64 = ReleasesWaiting,

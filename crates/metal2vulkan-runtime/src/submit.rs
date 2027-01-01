@@ -83,7 +83,6 @@ use crate::over::{self, Leans, PrivateOvers, Sides};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::replaces::{Replace, Replaces};
-use crate::rows_ahead::RowsAhead;
 use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGIONS, REGION_LEN};
 use crate::texture::blocks::{self, Boxed, Unpacks};
 use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
@@ -2178,7 +2177,7 @@ impl Work {
     ) -> Option<Result<Loose, Wake>> {
         if pass == Pass::Quiet {
             // The program is done reading: the texels read ahead for it go too.
-            *lock(&core.rows_ahead) = RowsAhead::default();
+            *lock(&core.rows_ahead) = None;
         }
         let mut staging = self.staging();
         if staging.region_making || staging.closed {

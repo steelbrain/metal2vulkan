@@ -2,35 +2,42 @@
 //!
 //! Metal answers `getBytes:` from memory the CPU reaches, so programs call it once a row, or once a
 //! texel: WebKit's `gl.readPixels` reads every row in a call of its own. Here each call that reads
-//! the image submits a copy and waits for it, some 0.2 ms whatever its size, so a picture of 600
-//! rows took 140 ms. A call that reads the texels beside the last one's therefore copies more
-//! than it asks for, and keeps them for the calls that follow.
+//! the image submits a copy and waits for it, which costs more than the copy of a few rows does. A
+//! call that reads the texels beside the last one's therefore copies more than it asks for, and
+//! keeps them for the calls that follow.
 //!
 //! # What may be kept
 //!
 //! Metal's contract is that the program has waited for the work that writes the texture, and a
 //! write it waited for may have come between two calls. So the texels kept answer a call only
 //! while the device was given nothing since their copy: no submission and no upload
-//! ([`Moment`]). Work committed and not yet submitted is work no program has waited for. Only an
-//! image nothing else names is kept: no texture over a buffer, in a heap, or in a surface's or
-//! another API's memory, whose bytes change with no work of the device's.
+//! ([`Moment`]). Work committed and not yet submitted is work no program has waited for. What was
+//! submitted before the copy, of whichever queue, and may still run as the call is made, is in the
+//! texels: the device has one `VkQueue`, and the copy runs behind every earlier command of it. Only
+//! an image nothing else names is kept: no texture over a buffer, in a heap's bytes, or in a
+//! surface's or another API's memory, whose bytes change with no work of the device's. (A Shared
+//! heap's texture has an image of its own on a device without unified memory.) Texels kept stay right
+//! once the device is lost, and answer a call then, which needs no work of the device.
 //!
 //! # How much is read
 //!
 //! [`widened`]: a call beside the last box read takes that box's whole width and
 //! [`GROWTH`] times its rows, in the direction the program goes, or, beside it in the same rows,
 //! the level's whole width; at most a band ([`BAND_LEN`](crate::staging::BAND_LEN)). Where the
-//! kept texels are out of date, the next call starts again with what it asks for, so a program
-//! that reads while others submit copies at most a few times what it reads, in no more
-//! submissions than before.
+//! kept texels are out of date, the next call starts again with what it asks for. So no program
+//! makes more submissions than one a call, and one that reads rows while others submit copies
+//! five rows for two it reads. One that reads two boxes side by side and no more copies their
+//! rows whole for them: for two texels at most 256 KiB, 16,384 texels of 16 bytes.
 //!
 //! # How much is held
 //!
 //! A device keeps one [`RowsAhead`] between calls, whose allocation is at most a band, as what it
-//! holds is ([`RowsAhead::room`]), and gives it back once quiet. A call takes it for its time, so
+//! holds is ([`RowsAhead::room`]), and gives it back once quiet
+//! ([`Gauges::read_ahead_bytes`](crate::Gauges::read_ahead_bytes)). A call takes it for its time, so
 //! that no call waits for another's copy: of calls made at the same time each holds its own, of at
 //! most a band too, and the last to return leaves its in the device.
 
+use crate::counters::{Counters, Gauge};
 use crate::submit::Moment;
 use crate::texture::{CopyUnit, Image, Placed};
 use std::sync::{Arc, Weak};
@@ -39,7 +46,6 @@ use std::sync::{Arc, Weak};
 const GROWTH: u32 = 4;
 
 /// The last box read of an image, and its texels while they may be current.
-#[derive(Default)]
 pub(crate) struct RowsAhead {
     /// The image, which another at the same address is not while this is held.
     image: Weak<Image>,
@@ -48,6 +54,14 @@ pub(crate) struct RowsAhead {
     /// The box's rows, packed, where they were kept: their bytes, and when they were read.
     pub(crate) bytes: Vec<u8>,
     kept: Option<Moment>,
+    /// The device's, whose [`Gauge::ReadAheadBytes`] counts the allocation of `bytes`.
+    counters: Counters,
+}
+
+impl Drop for RowsAhead {
+    fn drop(&mut self) {
+        self.let_go();
+    }
 }
 
 /// What a call does.
@@ -61,6 +75,23 @@ pub(crate) enum Read {
 }
 
 impl RowsAhead {
+    /// Nothing read yet, of the device that `counters` counts.
+    pub(crate) fn new(counters: &Counters) -> RowsAhead {
+        RowsAhead {
+            image: Weak::new(),
+            read: None,
+            bytes: Vec::new(),
+            kept: None,
+            counters: counters.clone(),
+        }
+    }
+
+    /// Frees the allocation of the bytes.
+    fn let_go(&mut self) {
+        (self.counters).fall_by(Gauge::ReadAheadBytes, self.bytes.capacity() as u64);
+        self.bytes = Vec::new();
+    }
+
     /// How a call that reads `asked` of `image`, in blocks of `unit`, gets its texels, where the
     /// level is `level` texels large and `most` bytes may be read at once. `now` answers what the
     /// device was given so far, and is asked only where texels are kept that would do.
@@ -108,8 +139,9 @@ impl RowsAhead {
         self.kept = None;
         if self.bytes.capacity() < len {
             // The old bytes are of no use: they go before the new ones are made.
-            self.bytes = Vec::new();
+            self.let_go();
             self.bytes.reserve_exact(len);
+            (self.counters).rise_by(Gauge::ReadAheadBytes, self.bytes.capacity() as u64);
         }
         self.bytes.resize(len, 0);
         &mut self.bytes
@@ -127,7 +159,7 @@ impl RowsAhead {
         self.read = Some((read, unit));
         self.kept = kept;
         if kept.is_none() {
-            self.bytes = Vec::new();
+            self.let_go();
         }
     }
 }

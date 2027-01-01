@@ -3330,16 +3330,21 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Metal's call synchronizes with no GPU work on the texture, and the program has waited for what
   uses it: one committed before the call and not complete may read the bytes from before it or from
   after it, as the upload may go ahead of it in one submission.
-  `get_bytes` records the copy out into the upload, submits it at once, waits for it and copies
-  the bytes out, a read past 4 MiB band by band (the staging regions, below); as in Metal, the
-  program has waited for the work that writes the texture. Programs read a picture a row a call, as
-  WebKit does for `gl.readPixels`, so a call beside the last one copies more than it asks for, four
-  times the last call's rows and at most 4 MiB, and keeps it for the calls that follow
+  `get_bytes` records the copy out into the upload, submits it at once, waits for it and copies the
+  bytes out, a read past 4 MiB band by band (the staging regions, below); as in Metal, the program
+  has waited for the work that writes the texture. Programs read a picture a row a call, as WebKit
+  does for `gl.readPixels`, so a call beside the last one copies more than it asks for, four times
+  the last call's rows and at most 4 MiB, and keeps it for the calls that follow
   (`src/rows_ahead.rs`): they take it while the device was given nothing since, no submission and no
-  upload, and only of an image no heap, buffer or other API names. A picture of 600 rows takes 6
-  copies in place of 600. A device keeps one such box between calls, in an allocation of at most
-  4 MiB; calls made at the same time hold one each while they run, and the last to return leaves
-  its own.
+  upload, and only of an image in memory of its own, which no heap's bytes, buffer or other API
+  names. A picture of 600 rows takes 6 copies in place of 600. Metal copies no texel a program does
+  not ask for; here a call beside the last one may, which spares submissions and adds none: a box
+  read beside the last one in its rows copies those rows whole, for two texels at most 256 KiB
+  (16,384 texels of 16 bytes). Rows kept answer a call on a device lost since, with the texels read
+  before the loss, where a call that copies answers the loss. A device keeps one such box between
+  calls, in an allocation of at most 4 MiB (`Gauges::read_ahead_bytes`), until a call reads
+  elsewhere or the device is quiet; calls made at the same time hold one each while they run, and
+  the last to return leaves its own.
 - A heap is a range of a Private or Shared block the consumer took at the heap's creation
   (`HeapRange`: block, offset, length), of the heap's storage mode. An exported block holds no
   heap texture's image (`Gap::HeapTexture`, Exported blocks).

@@ -4583,6 +4583,11 @@ counted! {
     /// no room and made it until no copy has used it for a second. A copy longer than a band goes
     /// through them in bands, and adds none.
     staging_bytes: u64 = StagingBytes,
+    /// Bytes of host memory that hold the texels [`Texture::get_bytes`](crate::Texture::get_bytes)
+    /// read ahead of the program: one allocation of at most 4 MiB between calls, until a call that
+    /// reads elsewhere or the device is quiet, and one for each call that runs at the same time.
+    /// Metal has no counterpart.
+    read_ahead_bytes: u64 = ReadAheadBytes,
     /// The translator's specialized entries and module decodes the device keeps for its pipeline
     /// creations: at most 128 entries and 64 decodes, the least recently used going past them.
     stage_entries: u64 = StageEntries,
