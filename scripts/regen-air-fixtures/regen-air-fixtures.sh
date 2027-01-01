@@ -409,7 +409,7 @@ drop_stated() {
       echo "$name.metal: air-unstated: $count buffer nodes name $arg, not one" >&2
       exit 1
     fi
-    if ! grep -E "$node" "$text" | grep -q -E "$stated"; then
+    if ! grep -E "$node" "$text" | grep -E "$stated" >/dev/null; then
       echo "$name.metal: air-unstated: the node of $arg states no ${unstated[i + 1]}" >&2
       exit 1
     fi
