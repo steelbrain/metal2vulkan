@@ -589,6 +589,53 @@ fn a_long_block_goes_out_before_its_pages_are_gathered_and_is_not_freed_meanwhil
     });
 }
 
+/// The memory of a long Private block freed while its byte waits in line, behind another block's
+/// that the block-maker thread has to read (held there by the test's gate, `GateAt::Gathering`), is
+/// freed with no wait, and its byte is never read: the thread reads the other's alone.
+#[test]
+fn a_long_block_freed_before_its_turn_is_never_read() {
+    each_device(|name, _, device| {
+        let core = device.core();
+        if !core.maps_private() {
+            skipped(name, "Private memory the host cannot map");
+            return;
+        }
+        let clock = stocked(core).clock;
+        let before = core.counters.gathers();
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        core.pool.gate(GateAt::Gathering, (arrived, gate));
+        let take = || {
+            (device.take_block(MemoryClass::Private, 2 * UNIT))
+                .unwrap_or_else(|error| panic!("{name}: a long block: {error}"))
+        };
+        let first = take();
+        (at_gate.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: at the gate"));
+        let second = take();
+        let id = second.allocation;
+        device.release_block(second).expect("a release");
+        within("the block to come back", || {
+            (core.pool.allocations(MemoryClass::Private).iter())
+                .any(|&(own, _, live, _)| own == id && live == 0)
+        });
+        // The gate's sender is the scope's: a free that waits fails the test, and does not hang it.
+        let go = thread::scope(move |scope| {
+            let free = scope.spawn(move || memory::free_ahead_of_retry(core));
+            within("the free, with no wait for the thread", || {
+                free.is_finished()
+            });
+            go
+        });
+        assert!(!holds(&device, MemoryClass::Private, id), "{name}: freed");
+        drop(go);
+        within("the line to end", || !core.pool.gathers());
+        let after = core.counters.gathers();
+        let gathers = [0, 1].map(|at| after[at] - before[at]);
+        assert_eq!(gathers, [2, 1], "{name}: two mapped, the first read");
+        drop((first, clock));
+    });
+}
+
 /// The block-maker thread reads the byte of a long Private block another thread made, which has a
 /// driver gather its pages, and reads none while a `vkAllocateMemory` of any thread is inside the
 /// driver. On a device whose Private memory the host cannot map the block, and every unit before it,
