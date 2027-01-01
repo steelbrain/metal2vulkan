@@ -1892,9 +1892,10 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             let core = device.core();
             {
                 let _stocked = stocked(core);
-                // 32 MiB is what the large one's blocks take, and its image 256 MiB.
+                // 32 MiB is what the large one's blocks take, of the memory for buffers alone, and
+                // its image 256 MiB.
                 let large = describe(8192, 8192);
-                let blocks_of_it = device.take_block(MemoryClass::Private, 32 * MIB);
+                let blocks_of_it = device.take_buffer_block(MemoryClass::Private, 32 * MIB);
                 let blocks_of_it = blocks_of_it.unwrap_or_else(|error| panic!("{name}: {error}"));
                 let mut taken = filled(name, &device, &[4 * MIB, MIB]);
                 let textures = device.counters().gauges().textures;
@@ -1912,7 +1913,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 );
                 assert_eq!(device.counters().gauges().textures, textures, "{name}");
                 // What the failed make took is free again, all of it.
-                let again = device.take_block(MemoryClass::Private, 32 * MIB);
+                let again = device.take_buffer_block(MemoryClass::Private, 32 * MIB);
                 taken.push(again.unwrap_or_else(|error| panic!("{name}: the blocks': {error}")));
 
                 let row = u64::from(count[0] * 16);
