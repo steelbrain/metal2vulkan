@@ -9,6 +9,11 @@
 //!   and at attachment 0 of a function that writes it alone beside an attached one, where Vulkan
 //!   blends.
 //!
+//! - `alpha-blends-beside-other-colors`: `ARGB8Unorm`, `RGBX8Unorm` and `RGBX16Float`, whose images
+//!   hold no alpha where Vulkan's blend looks for the source's, under the two source-overs, an
+//!   addition of the source times its alpha and that alone, and `ARGB8Unorm` under a destination
+//!   weighed by the blend color's alpha: at the same places.
+//!
 //! - `two-plane-blends-in-the-function`: `RGB10A8_2P_XR10`, whose alpha lies in an image of its
 //!   own, under equations of the color that weigh by the destination alpha, by the source's color,
 //!   by the destination's either way about, by the encoder's blend color and that subtract the
@@ -48,6 +53,12 @@ pub fn all() -> Vec<Box<dyn Case>> {
     ];
     // Row: core Metal
     let beside = Scene::new("extended-blends-beside-other-colors", beside);
+    // Row: none, core Metal
+    let alphas = Scene::new("alpha-blends-beside-other-colors", alphas);
+    const ALPHAS: &[Degradation] = &[
+        Degradation::RotatedBlendRounding,
+        Degradation::UnorderedFetchWithinDraw,
+    ];
     let planes = Scene::new("two-plane-blends-in-the-function", planes);
     const PLANES: &[Degradation] = &[
         Degradation::ExtendedRangeBlend,
@@ -56,6 +67,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     ];
     vec![
         Box::new(beside.announcing(EXTENDED)),
+        Box::new(alphas.announcing(ALPHAS)),
         Box::new(planes.announcing(PLANES)),
     ]
 }
@@ -67,6 +79,12 @@ const PLAIN_UNDER: [f64; 4] = [0.2, 0.4, 0.6, 0.8];
 
 /// The clear of every blended target: whole codes above the format's black, and a third.
 const UNDER: [f64; 4] = [153.0 / 510.0, 90.0 / 510.0, 45.0 / 510.0, 1.0 / 3.0];
+
+/// The clear of an `ARGB8Unorm` or `RGBX8Unorm` target: codes a ninth of which is whole.
+const NINTHS_UNDER: [f64; 4] = [0.6, 45.0 / 255.0, 90.0 / 255.0, 0.6];
+
+/// The clear of an `RGBX16Float` target: numbers a `half` holds with bits to spare.
+const HALF_UNDER: [f64; 4] = [0.5, 1.25, 0.25, 0.5];
 
 /// The clear of an `RGB10A8_2P_XR10` target: [`UNDER`]'s colors, opaque.
 const OPAQUE_UNDER: [f64; 4] = [UNDER[0], UNDER[1], UNDER[2], 1.0];
@@ -109,6 +127,10 @@ enum Colors {
     /// The values of codes, multiples of `of` below 180 and less `less` of them, counted from the
     /// format's black.
     Codes { of: u32, less: u16 },
+    /// Multiples of nine codes of a byte below 180, a third of which is whole.
+    Ninths,
+    /// Fourths up to two, and alphas of fourths up to one.
+    Fourths,
 }
 
 impl Sources {
@@ -129,7 +151,13 @@ impl Sources {
         let thirds = if whole { lot % 2 * 3 } else { lot % 4 };
         let thirds = thirds as f32;
         match self.colors {
+            Colors::Fourths if channel == 3 => match whole {
+                true => (lot % 2) as f32,
+                false => (lot % 5) as f32 / 4.0,
+            },
+            Colors::Fourths => ((lot >> 3) % 9) as f32 / 4.0,
             _ if channel == 3 => thirds / 3.0,
+            Colors::Ninths => (9 * ((lot >> 3) % 20)) as f32 / 255.0,
             Colors::Thirds { past } => (thirds - f32::from(u8::from(past && !whole))) / 3.0,
             Colors::Codes { of, less } => {
                 let code = of * ((lot >> 3) % (180 / of));
@@ -222,7 +250,10 @@ fn row(
         });
         let spec = RenderPipelineSpec::new(vertex, fragment, &colors);
         let mut steps = vec![RenderStep::Pipeline(b.pipeline(fixture, &spec)?)];
-        if (targets.iter().flatten()).any(|&(format, _)| format == PixelFormat::RGB10A82PXR10) {
+        let by_constant = |&(format, _): &(PixelFormat, Mixing)| {
+            matches!(format, PixelFormat::RGB10A82PXR10 | PixelFormat::ARGB8Unorm)
+        };
+        if targets.iter().flatten().any(by_constant) {
             steps.push(RenderStep::BlendColor(BlendColorChannels::new(BLEND_COLOR)));
         }
         // The width of a row of colors, and the one sample of a pixel.
@@ -250,6 +281,10 @@ fn row(
         let cleared = into.iter().map(|&(target, format)| match format {
             PixelFormat::RGBA8Unorm => PassColor::cleared(target, PLAIN_UNDER),
             PixelFormat::RGB10A82PXR10 => PassColor::cleared(target, OPAQUE_UNDER),
+            PixelFormat::ARGB8Unorm | PixelFormat::RGBX8Unorm => {
+                PassColor::cleared(target, NINTHS_UNDER)
+            }
+            PixelFormat::RGBX16Float => PassColor::cleared(target, HALF_UNDER),
             _ => PassColor::cleared(target, UNDER),
         });
         let pass = RenderPass::clearing(cleared.collect()).drawing(steps);
@@ -260,7 +295,7 @@ fn row(
                 continue;
             }
             let (element, lanes) = match format {
-                PixelFormat::BGRA10XR => (U16, 4),
+                PixelFormat::BGRA10XR | PixelFormat::RGBX16Float => (U16, 4),
                 PixelFormat::BGR10XR => (U32, 1),
                 _ => (U8, 4),
             };
@@ -304,6 +339,52 @@ fn beside(b: &mut Bench<'_>) {
     }
     let both = [Some((BGRA10XR, OVER)), Some((BGR10XR, SCREEN))];
     row(b, "both-extended", WRITES_BOTH, both);
+}
+
+/// The places of [`beside`] under the blends whose source's alpha no image of these formats holds
+/// where Vulkan's blend looks for it.
+fn alphas(b: &mut Bench<'_>) {
+    use BlendFactor as F;
+    use PixelFormat::{ARGB8Unorm, RGBX16Float, RGBX8Unorm};
+    let mixing = |name, seed, destination| Mixing {
+        name,
+        factors: [(F::SourceAlpha, destination); 2],
+        operation: BlendOperation::Add,
+        sources: Sources {
+            seed,
+            colors: Colors::Ninths,
+        },
+    };
+    let added = mixing("added-by-alpha", 91, F::One);
+    let alone = mixing("times-alpha", 407, F::Zero);
+    let by_constant = mixing("over-a-constant", 1210, F::OneMinusBlendAlpha);
+    for (format, colors) in [
+        (ARGB8Unorm, Colors::Ninths),
+        (RGBX8Unorm, Colors::Ninths),
+        (RGBX16Float, Colors::Fourths),
+    ] {
+        let of = |mixing: Mixing| Some((format, from(mixing.name, mixing, colors)));
+        let mut row = |mixing: Mixing, place: &str, writes, targets| {
+            row(
+                b,
+                &format!("{format:?}/{}/{place}", mixing.name),
+                writes,
+                targets,
+            );
+        };
+        let mut second = vec![OVER, STRAIGHT, added, alone];
+        if format == ARGB8Unorm {
+            second.push(by_constant);
+        }
+        for mixing in second {
+            row(mixing, "second-of-two", WRITES_BOTH, [None, of(mixing)]);
+        }
+        row(OVER, "first-of-two", WRITES_BOTH, [of(OVER), None]);
+        row(OVER, "second-alone", WRITES_1, [None, of(OVER)]);
+        row(OVER, "first-alone", WRITES_0, [of(OVER), None]);
+        let two = [of(STRAIGHT), of(OVER)];
+        row(OVER, "both-of-its-format", WRITES_BOTH, two);
+    }
 }
 
 /// Emit at `name` what a kernel reads of each texel of `target`, whose color and alpha lie in two

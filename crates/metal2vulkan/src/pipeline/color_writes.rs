@@ -78,7 +78,7 @@ use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::graphics::ColorAttachmentState;
 use crate::pipeline::lower_inputs::{
     ChannelWrite, ColorForm, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor,
-    FactorLane, HeldColor,
+    FactorLane, FunctionBlend, HeldColor,
 };
 use crate::pipeline::rotated_blend::{inexact, rotated_blend, rotates_blend_color, RotatedBlend};
 use crate::pipeline::stage_io::{IoNumeric, IoRole, StageIo};
@@ -148,6 +148,7 @@ pub(crate) fn held_colors(
                 rules: words(rules),
                 form: color_form((color, c), (attachments, plane), modes, p),
                 factors: second_output_lanes((color, c), attachments, p),
+                blend: function_blend((color, c), attachments, p),
             };
             (held != HeldColor::default()).then_some((color, held))
         })
@@ -238,6 +239,7 @@ pub(crate) fn wanted(
                 },
                 form,
                 factors: held.factors.filter(|_| first),
+                blend: held.blend.filter(|_| first),
             };
             (color, held)
         })
@@ -946,6 +948,12 @@ fn second_output_lanes(
             .ok()??
             .lanes;
     }
+    synthesized(c, p).filter(|_| attachments.second_output(color))
+}
+
+/// The lanes of the second output Vulkan's blend of attachment `c` reads for the rotation of its
+/// channels, or for the alpha an RGBX image does not hold; `None` where it reads none.
+fn synthesized(c: &ColorAttachmentDescriptor, p: &DeviceProfile) -> Option<[FactorLane; 4]> {
     let blend = if metal::format::x_channel_renders(c.pixel_format) {
         crate::pipeline::rotated_blend::x_channel_blend(c, p)
     } else if metal::format::rotated_channels(c.pixel_format) {
@@ -957,6 +965,41 @@ fn second_output_lanes(
         Ok(Some(RotatedBlend::Synthesized(_, lanes))) => Some(lanes),
         _ => None,
     }
+}
+
+/// Whether Vulkan's blend of color attachment `color`, described by `c`, one of `attachments`, on
+/// `p`, an attachment held with its channels rotated or an RGBX one, would read a second output
+/// ([`synthesized`]) the pipeline has no room for ([`Attachments::second_output`]): Vulkan blends
+/// nothing there.
+pub(crate) fn lacks_second_output(
+    (color, c): (u32, &ColorAttachmentDescriptor),
+    attachments: Attachments<'_>,
+    p: &DeviceProfile,
+) -> bool {
+    !attachments.second_output(color) && synthesized(c, p).is_some()
+}
+
+/// The blend the fragment function computes at color attachment `color`, described by `c`, one of
+/// `attachments`, on `p` ([`HeldColor::blend`]): that of an attachment held with its channels
+/// rotated, or of an RGBX one, whose Vulkan blend [`lacks_second_output`]. None under a mask that
+/// keeps none of its channels, which needs no read.
+pub(crate) fn function_blend(
+    (color, c): (u32, &ColorAttachmentDescriptor),
+    attachments: Attachments<'_>,
+    p: &DeviceProfile,
+) -> Option<FunctionBlend> {
+    use metal::{ColorWriteMask as M, PixelFormat as P};
+    if !lacks_second_output((color, c), attachments, p) {
+        return None;
+    }
+    let kept = match metal::format::x_channel_renders(c.pixel_format) {
+        true => c.write_mask & (M::RED | M::GREEN | M::BLUE | M::UNSPECIALIZED),
+        false => c.write_mask,
+    };
+    (!kept.is_empty()).then(|| FunctionBlend {
+        equation: ExtendedUnormBlend::of(c),
+        normalized: !matches!(c.pixel_format, P::RGBX16Float | P::RGBX32Float),
+    })
 }
 
 /// The color attachments the fragment stage `fragment` writes through output variables of

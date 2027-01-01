@@ -228,7 +228,7 @@ pub(super) fn plan(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             attachment: crate::air::abi::AbiInt::Const(color),
             index: 0,
             ..
-        } => cx.inputs.held(color).blends_float(),
+        } => crate::pipeline::extended_blend::reads_destination(&cx.inputs.held(color), cx.profile),
         _ => false,
     });
     let attachments = super::rog::declared(cx)

@@ -119,7 +119,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::color_writes::{extended_unorm_blend_of, Attachments};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::graphics::BlendState;
-use crate::pipeline::lower_inputs::{ExtendedUnormBlend, FactorLane};
+use crate::pipeline::lower_inputs::{ColorForm, ExtendedUnormBlend, FactorLane, HeldColor};
 use crate::pipeline::rotated_blend::alpha_in_red_blend;
 use crate::vk;
 
@@ -440,6 +440,11 @@ fn equation(
 /// color or its alpha (`PushField::BlendColor`). Min and max weigh none, and `BGR10_XR` stores no
 /// alpha.
 pub(crate) fn reads_blend_color(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
+    weighs_blend_color(b, four(pf))
+}
+
+/// [`reads_blend_color`] at an attachment that stores an alpha where `four`.
+pub(crate) fn weighs_blend_color(b: &ExtendedUnormBlend, four: bool) -> bool {
     use BlendFactor as F;
     let of = |factor| {
         matches!(
@@ -451,7 +456,7 @@ pub(crate) fn reads_blend_color(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool
         !matches!(op, BlendOperation::Min | BlendOperation::Max) && (of(src) || of(dst))
     };
     weighed(b.source_rgb, b.destination_rgb, b.rgb_operation)
-        || four(pf) && weighed(b.source_alpha, b.destination_alpha, b.alpha_operation)
+        || four && weighed(b.source_alpha, b.destination_alpha, b.alpha_operation)
 }
 
 /// Whether the color equation of `b` at an attachment of `pf` weighs a term by a destination alpha
@@ -486,12 +491,23 @@ fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<S
         pf if ExtendedRange::srgb_codes(pf) && !b.stores_source(pf) => {}
         _ => return None,
     }
+    equations(b, four(pf) || planes(pf), four(pf))
+}
+
+/// What the function needs to compute both equations of `b`, at an attachment whose colour
+/// weighs by an alpha of the destination's own where `own_alpha`, and that stores one where `four`:
+/// `None` where it computes neither ([`equation`]).
+pub(crate) fn equations(
+    b: &ExtendedUnormBlend,
+    own_alpha: bool,
+    four: bool,
+) -> Option<ShaderBlend> {
     let rgb = equation(
         (b.source_rgb, b.destination_rgb, b.rgb_operation),
-        four(pf) || planes(pf),
+        own_alpha,
         false,
     )?;
-    let alpha = four(pf)
+    let alpha = four
         && equation(
             (b.source_alpha, b.destination_alpha, b.alpha_operation),
             true,
@@ -502,6 +518,20 @@ fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<S
     } else {
         ShaderBlend::Source
     })
+}
+
+/// Whether the function's own blend at an attachment held as `held` reads the destination: a
+/// 32-bit float one's, an extended-range one's codes ([`takes_shader_blend`]), or that of one whose
+/// channels are rotated or whose X holds green (`HeldColor::blend`).
+pub(crate) fn reads_destination(held: &HeldColor, p: &DeviceProfile) -> bool {
+    let own_alpha = !matches!(held.form, ColorForm::XChannel);
+    let codes = held
+        .unorm()
+        .and_then(|e| takes_shader_blend(e.pixel_format, &e.blend?, p));
+    let computed = held
+        .blend
+        .and_then(|b| equations(&b.equation, own_alpha, own_alpha));
+    held.blends_float() || [codes, computed].contains(&Some(ShaderBlend::Fetch))
 }
 
 /// The shader blend the function takes on this device. Only dual-source blending

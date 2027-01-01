@@ -27,14 +27,17 @@
 //!   hold copies of its first output's channels, or constants
 //!   (`HeldColor::factors`), and Vulkan's `SRC1` factors read them: the blend reads
 //!   the very value Metal's blend reads, and computes one minus it itself, as Metal's does. This
-//!   needs `dualSrcBlend`. A blend of Metal's own second output (`Source1` factors) reads that
-//!   output, which the function stores rotated as the image's channels are.
+//!   needs `dualSrcBlend`, and color 0 of a function that writes no other attachment: at another
+//!   one, and beside another written one, the function computes the blend itself on every device
+//!   (`color_writes::function_blend`, `lower::stage_io::function_blend`). A blend of Metal's own
+//!   second output (`Source1` factors) reads that output, which the function stores rotated as the
+//!   image's channels are.
 //! - **What no such factor gives is refused:** Metal's destination alpha in a color factor, the
 //!   saturated source alpha, the blend color's alpha beside its red, green or blue in one color
 //!   factor pair, different color and alpha
 //!   operations, and Metal's own second output beside one the rotation needs (`rotated_blend`
 //!   refuses them `NotImplemented(Format)`, naming `FormatCause::RotatedBlend`). The fragment
-//!   function's own blend over an ordered read of the texel is not built. A one minus a value the
+//!   function's own blend is not taken for these. A one minus a value the
 //!   function would compute is not offered among Vulkan's factors: it would round apart from the
 //!   blend's own.
 //!

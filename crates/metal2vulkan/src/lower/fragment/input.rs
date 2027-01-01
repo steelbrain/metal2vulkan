@@ -193,6 +193,7 @@ pub(crate) fn color_texel<'c>(
                 let one = fb.scalar_value(f32_, u64::from(1f32.to_bits()))?;
                 fb.composite_insert(one, t, &[3])?
             }
+            HeldAlpha::Rotated => fb.vector_shuffle(t, t, &[1, 2, 3, 0])?,
             HeldAlpha::Own => t,
         };
         Ok(ArmEnd::FallThrough(vec![t]))

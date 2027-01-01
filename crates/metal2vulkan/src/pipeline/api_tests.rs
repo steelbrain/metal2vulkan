@@ -219,6 +219,14 @@ mod serde_round_trips {
                             crate::pipeline::FactorLane::Output(3),
                             crate::pipeline::FactorLane::Zero,
                         ]),
+                        blend: Some(crate::pipeline::FunctionBlend {
+                            equation: ExtendedUnormBlend::of(
+                                &crate::pipeline::ColorAttachmentDescriptor::new(
+                                    metal::PixelFormat::ARGB8Unorm,
+                                ),
+                            ),
+                            normalized: true,
+                        }),
                     },
                 ),
                 (

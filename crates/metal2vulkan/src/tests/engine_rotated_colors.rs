@@ -9,20 +9,23 @@
 //! - a blend the image answers in place keeps Vulkan's factors of it; one whose color factors
 //!   read Metal's source alpha (`One` or `SourceAlpha` over `OneMinusSourceAlpha`) reads a second
 //!   output of copies of it (`HeldColor::factors`, an output of index 1 the function's
-//!   last shuffle fills) through Vulkan's `SRC1` factors where the device blends dual-source and
-//!   the function writes no more attachments than its dual-source limit, else names the feature
-//!   or the limit; one no Vulkan factor gives is refused on every device
-//!   (`FormatCause::RotatedBlend`: the function's own blend over an ordered read of the
-//!   texel is not built); alpha to coverage over the image is refused at the attachment
+//!   last shuffle fills) through Vulkan's `SRC1` factors where the device blends dual-source, else
+//!   names the feature; beside another attachment the function writes, the function blends itself
+//!   (`HeldColor::blend`), whatever the dual-source limit, or the refusal names the reads of an
+//!   attachment the device lacks; one no Vulkan factor gives is refused on every device
+//!   (`FormatCause::RotatedBlend`: the function takes none of these); alpha to coverage over the
+//!   image is refused at the attachment
 //!   (`FormatCause::RotatedCoverage`);
 //! - a blend not exact by construction records `PrecisionNote::RotatedBlendRounding`.
 //!
 //! No GPU is used.
 
 use crate::budget::Budget;
-use crate::device::requirements::{VkFeature, VkLimit};
+use crate::device::requirements::VkFeature;
 use crate::device::{Device, DeviceDescription};
-use crate::error::{Attachment, Capability, Cause, Error, Feature, FormatCause, Needs};
+use crate::error::{
+    Attachment, Capability, Cause, Error, Feature, FormatCause, Needs, RuntimeInput,
+};
 use crate::library::Library;
 use crate::metal::{BlendFactor, BlendOperation, ColorWriteMask, PixelFormat, VertexFormat};
 use crate::pipeline::descriptor::{
@@ -168,7 +171,7 @@ fn blended(
 #[test]
 fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
     let bc = fixture();
-    let mut checked = 0;
+    let (mut checked, mut in_function) = (0, 0);
     for (stem, dev) in devices() {
         let compile = |c, color2| {
             dev.compile_render_pipeline(&descriptor(&bc, c, color2), &Budget::standard())
@@ -249,21 +252,33 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
                 Err(Error::Unsupported(u)) if u.needs != Needs::NotImplemented => {}
                 Err(e) => panic!("{stem}: {c:?}: {e}"),
             }
-            // Beside a second attachment the function writes: within the dual-source limit only.
-            let max = dev.profile().limits().max_fragment_dual_src_attachments;
+            // Beside a second attachment the function writes: the function's own blend.
+            let reads = |f| dev.profile().fields().enabled.features.contains(&f);
+            let looped = reads(VkFeature::AttachmentFeedbackLoopLayout);
+            let ordered = reads(VkFeature::RasterizationOrderColorAttachmentAccess);
             match compile(c, true) {
-                Ok(_) => assert!(dual && max >= 2, "{stem}"),
-                Err(Error::Unsupported(u)) if dual && max < 2 => {
-                    assert_eq!(u.feature, Feature::DualSourceBlending, "{stem}");
-                    assert_eq!(
-                        u.needs,
-                        Needs::AnyOf(vec![vec![Capability::Limit {
-                            limit: VkLimit::MaxFragmentDualSrcAttachments,
-                            required: 2,
-                            available: u64::from(max),
-                        }]]),
-                        "{stem}"
+                Ok(p) => {
+                    assert!(dual && looped, "{stem}");
+                    let state = p.graphics.color_attachments[0].expect("color 0");
+                    assert!(state.blend.is_none(), "{stem}: {c:?}");
+                    assert!(!second_output(&p) && rotates(&p), "{stem}: {c:?}");
+                    assert!(announces_rounding(&p), "{stem}: {c:?}");
+                    assert!(notes(&p, PrecisionNote::DeviceArithmetic), "{stem}: {c:?}");
+                    assert!(
+                        notes(&p, PrecisionNote::UnorderedFetchWithinDraw),
+                        "{stem}: {c:?}"
                     );
+                    in_function += 1;
+                }
+                // The reads the consumer hands in place are its own to name.
+                Err(Error::NeedsInput(RuntimeInput::OrderedColorInput)) => {
+                    assert!(dual && ordered && !looped, "{stem}");
+                }
+                Err(Error::Unsupported(u)) if u.feature == Feature::FramebufferFetch => {
+                    assert!(dual && !ordered && !looped, "{stem}");
+                }
+                Err(Error::Unsupported(u)) if u.feature == Feature::DualSourceBlending => {
+                    assert!(!dual, "{stem}: {c:?}: {u:?}");
                 }
                 Err(Error::Unsupported(u)) if u.needs != Needs::NotImplemented => {}
                 Err(e) => panic!("{stem}: {c:?} beside color 2: {e}"),
@@ -287,8 +302,8 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
             BlendColorOrder::Metal,
             "{stem}"
         );
-        // Blends no Vulkan factor gives on the image: the function's own blend over an ordered read
-        // of the texel is not built, refused on every device.
+        // Blends no Vulkan factor gives on the image, which the function does not take either:
+        // refused on every device.
         for c in [
             blended(F::DestinationAlpha, F::Zero, O::Add, O::Add),
             blended(F::One, F::One, O::Add, O::Subtract),
@@ -337,5 +352,5 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
             other => panic!("{stem}: alpha to coverage: {:?}", other.map(|_| ())),
         }
     }
-    assert!(checked > 0);
+    assert!(checked > 0 && in_function > 0);
 }

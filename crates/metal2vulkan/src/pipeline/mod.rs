@@ -131,8 +131,9 @@ pub use link::{
 };
 pub use lower_inputs::{
     AliasView, ChannelWrite, ColorForm, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor,
-    FactorLane, HeldColor, KernelVariant, LoweringInputs, PlaneStore, StorageImageChoice,
-    StorageImageClass, VertexFetch, VertexFetchProjection, XrSrgbSamplers, XrSrgbState,
+    FactorLane, FunctionBlend, HeldColor, KernelVariant, LoweringInputs, PlaneStore,
+    StorageImageChoice, StorageImageClass, VertexFetch, VertexFetchProjection, XrSrgbSamplers,
+    XrSrgbState,
 };
 pub(crate) use own::plane_texels;
 pub use own::{

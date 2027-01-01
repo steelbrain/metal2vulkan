@@ -1823,6 +1823,40 @@ fn a_dual_source_blend_needs_dual_src_blend() {
     );
 }
 
+/// The dual-source limit holds the location of every output written, not how many there are: a
+/// blend by a second output at color 0 beside a written color 2 needs three, on a device of two.
+#[test]
+fn a_dual_source_blend_counts_to_the_highest_location() {
+    use crate::metal::BlendFactor;
+    use crate::pipeline::descriptor::ColorAttachmentDescriptor;
+    let f4 = io_ty(IoNumeric::Float, 4);
+    let va = artifact(iface(Stage::Vertex, vec![], vec![]), None);
+    let mut p = profile("lavapipe").expect("profile");
+    p.edit(|x| x.limits.max_fragment_dual_src_attachments = 2);
+    let linked = |other: u32| {
+        let outputs = vec![color(0, 0, f4), color(0, 1, f4), color(other, 0, f4)];
+        let fa = io_stage(Stage::Fragment, stage_io(vec![], outputs));
+        let mut a = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+        let mut r = RenderLinkInputs::new();
+        r.color_attachments[other as usize] = Some(a);
+        a.blending_enabled = true;
+        a.destination_rgb_blend_factor = BlendFactor::OneMinusSource1Color;
+        r.color_attachments[0] = Some(a);
+        link(&[&va, &fa], &LinkInputs::Render(Box::new(r)), &p)
+    };
+    linked(1).expect("locations 0 and 1");
+    let refused = linked(2).expect_err("location 2");
+    let Error::Unsupported(u) = &refused else {
+        panic!("{refused:?}");
+    };
+    let needs = Capability::Limit {
+        limit: VkLimit::MaxFragmentDualSrcAttachments,
+        required: 3,
+        available: 2,
+    };
+    assert_eq!(u.needs, crate::error::Needs::AnyOf(vec![vec![needs]]));
+}
+
 /// More color attachments than `maxColorAttachments` is refused naming the limit.
 #[test]
 fn color_attachments_beyond_the_limit_are_refused() {

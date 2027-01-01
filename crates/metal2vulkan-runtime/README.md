@@ -4468,6 +4468,15 @@ same colour with the larger mantissas.
   or its alpha is computed in the function, and so is a fade by the colour beside an attachment
   whose blend needs the constants in another order: the draw pushes the encoder's colour, and the
   function clamps it as it does the source.
+- A blend into `ARGB8Unorm`, `RGBX8Unorm` or `RGBX16Float` that weighs by the source's alpha, which
+  their images do not hold where Vulkan's blend looks for it (source-over among them), reads it from
+  a second output at colour attachment 0 of a fragment function that writes no other attachment. At
+  another attachment, or beside another written one, it is the fragment function's own on every
+  device with `dualSrcBlend`, over its read of the attachment as a `BGR10_XR` screen is (above):
+  through the attachment feedback loop, where overlapping fragments of one draw have no order, else
+  in rasterization order; a device with neither refuses the state, naming `FramebufferFetch`. It is
+  computed in the device's `float`, so a channel may lie a code from Metal's
+  (`PrecisionNote::DeviceArithmetic`, `PrecisionNote::RotatedBlendRounding`).
 - On `BGRA10_XR` a blend that would take a second output for a destination factor (the
   source's colour or alpha, or one minus either) also runs in the fragment function without
   `dualSrcBlend`, and on every device at an attachment other than 0 or beside another written one,

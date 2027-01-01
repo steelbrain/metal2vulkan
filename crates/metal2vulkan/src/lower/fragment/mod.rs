@@ -171,6 +171,8 @@ pub(crate) enum HeldAlpha {
     /// Nowhere: its alpha lane holds an RGBX format's X, and the read gives one
     /// (`ColorForm::XChannel`).
     One,
+    /// In red, its red, green and blue in the green, blue and alpha lanes (`ColorForm::Rotated`).
+    Rotated,
 }
 
 /// The fragment family's part of the per-function plan (`select::FamilyPlans`).

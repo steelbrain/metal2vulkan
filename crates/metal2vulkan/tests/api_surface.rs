@@ -412,6 +412,7 @@ surface! {
         struct ExtendedUnormBlend N;
         struct ExtendedUnormColor N;
         enum FactorLane N;
+        struct FunctionBlend N;
         struct HeldColor N;
         enum KernelVariant N;
         struct LoweringInputs N;

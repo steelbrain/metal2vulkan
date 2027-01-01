@@ -243,7 +243,9 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
             let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
-        let cause = if metal::format::rotated_channels(pf) {
+        // The function reads a rotated attachment for its own blend alone (`HeldColor::blend`).
+        let blends = fs.is_some_and(|fs| fs.io.held(color).blend.is_some());
+        let cause = if metal::format::rotated_channels(pf) && !blends {
             Some(FormatCause::RotatedRead)
         } else if metal::format::ycbcr_renders(pf)
             || metal::format::ycbcr_pass_refused(pf)
@@ -573,10 +575,14 @@ pub fn graphics_state(
                     };
                     // An alpha-only mask writes nothing to RGBX and needs no second output.
                     let unwritten_x = x_channel && write_mask.is_empty();
-                    if unwritten_x {
+                    // Nor does a blend the function computes, which has its destination in it.
+                    let in_function = written_here
+                        && color_writes::lacks_second_output((index as u32, a), attachments, p);
+                    let unblended = replaced || unwritten_extended || unwritten_x || in_function;
+                    if unwritten_x || in_function {
                         blended = false;
                     }
-                    let blend = match (replaced || unwritten_extended || unwritten_x, rotated) {
+                    let blend = match (unblended, rotated) {
                         (true, _) => None,
                         (false, false) if x_channel => {
                             use crate::pipeline::rotated_blend::x_channel_blend;
@@ -1451,8 +1457,9 @@ fn check_outputs(
         within(u64::from(a) + 1).map_err(|e| e.at_attachment(Attachment::Color(a)))?;
     }
     // VUID-vkCmdDraw-maxFragmentDualSrcAttachments-09239 (and its twin of every draw command): with
-    // dual-source blending, the attachments written stay within the dual-source limit.
-    within(written.len() as u64)
+    // dual-source blending, the location of each output stays below the dual-source limit, so
+    // the highest one written decides, however few are.
+    within(written.last().map_or(0, |&last| u64::from(last) + 1))
 }
 
 /// The write mask `mask` of Metal's channels, of an image holding them rotated

@@ -137,6 +137,7 @@ pub(crate) mod color_write;
 pub(crate) mod extended_color;
 pub(crate) mod extended_unorm_color;
 pub mod fetch;
+pub mod function_blend;
 mod plan;
 pub mod record;
 pub(crate) mod stage_in;
@@ -402,6 +403,9 @@ pub struct StageIoPlan {
     /// `RGB10A8_2P_XR10` attachment's alpha plane holds
     /// (`pipeline::extended_blend::reads_alpha_plane`), with where it reads it.
     pub blended_planes: BTreeMap<u32, crate::lower::fragment::AlphaPlane>,
+    /// The attachments held rotated, and the RGBX ones, whose blend the function computes
+    /// (`HeldColor::blend`), and whether it reads the destination (`function_blend`).
+    pub function_blends: BTreeMap<u32, function_blend::Planned>,
     /// The word attachments whose `float` or `half` output each return stores as the word Metal
     /// stores (`word_color::encode`), with each word's layout.
     pub words_written: BTreeMap<u32, crate::metal::format::WordAttachment>,
@@ -2288,11 +2292,19 @@ fn output_part(
         Some(count) => below_count(cx, fb, part, count)?,
         None => part,
     };
-    // A rotated output's alpha is replaced as its channels rotate, below.
+    // A rotated output's alpha is replaced as its channels rotate, below, but where the function
+    // blends it first.
     let form = o.link.form;
-    let part = match o.opaque && !o.rotated {
+    let blend = (o.color)
+        .and_then(|color| cx.plan.families.stage_io.function_blends.get(&color))
+        .copied();
+    let part = match o.opaque && (!o.rotated || blend.is_some()) {
         true => opaque(fb, form, part)?,
         false => part,
+    };
+    let part = match (o.color, blend) {
+        (Some(color), Some(blend)) => function_blend::blend(cx, fb, color, blend, part)?,
+        _ => part,
     };
     let part = match o.color {
         Some(color) => match (
@@ -2322,7 +2334,7 @@ fn output_part(
     // image holding Metal's alpha in red takes that alpha in its alpha lane as well. Under alpha to
     // one the image's red takes one, and that alpha lane the function's alpha, which alpha to
     // coverage reads.
-    let (red, alpha) = match o.opaque {
+    let (red, alpha) = match o.opaque && blend.is_none() {
         true => (ops::splat(fb, form, one_bits(form))?, 4),
         false => (part, 3),
     };

@@ -174,7 +174,7 @@ pub(super) fn plan(
 /// images, which only the loop's devices take, and an arrayed fetch, whose element alone reads an
 /// array, among them). Refused (`FramebufferFetch`, at the attachment) on a profile with neither,
 /// naming the loop and the ordering.
-fn blend_read(cx: &mut SelectCx<'_>, color: u32) -> Result<(), Error> {
+pub(super) fn blend_read(cx: &mut SelectCx<'_>, color: u32) -> Result<(), Error> {
     let enabled = &cx.profile.fields().enabled.features;
     let looped = VkFeature::AttachmentFeedbackLoopLayout;
     if enabled.contains(&looped) {
@@ -421,22 +421,30 @@ fn blend_color(
     fb: &mut FunctionBuilder<'_>,
     form: ExtendedRange,
 ) -> BResult<Value> {
-    let field = cx.push_field(fb, PushField::BlendColor)?;
-    let bits = fb.composite_extract(field, &[0])?;
-    let ty = vec4(fb)?;
-    let color = fb.convert(ConvOp::Bitcast, bits, ty)?;
+    let color = encoder_blend_color(cx, fb)?;
     clamped(cx, fb, form, color)
 }
 
+/// The encoder's blend color (`PushField::BlendColor`, red first) as a `vec4` of `f32`.
+pub(super) fn encoder_blend_color(
+    cx: &mut crate::lower::emit::EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+) -> BResult<Value> {
+    let field = cx.push_field(fb, PushField::BlendColor)?;
+    let bits = fb.composite_extract(field, &[0])?;
+    let ty = vec4(fb)?;
+    fb.convert(ConvOp::Bitcast, bits, ty)
+}
+
 /// What the terms of a blend the function computes ([`linear_blend`]) are made of.
-struct Terms {
+pub(super) struct Terms {
     /// The function's output, clamped, and the decoded attachment (zeros where no term reads it).
-    src: Value,
-    dst: Value,
+    pub src: Value,
+    pub dst: Value,
     /// The encoder's blend color ([`blend_color`]), where a term reads it.
-    constant: Option<Value>,
+    pub constant: Option<Value>,
     /// Whether the decoded attachment holds an alpha of its own, which its fourth lane is.
-    own_alpha: bool,
+    pub own_alpha: bool,
 }
 
 /// The `vec4` of `f32` type.
@@ -449,7 +457,7 @@ fn vec4(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
 /// In lane three a color factor reads alpha. On a `BGRA10_XR` format the destination
 /// has its own alpha, as on `RGB10A8_2P_XR10`, whose alpha plane it is read from. On both BGR
 /// formats `factor` uses one for it.
-fn linear_blend(
+pub(super) fn linear_blend(
     cx: &mut crate::lower::emit::EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     (source, destination, op): (BlendFactor, BlendFactor, BlendOperation),

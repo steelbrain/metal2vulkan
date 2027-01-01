@@ -1912,6 +1912,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             // and reads none, as Metal's.
             let held = cx.inputs.held(color);
             let unread = held.factors.is_some()
+                || held.blend.is_some()
                 || matches!(held.form, ColorForm::Raw(_) | ColorForm::Word(_));
             if cx.stage == Stage::Fragment && unread {
                 continue;
@@ -2013,6 +2014,9 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 cx.families.stage_io.interface.hold(attachment).form = ColorForm::XChannel;
             }
             if float && index == 0 {
+                if let Some(b) = held.blend {
+                    super::function_blend::plan(cx, attachment, link.form, b)?;
+                }
                 // A second output the rotation or the codes need stands beside the first.
                 if let Some(lanes) = held.factors {
                     seconds.push((attachment, o.field, link.form, lanes));

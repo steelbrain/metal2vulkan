@@ -874,6 +874,26 @@ pub struct HeldColor {
     /// own there, which Metal's blend then does not read; without a first output there it writes
     /// neither.
     pub factors: Option<[FactorLane; 4]>,
+    /// The blend the function computes itself at a [`ColorForm::Rotated`] or
+    /// [`ColorForm::XChannel`] attachment whose Vulkan blend would read
+    /// [`factors`](Self::factors) where the pipeline has no room for a second output: past color 0,
+    /// or beside another attachment the function writes (`lower::stage_io::function_blend`). Vulkan
+    /// then blends nothing there.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub blend: Option<FunctionBlend>,
+}
+
+/// A blend a fragment function computes at an attachment whose image holds Metal's channels
+/// rotated, or an RGBX format's green in place of its alpha ([`HeldColor::blend`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FunctionBlend {
+    /// Metal's blend at the attachment.
+    pub equation: ExtendedUnormBlend,
+    /// The attachment holds normalized codes, so the blend takes its source and the blend color
+    /// clamped to `[0, 1]`.
+    pub normalized: bool,
 }
 
 /// What the image of a color attachment holds of the fragment function's output

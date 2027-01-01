@@ -1507,7 +1507,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   into their RGBA twins (`ColorForm::XChannel`). Stores and clears copy green to X (another X of a
   texel no draw covers stays: the runtime README's known gaps of textures); a mask of
   alpha alone writes nothing. A blend reads destination alpha as one. Where it needs source
-  alpha, a second output supplies it (`dualSrcBlend` and the attachment limit). An output of fewer
+  alpha, a second output supplies it (`dualSrcBlend`) at color 0 of a function that writes no other
+  attachment, and elsewhere the function blends in its place (`HeldColor::blend`). An output of fewer
   than four components is the descriptor's error, as Metal makes no pipeline of it. A read of the
   attachment gives alpha one: the element's view holds one there, and a read in place puts one over
   X. The translator refuses a blend by the blend color's channels,
@@ -3346,7 +3347,10 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   apart in its color and alpha arithmetic, as Apple's does, and the rotation moves Metal's blue into
   the image's alpha and Metal's alpha into its red, so a channel may store one code apart from
   Metal's. Over 440 swept blend states on an M4, up to 1,767 of 65,536 tie-heavy texels did. No
-  query states how a device's blend rounds.
+  query states how a device's blend rounds. A blend by a source channel no Vulkan factor reaches
+  takes a second output of the function at color 0 of a function that writes no other attachment;
+  elsewhere the function computes it in `float` (`HeldColor::blend`, `DeviceArithmetic`) over its
+  read of the attachment, through the feedback loop or in rasterization order.
 - `metal2vulkan-degrade-extended-range-blend` (precision). `PrecisionNote::ExtendedRangeBlend`: A
   fragment function blends an XR color attachment by more than storing its source as it is
   (`ColorForm::Unorm`). The shader blends linear values in `float` for

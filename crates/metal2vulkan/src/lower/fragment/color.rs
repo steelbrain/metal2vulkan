@@ -308,6 +308,7 @@ pub(crate) fn plan_fetch(
                 ColorForm::Rotated {
                     alpha_in_red: true, ..
                 } => HeldAlpha::Red,
+                ColorForm::Rotated { .. } => HeldAlpha::Rotated,
                 ColorForm::XChannel => HeldAlpha::One,
                 _ => HeldAlpha::Own,
             };

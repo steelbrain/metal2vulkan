@@ -53,7 +53,7 @@ use crate::pipeline::layout::{
 };
 use crate::pipeline::lower_inputs::{
     ChannelWrite, ColorForm, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor,
-    FactorLane, HeldColor, VertexFetch,
+    FactorLane, FunctionBlend, HeldColor, VertexFetch,
 };
 use crate::pipeline::stage_io::{
     CoverageLoop, CoverageLoopRefusal, DepthCompares, DepthMode, FloatColor,
@@ -1081,7 +1081,8 @@ codec_struct! {
     FloatColor { lanes, half, nan_free }
     DepthCompares { samplers, clamped }
     WordField { shift, bits }
-    HeldColor { rules, form, factors }
+    HeldColor { rules, form, factors, blend }
+    FunctionBlend { equation, normalized }
     ExtendedRangeColor { form, blended, nearest_even }
     ExtendedUnormColor { pixel_format, blend, plane }
     ExtendedUnormBlend {

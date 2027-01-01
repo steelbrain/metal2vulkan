@@ -2043,6 +2043,19 @@ define <4 x float> @cov_f4(i32 %0, i32 %1) {
     let f_c01 = compile_with(&cov_bc, "cov_f4", tp, &inp_c01).unwrap();
     assert_eq!(f_c01.interface.io.coverage_loop, CoverageLoop::Looped);
     check_ok(&f_c01, &lnk(&[&tv, &f_c01], &r_c01, tp).unwrap().table, tp);
+
+    // A blend of codes the function computes reads each sample's texel too, where it reads one.
+    let subtract = O::ReverseSubtract;
+    for (operation, looped) in [(subtract, ref_att), (O::Add, CoverageLoop::Looped)] {
+        let mut r_xr = pipe(P::BGR10XR, M::ALL, one, one, operation);
+        r_xr.raster_sample_count = 4;
+        let mut inputs = fragment_inputs(&r_xr, ro_dev.profile());
+        inputs.multisampled = true;
+        inputs.input_attachments = in_atts(&r_xr.color_attachments, false, ro_dev.profile());
+        let f_xr = compile_with(&cov_bc, "cov_f4", ro_dev.profile(), &inputs).unwrap();
+        let shown = f_xr.interface.io.coverage_loop;
+        assert_eq!(shown, looped, "BGR10XR {operation:?}");
+    }
 }
 
 /// A caller's own `HeldColor::rules` may name a 32-bit float blend the function does not
