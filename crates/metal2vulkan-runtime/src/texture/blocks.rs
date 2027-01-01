@@ -27,13 +27,14 @@
 //! barrier. A blit encoder's stand at its end or before its next command that is no such copy
 //! (`crate::blit`), an upload's at its end (`crate::submit`).
 //!
-//! **What an upload's copy into the blocks waits for.** It records no barrier ahead of itself:
-//! each earlier reader and writer of the blocks is ordered already. A blit's copy out of them, or
-//! across to another texture's, is behind the barrier its blit closes with, which every later
-//! command waits at (`crate::blit::close`); an upload's own unpacks end with one, and are recorded
-//! before a call that writes blocks they read ([`Unpacks::meets`]); and `getBytes` and a contents
-//! export wait on the CPU for their copy to complete before they return, their last barrier being
-//! to the host alone.
+//! **What an upload's copy into the blocks waits for.** It records no barrier ahead of itself: each
+//! reader and writer of the blocks submitted before it is ordered already (one only committed may
+//! run behind it, the program's race with any texture's `replaceRegion`). A blit's copy out of
+//! them, or across to another texture's, is behind the barrier its blit closes with, which every
+//! later command waits at (`crate::blit::close`); an upload's own unpacks end with one, and are
+//! recorded before a call that writes blocks they read ([`Unpacks::meets`]); and `getBytes` and a
+//! contents export wait on the CPU for their copy to complete before they return, their last
+//! barrier being to the host alone.
 //!
 //! **The passing memory** is a block of the runtime's arena (`crate::arena`), which each command
 //! buffer that reaches it keeps until it retires: as long as the texels, at most [`PIECE`]. What

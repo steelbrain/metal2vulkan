@@ -11388,9 +11388,9 @@ impl Texture {
     /// wrote since its last write moves from undefined ahead of the copy, counted in
     /// [`Metrics::heap_moves`], so its next write keeps the texels the call wrote; the heap's
     /// other textures over its bytes move before their next writes. A call while a command buffer
-    /// committed before it, and not yet completed, writes the texture's bytes or another
-    /// resource's over them is the program's race, as Metal's makes it: the upload may run ahead
-    /// of that command buffer, and the texture's next write may move it.
+    /// committed before it, and not yet completed, reads or writes the texture's bytes, or writes
+    /// another resource's over them, is the program's race, as Metal's makes it: the upload may run
+    /// ahead of that command buffer, and the texture's next write may move it.
     ///
     /// A texture over a buffer ([`Buffer::new_texture`]) takes them in the buffer, which is its
     /// image's memory; nothing is staged, copied or counted. A tiled texture

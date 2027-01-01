@@ -3298,6 +3298,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   memory another party may write meanwhile, such as a guest's RAM), and reads them in place, each
   byte of the region once, by raw copies, deciding nothing from their values and keeping no
   pointer past the call: the CPU copies the region's bytes once, at the call, as Metal's does.
+  Metal's call synchronizes with no GPU work on the texture, and the program has waited for what
+  uses it: one committed before the call and not complete may read the bytes from before it or from
+  after it, as the upload may go ahead of it in one submission.
   `get_bytes` records the copy out into the upload, submits it at once, waits for it and copies
   the bytes out, a read past 4 MiB band by band (the staging regions, below); as in Metal, the
   program has waited for the work that writes the texture.

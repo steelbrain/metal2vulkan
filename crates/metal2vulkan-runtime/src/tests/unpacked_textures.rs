@@ -13,6 +13,7 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         dispatched_on, each_device, finished, private_heap, stocked, within,
     };
+    use crate::tests::completion_threads::submitted;
     use crate::tests::draw::on_device::{bytes_of, put, texels_of, Buffers};
     use crate::tests::texture_contents::{restore, save};
     use crate::texture::TextureObject;
@@ -1372,7 +1373,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     enum Reads {
         /// `getBytes`, which completes.
         Host,
-        /// A copy of a blit encoder into a buffer, committed and not waited for.
+        /// A copy of a blit encoder into a buffer, submitted and not waited for.
         ToBuffer,
         /// One into another texture held as its blocks, whose unpack reads that one's.
         Across,
@@ -1381,7 +1382,10 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     /// The blocks are read, then the same ones written with `replaceRegion`, then drawn from by a
     /// kernel: in the commit that takes the upload, or in the one after it. The reader has the
     /// blocks as they were and the kernel the texels of the new ones, and the layer's
-    /// synchronization validation, where it is on, finds no two uses unordered.
+    /// synchronization validation, where it is on, finds no two uses unordered. The reader's
+    /// submission goes before the call: as any texture's, the upload runs ahead of a command buffer
+    /// committed before the call that goes in one submission with the next, and Metal orders the
+    /// call with no GPU work at all.
     #[test]
     fn every_device_orders_a_replace_behind_the_blocks_readers() {
         let library = library();
@@ -1425,7 +1429,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                             let mut blit = copying.blit_command_encoder().expect("an encoder");
                             encode(&mut blit).unwrap_or_else(|error| panic!("{what}: {error}"));
                             blit.end_encoding();
-                            copying.commit().expect("a commit");
+                            submitted(&what, &device, &copying);
                             copying
                         };
                     let first = match reads {
