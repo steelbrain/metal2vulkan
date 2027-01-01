@@ -395,16 +395,19 @@ fn memory_in(
         }
         if let Callee::Llvm { decl, op } = &mut call.callee {
             let (name, _, ret, mut params) = declared(parts, *decl)?;
-            // `llvm.memcpy.p8.p0.i64`: the pointers' spaces in their order.
-            let mut words: Vec<String> = name.split('.').map(str::to_owned).collect();
+            // `llvm.memcpy.p8.p0.i64`: the pointers' spaces in their order. The pointees of typed
+            // pointers, whose names may hold a `.`, are left out.
+            let mut words: Vec<String> = name.split('.').take(2).map(str::to_owned).collect();
+            let length = name.rsplit('.').next().map(str::to_owned);
             for (k, space) in spaces.iter().enumerate() {
                 let Some(space) = *space else { continue };
                 let ptr = parts.types.intern(Type::Ptr { space }, m)?;
-                if let (Some(param), Some(word)) = (params.get_mut(k), words.get_mut(k + 2)) {
+                if let Some(param) = params.get_mut(k) {
                     *param = ptr;
-                    *word = format!("p{}", space as u32);
                 }
+                words.push(format!("p{}", space as u32));
             }
+            words.extend(length);
             match (op, spaces) {
                 (LlvmIntrinsic::Memcpy { dst, src, .. }, [Some(d), Some(s)]) => {
                     (*dst, *src) = (d, s);

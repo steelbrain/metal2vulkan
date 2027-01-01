@@ -915,6 +915,235 @@ fn llvm_integer_operations_on_narrow_widths_decode() {
     }
 }
 
+/// A module of typed pointers spells each pointee in the suffix, and a named struct's holds the
+/// name as it is, `.` and all (`%struct.Corner` is `s_struct.Corners`).
+#[test]
+fn typed_pointers_to_dotted_names_decode() {
+    let i64s = Operand::Num(NumTy::scalar(Elem::I64));
+    let i32s = Operand::Num(NumTy::scalar(Elem::I32));
+    let i8s = Operand::Num(NumTy::scalar(Elem::I8));
+    let flag = Operand::Imm(ImmKind::Bool);
+    let (p0, p1) = (
+        Operand::Ptr(AddrSpace::Thread),
+        Operand::Ptr(AddrSpace::Device),
+    );
+    let void = Operand::Void;
+    // One pointee each: names with a `.`, with what reads as a pointer or a length of its own,
+    // with LLVM's number after it, and with `s` and `_` where the spelling has them; a struct
+    // inside an array, a pointer, a literal struct and a function; then no named struct at all.
+    let pointees = [
+        "s_struct.Corners",
+        "s_Block.p1.Pairs",
+        "s_Block.p1s_struct.Pairs",
+        "s_Blocks.p1.Pairs",
+        "s_struct.Pair.i64s",
+        "s_struct.Pair.12s",
+        "s_struct.s_.s.s",
+        "s_.s",
+        "a4s_struct.Corners",
+        "p1a2s_struct.Corners",
+        "sl_s_struct.Cornersi32s",
+        "f_isVoids_struct.Cornersf",
+        "sl_i32sl_f32sp1s_struct.Cornerss",
+        "sl_f_i32varargfs_struct.Cornerss",
+        "nxv4p0s_struct.Corners",
+        "s_Corners",
+        "s_Struct_With__Underscores",
+        "i8",
+        "v4f32",
+        "a4i32",
+        "f_isVoidi32f",
+        "f_isVoidvarargf",
+        "sl_s",
+        "sl_f16f_f32fbf16p1i8s",
+        "",
+    ];
+    for to in pointees {
+        for from in pointees {
+            for (base, overlaps) in [("memcpy", false), ("memmove", true)] {
+                for (length, len) in [(i32s, Elem::I32), (i64s, Elem::I64)] {
+                    let bits = len.bits();
+                    let name = format!("llvm.{base}.p0{to}.p1{from}.i{bits}");
+                    assert_eq!(
+                        llvm(&name, void, &[p0, p1, length, flag]),
+                        DeclClass::Llvm(LlvmIntrinsic::Memcpy {
+                            dst: AddrSpace::Thread,
+                            src: AddrSpace::Device,
+                            len,
+                            volatile: false,
+                            overlaps,
+                        }),
+                        "{name}"
+                    );
+                }
+            }
+        }
+        let name = format!("llvm.memset.p1{to}.i64");
+        assert_eq!(
+            llvm(&name, void, &[p1, i8s, i64s, flag]),
+            DeclClass::Llvm(LlvmIntrinsic::Memset {
+                dst: AddrSpace::Device,
+                len: Elem::I64,
+                volatile: false,
+            }),
+            "{name}"
+        );
+        let name = format!("llvm.lifetime.start.p0{to}");
+        assert_eq!(
+            llvm(&name, void, &[i64s, p0]),
+            DeclClass::Drop(Dropped::LifetimeStart),
+            "{name}"
+        );
+        let name = format!("llvm.prefetch.p1{to}");
+        assert_eq!(
+            llvm(&name, void, &[p1, i32s, i32s, i32s]),
+            DeclClass::Drop(Dropped::Prefetch),
+            "{name}"
+        );
+    }
+}
+
+/// A dotted pointee changes nothing of what a suffix must agree with: each pointer's space, their
+/// order and number, the length's width, and nothing before, between or after them.
+#[test]
+fn a_dotted_pointee_does_not_hide_a_suffix_that_disagrees() {
+    let i64s = Operand::Num(NumTy::scalar(Elem::I64));
+    let i32s = Operand::Num(NumTy::scalar(Elem::I32));
+    let i8s = Operand::Num(NumTy::scalar(Elem::I8));
+    let flag = Operand::Imm(ImmKind::Bool);
+    let (p0, p1) = (
+        Operand::Ptr(AddrSpace::Thread),
+        Operand::Ptr(AddrSpace::Device),
+    );
+    let void = Operand::Void;
+    // `T` stands for the pointee.
+    for shape in [
+        // A space that is not the declaration's.
+        "p1T.p1T.i64",
+        "p0T.p0T.i64",
+        "p1T.p0T.i64",
+        "p0T.p3T.i64",
+        "p0T.p.i64",
+        "p0T.pT.i64",
+        // A length that is not.
+        "p0T.p1T.i32",
+        "p0T.p1T.i16",
+        "p0T.p1T.f32",
+        "p0T.p1T.v2i64",
+        // Too few, too many, or something else.
+        "p0T.p1T",
+        "p0T.i64",
+        "p0T.p1T.i64.i64",
+        "p0T.p1T.i64.0",
+        "p0T.p1T.i64.",
+        "p0T.p1T..i64",
+        "p0T..p1T.i64",
+        ".p0T.p1T.i64",
+        "p0T.i8.p1T.i64",
+        "p0T p1T.i64",
+        "T.T.i64",
+    ] {
+        for pointee in [
+            "s_struct.Corners",
+            "s_Block.p1.Pairs",
+            "s_Blocks.p1.Pairs",
+            "a4s_struct.Corners",
+            "",
+        ] {
+            for base in ["memcpy", "memmove"] {
+                let name = format!("llvm.{base}.{}", shape.replace('T', pointee));
+                assert_eq!(
+                    llvm(&name, void, &[p0, p1, i64s, flag]),
+                    DeclClass::Mismatch,
+                    "{name}"
+                );
+            }
+        }
+    }
+    // A `.` that is in no struct's name or in one that is not closed, something before the `s_` or
+    // among the types around it that is no type, and spellings that end too early or too late.
+    for pointee in [
+        "struct.Corner",
+        "s_struct.Corner",
+        "i8.i8",
+        "a4.i8",
+        "sl_i8.i8s",
+        "sl_s_struct.Corner",
+        "f_isVoids_struct.Corners",
+        ".s_struct.Corners",
+        "i8s_struct.Corners",
+        "xs_struct.Corners",
+        "i8s_.X",
+        "nos_",
+        "nos_.s",
+        "s_",
+        "as_struct.Corners",
+        "pi8",
+        "p1",
+        "a4",
+        "sl_xs_struct.Cornerss",
+        "sl_p1s",
+        "sl_i8",
+        "sl_i8ss",
+        "sl_f_i8s",
+        "f_i8varargs",
+        "sl_i8varargs",
+        "varargs",
+        "i",
+        "i8i8",
+        "f33",
+        "float",
+    ] {
+        for (name, params) in [
+            (
+                format!("llvm.memcpy.p0{pointee}.p1i8.i64"),
+                &[p0, p1, i64s, flag][..],
+            ),
+            (
+                format!("llvm.memcpy.p0i8.p1{pointee}.i64"),
+                &[p0, p1, i64s, flag][..],
+            ),
+            (
+                format!("llvm.memset.p0{pointee}.i64"),
+                &[p0, i8s, i64s, flag][..],
+            ),
+            (format!("llvm.lifetime.end.p0{pointee}"), &[i64s, p0][..]),
+        ] {
+            assert_eq!(llvm(&name, void, params), DeclClass::Mismatch, "{name}");
+        }
+    }
+    for (name, params) in [
+        ("llvm.memset.p0s_struct.Corners.i64", &[p1, i8s, i64s, flag]),
+        ("llvm.memset.p1s_struct.Corners.i32", &[p1, i8s, i64s, flag]),
+        ("llvm.memset.p1s_struct.Corners", &[p1, i8s, i64s, flag]),
+        (
+            "llvm.memset.p1s_struct.Corners.i8.i64",
+            &[p1, i8s, i64s, flag],
+        ),
+        ("llvm.memset.p1.p1.i64", &[p1, i8s, i64s, flag]),
+        ("llvm.memset.p1i8.p1i8.i64", &[p1, i8s, i64s, flag]),
+        ("llvm.memcpy.p0.p1.p1.i64", &[p0, p1, i64s, flag]),
+        ("llvm.memcpy.p0i8.p1i8.p1i8.i64", &[p0, p1, i64s, flag]),
+        ("llvm.prefetch.p0s_struct.Corners", &[p1, i32s, i32s, i32s]),
+        (
+            "llvm.prefetch.p1s_struct.Corners.i32",
+            &[p1, i32s, i32s, i32s],
+        ),
+    ] {
+        assert_eq!(llvm(name, void, params), DeclClass::Mismatch, "{name}");
+    }
+    // What reads as a pointer too many may be one struct's name, which LLVM lets hold anything:
+    // here that of `%"struct.Corners.p1s_struct.Corner"`. The declaration has the two there are.
+    assert!(matches!(
+        llvm(
+            "llvm.memcpy.p0i8.p1s_struct.Corners.p1s_struct.Corners.i64",
+            void,
+            &[p0, p1, i64s, flag]
+        ),
+        DeclClass::Llvm(LlvmIntrinsic::Memcpy { .. })
+    ));
+}
+
 #[test]
 fn llvm_bases_decode_against_their_declarations() {
     let f32s = Operand::Num(NumTy::scalar(Elem::F32));
