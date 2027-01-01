@@ -7,6 +7,9 @@
 //! Which memory types a buffer can use Vulkan answers only for a created device, so
 //! [`Device::new`](crate::Device::new) makes that last choice on the device.
 
+use crate::export::{ExportHandle, Exports};
+use crate::facts::ImageQuery;
+use crate::surface::{InPlaceTiling, MOD_LINEAR};
 use ash::vk;
 use metal2vulkan::device::{EnableSet, VkExtension, VkFeature, KERNEL_BUFFER_BINDINGS};
 use metal2vulkan::pipeline::IN_PLACE_COLORS;
@@ -2576,6 +2579,147 @@ pub(crate) fn uncompressed(capabilities: &Capabilities, types: MemoryTypes) -> O
         .contains(&DriverBug::AliasCompression)
         && heap(types.ring) == heap(types.private))
     .then_some(types.ring)
+}
+
+/// `types` as a device uses them: on an integrated GPU or a CPU (`unified`) Private storage moves to
+/// the first device-local type the host can map too ([`MemoryTypes::ring`]), whose pages the runtime
+/// then has the driver gather ahead of a first use ([`crate::memory::gather`]), where that is the
+/// same memory as its own ([`same_memory`]). `types` on any other device. `kinds` answers
+/// [`image_types`], asked only where the device's memory types leave it to that.
+pub(crate) fn host_private(
+    memory: &vk::PhysicalDeviceMemoryProperties,
+    types: MemoryTypes,
+    unified: bool,
+    kinds: impl FnOnce() -> Option<Vec<u32>>,
+) -> MemoryTypes {
+    let (first, mapped) = (types.private, types.ring);
+    match unified && first != mapped && same_memory(memory, first, mapped, kinds) {
+        true => MemoryTypes {
+            private: mapped,
+            ..types
+        },
+        false => types,
+    }
+}
+
+/// Whether nothing Vulkan answers tells memory of type `first` from memory of type `mapped` but that
+/// the host can map one of them: both are on the device's one heap, their flags differ in the two
+/// that name that map alone, and each of `kinds` offers both or neither. No kinds are no answer.
+///
+/// Vulkan has no answer that says two types are one memory. A difference this does not see costs
+/// speed and never a wrong result: every image and buffer still lies in a type Vulkan offers it.
+fn same_memory(
+    memory: &vk::PhysicalDeviceMemoryProperties,
+    first: u32,
+    mapped: u32,
+    kinds: impl FnOnce() -> Option<Vec<u32>>,
+) -> bool {
+    let flags = |index: u32| memory.memory_types[index as usize].property_flags;
+    let map = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+    let offers = |bits: u32, index: u32| bits & 1 << index != 0;
+    memory.memory_heap_count == 1
+        && map.contains(flags(first) ^ flags(mapped))
+        && kinds().is_some_and(|kinds| {
+            (kinds.iter()).all(|&bits| offers(bits, first) == offers(bits, mapped))
+        })
+}
+
+/// The memory types `device` offers each kind of image the runtime makes, as bits, for
+/// [`same_memory`]: a colour image of optimal tiling and a linear one, a depth or stencil image of
+/// each format the device has, and a colour image shared through each handle `exports` offers, in the
+/// tiling a surface's planes take there ([`InPlaceTiling`]). Vulkan offers every colour image of one
+/// tiling and handle the same types, and every depth or stencil image of one format (its memory
+/// requirements' guarantees), so one image of each answers for all; it is made, read and destroyed,
+/// never bound. A buffer needs no question: both types are ones the pool's buffer takes
+/// ([`choose`]). `None`, which leaves Private storage its type, where the device shares no such
+/// image, as what a driver keeps from other devices, compression for one, is then unknown; and
+/// where it fails to make an image it answered it makes.
+///
+/// # Safety
+///
+/// `physical` is `instance`'s, of Vulkan 1.3, `device` was made from it, and `exports` is the
+/// device's.
+pub(crate) unsafe fn image_types(
+    instance: &ash::Instance,
+    physical: vk::PhysicalDevice,
+    device: &ash::Device,
+    exports: &Exports,
+) -> Option<Vec<u32>> {
+    let color = vk::Format::R8G8B8A8_UNORM;
+    let (optimal, linear) = (vk::ImageTiling::OPTIMAL, vk::ImageTiling::LINEAR);
+    let depth_stencil = [
+        vk::Format::D16_UNORM,
+        vk::Format::D32_SFLOAT,
+        vk::Format::S8_UINT,
+        vk::Format::D24_UNORM_S8_UINT,
+        vk::Format::D32_SFLOAT_S8_UINT,
+    ];
+    let own = [(color, optimal), (color, linear)]
+        .into_iter()
+        .chain(depth_stencil.map(|format| (format, optimal)))
+        .map(|(format, tiling)| (format, tiling, None));
+    let shared = (ExportHandle::ALL.into_iter())
+        .filter(|&handle| exports.offers(handle))
+        .map(|handle| (color, InPlaceTiling::of(handle).vk(), Some(handle.vk())))
+        .filter(|&(_, tiling, _)| {
+            exports.modifiers || tiling != vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT
+        });
+    let mut kinds = Vec::new();
+    let mut asked = false;
+    for (format, tiling, handle) in own.chain(shared) {
+        let query = ImageQuery {
+            format,
+            ty: vk::ImageType::TYPE_2D,
+            tiling,
+            usage: vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_SRC,
+            flags: vk::ImageCreateFlags::empty(),
+            view_formats: Vec::new(),
+        };
+        let shares = handle.map(|handle| (handle, MOD_LINEAR));
+        let Ok((memory, _)) = query.answer(instance, physical, shares) else {
+            continue;
+        };
+        let exportable = vk::ExternalMemoryFeatureFlags::EXPORTABLE;
+        if handle.is_some() && !memory.external_memory_features.contains(exportable) {
+            continue;
+        }
+        let mut external =
+            vk::ExternalMemoryImageCreateInfo::default().handle_types(handle.unwrap_or_default());
+        let mut modifiers = vk::ImageDrmFormatModifierListCreateInfoEXT::default()
+            .drm_format_modifiers(&[MOD_LINEAR]);
+        let mut info = vk::ImageCreateInfo::default()
+            .image_type(query.ty)
+            .format(format)
+            .extent(vk::Extent3D {
+                width: 1,
+                height: 1,
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(tiling)
+            .usage(query.usage)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED);
+        if handle.is_some() {
+            info = info.push_next(&mut external);
+        }
+        if tiling == vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT {
+            info = info.push_next(&mut modifiers);
+        }
+        // SAFETY: the device makes such an image, as it answered, its extensions enabled; it is
+        // destroyed once read, never bound.
+        let needs = unsafe {
+            let image = device.create_image(&info, None).ok()?;
+            let needs = device.get_image_memory_requirements(image);
+            device.destroy_image(image, None);
+            needs
+        };
+        kinds.push(needs.memory_type_bits);
+        asked |= handle.is_some();
+    }
+    asked.then_some(kinds)
 }
 
 /// For each of [`MemoryTypes`], the first memory type with its flags whose bit is set in `usable`,

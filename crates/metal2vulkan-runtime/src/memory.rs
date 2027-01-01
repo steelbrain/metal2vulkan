@@ -485,6 +485,12 @@ pub struct BlockCaptureInfo {
     /// too. A capture kept without the word, by a build before it, is false: a block for anything,
     /// as that build's were.
     pub buffers_only: bool,
+    /// The block is Private memory whose pages the runtime has the driver gather ahead of its first
+    /// use, in a type the host can map; the replayed one is too. A capture kept without the word, by
+    /// a build before it, is false: the allocation made for its block takes the Private type that
+    /// build took, and where this device has made a unit at the block's address already, the block
+    /// is taken from that one, whose word it answers. False for a Shared block and for an import.
+    pub host_mapped: bool,
 }
 
 /// Nearest Metal counterpart: the memory of a placement `MTLHeap`, which the consumer places
@@ -689,6 +695,10 @@ pub(crate) struct Memory {
     device_local: bool,
     /// A Private block in another memory type than the Private one, which was out of memory.
     spilled: bool,
+    /// A Private block of the Private type, where the host can map that type
+    /// ([`Core::maps_private`]); false for one a capture of an older build brought back
+    /// ([`BlockCaptureInfo::host_mapped`]).
+    pub(crate) host_mapped: bool,
     /// A texture block's: how far images of each kind ever reached into its allocation, which it
     /// fills, moved by its places ([`crate::places`]) and handed back with it.
     pub(crate) sides: Sides,
@@ -791,6 +801,7 @@ impl Memory {
             mapping: None,
             device_local: core.device_local & (1 << index) != 0,
             spilled: false,
+            host_mapped: false,
             sides: Sides::new(len),
             own: Some(own),
         }
@@ -1223,6 +1234,8 @@ struct Allocation {
     mapping: Option<Mapping>,
     device_local: bool,
     spilled: bool,
+    /// As [`Memory::host_mapped`].
+    host_mapped: bool,
     /// The host charge its making took ([`allocate_spilling`]), which its free gives back.
     charged: u64,
     /// Bytes no block holds.
@@ -1540,6 +1553,9 @@ pub(crate) enum GateAt {
     /// A step of the idle rule ([`idle_step`]) that freed no allocation, with the pool's lock
     /// dropped, before its look at the staging regions.
     Window,
+    /// The block-maker thread with memory another thread made, before it has the driver gather its
+    /// pages ([`gather`]).
+    Gathering,
     /// A foreground take no free range fit, before its second look.
     Miss,
     /// An allocation whose first call failed for want of memory ([`allocate_spilling`]), before its
@@ -1861,6 +1877,12 @@ struct State {
     /// the zero source and the ring's first block from the device's making, and each later ring
     /// block a take asks for.
     asked: [bool; INTERNALS],
+    /// Memory another thread made and went on with, whose pages the block-maker thread has the
+    /// driver gather ([`gather`]), in the order it was made, and the one it gathers now, off the
+    /// lock. What frees such memory takes it out of the first and waits for the second
+    /// ([`gathered`]).
+    gathers: VecDeque<(vk::DeviceMemory, Mapping)>,
+    gathering: Option<vk::DeviceMemory>,
     /// The replays ([`Pool::take_replayed`]) past their first look for their allocation: the
     /// block-maker thread makes no allocation ahead of need while one runs ([`Replaying`]).
     replays: usize,
@@ -2031,6 +2053,7 @@ struct Carve {
     mapping: Option<Mapping>,
     device_local: bool,
     spilled: bool,
+    host_mapped: bool,
     sides: Sides,
 }
 
@@ -2051,6 +2074,7 @@ impl Carve {
             mapping: self.mapping,
             device_local: self.device_local,
             spilled: self.spilled,
+            host_mapped: self.host_mapped,
             sides: self.sides,
             own: None,
         }
@@ -2123,6 +2147,8 @@ impl Pool {
                 free_next: 0,
                 // The device's fixed-size internals: the block-maker thread's first work.
                 asked: [true; INTERNALS],
+                gathers: VecDeque::new(),
+                gathering: None,
                 replays: 0,
                 replayed_at: None,
                 maker: Maker::Away,
@@ -2721,6 +2747,14 @@ impl Pool {
         }
     }
 
+    /// For the device tests: whether memory waits for the block-maker thread to have its pages
+    /// gathered ([`gather`]), or is with it now.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gathers(&self) -> bool {
+        let state = self.lock();
+        !state.gathers.is_empty() || state.gathering.is_some()
+    }
+
     /// For the device tests: the releases waiting in the pool's queue for the work committed
     /// before them, the one the block-maker thread has out of it to weigh not counted.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2999,6 +3033,7 @@ impl Pool {
                 mapping: None,
                 device_local: !spilled,
                 spilled,
+                host_mapped: false,
                 charged: 0,
                 free: Ranges::new(ALLOCATION_LEN),
                 sides: Sides::new(ALLOCATION_LEN),
@@ -3201,6 +3236,7 @@ impl Pool {
                 opaque_memory_address: 0,
                 imported: true,
                 buffers_only: false,
+                host_mapped: false,
             });
         }
         let mut state = self.lock();
@@ -3216,6 +3252,7 @@ impl Pool {
             opaque_memory_address: allocation.opaque.memory,
             imported: false,
             buffers_only: memory.buffers_only,
+            host_mapped: allocation.host_mapped,
         })
     }
 
@@ -3408,7 +3445,8 @@ impl Pool {
             buffer: capture.opaque_buffer_address,
             memory: capture.opaque_memory_address,
         };
-        let allocation = make_allocation(core, store, alloc_len, Some(site), make, Some(opaque))?;
+        let replay = Some((opaque, capture.host_mapped));
+        let allocation = make_allocation(core, store, alloc_len, Some(site), make, replay)?;
         // A device that takes the capture's addresses gives the allocation the capture's device
         // address; one that made it elsewhere gave the guest's addresses nothing.
         if allocation.address != wanted {
@@ -3937,6 +3975,7 @@ impl Allocation {
                 .map(|mapping| Mapping(unsafe { mapping.at(base) })),
             device_local: self.device_local,
             spilled: self.spilled,
+            host_mapped: self.host_mapped,
             sides: self.sides,
         }
     }
@@ -4136,6 +4175,19 @@ pub(crate) fn run(core: Arc<Core>) {
                 continue;
             }
             pool.tell(&state);
+        }
+        // The pages of what another thread made, ahead of the first submission that uses it.
+        if let Some((memory, byte)) = state.gathers.pop_front() {
+            state.gathering = Some(memory);
+            pool.tell(&state);
+            drop(state);
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            pool.meet(|at| matches!(at, GateAt::Gathering));
+            gather_now(&core, byte);
+            state = pool.lock();
+            state.gathering = None;
+            pool.changed.notify_all();
+            continue;
         }
         if let Some(internal) = state.asked_now(replaying) {
             // Taken up before the make: an ask made while it runs (the ring asks again once it has
@@ -5030,6 +5082,68 @@ pub(crate) unsafe fn allocate_spilling(
     result
 }
 
+/// Has the driver gather the pages of `memory`, just made and mapped nowhere, where the host can map
+/// Private memory ([`Core::maps_private`]): maps its first byte, for as long as it lives, and reads
+/// it, on the block-maker thread at once, else by handing the read to that thread, so the caller
+/// goes on. A kernel driver may gather and clear every page of an allocation at its first use, a
+/// submission's or a host read's of any byte, whichever comes first, and a submission that does it
+/// holds each one after it. The mapping takes one page of address space, however long the allocation
+/// is. The thread that made the memory maps it, before anything else has the handle, as Vulkan wants
+/// no other use of the handle beside a map; the read uses none. The caller holds no lock. Where the
+/// map fails, or the block-maker thread has not begun or has ended, the first submission gathers the
+/// pages.
+pub(crate) fn gather(core: &Core, memory: vk::DeviceMemory) {
+    if !core.maps_private() {
+        return;
+    }
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    core.counters.gathered(false);
+    let flags = vk::MemoryMapFlags::empty();
+    // SAFETY: the memory is of a host-visible type, longer than a byte, not mapped, and this
+    // thread's alone.
+    let mapped = unsafe { core.device.map_memory(memory, 0, 1, flags) };
+    let Some(byte) = (mapped.ok()).and_then(|byte| NonNull::new(byte.cast::<u8>())) else {
+        return;
+    };
+    if on_maker() {
+        return gather_now(core, Mapping::new(byte));
+    }
+    let mut state = core.pool.lock();
+    if !state.stop && state.maker != Maker::Away {
+        (state.gathers).push_back((memory, Mapping::new(byte)));
+        core.pool.wake(&mut state);
+    }
+}
+
+/// Reads `byte`, the first of memory whose pages the driver is to gather ([`gather`]), unless another
+/// thread is in a make now. A kernel driver may keep one lock for all of a process's memory, as the
+/// AMD one does, and hold it for a whole make; a page fault that meets it twice waits with the
+/// process's own memory lock held, which every other fault and map of the process then waits for.
+/// The pages are the first submission's then. The caller holds no lock.
+fn gather_now(core: &Core, byte: Mapping) {
+    if core.counters.makes() {
+        return;
+    }
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    core.counters.gathered(true);
+    // SAFETY: the byte is mapped as long as its memory lives, what frees the memory waits for this
+    // ([`gathered`]), and what is read is not used.
+    unsafe { crate::readback::touched(byte.get()) };
+}
+
+/// Ahead of the free of `memory`: the block-maker thread will not read it, nor does it now. The
+/// caller holds no lock.
+pub(crate) fn gathered(core: &Core, memory: vk::DeviceMemory) {
+    if !core.maps_private() {
+        return;
+    }
+    let mut state = core.pool.lock();
+    state.gathers.retain(|&(other, _)| other != memory);
+    while state.gathering == Some(memory) {
+        state = core.pool.wait(state);
+    }
+}
+
 /// Ahead of an import or an export, whose call is made once as the driver may take its handle even
 /// where it fails: where the device's `maxMemoryAllocationCount` are live, a pass that frees what was
 /// given back ([`free_given_back_inline`]) and the wait for the frees in flight, so what was given
@@ -5069,6 +5183,7 @@ pub(crate) unsafe fn allocate(
     }
     let (allocated, nanos) = maker_call(|| {
         let start = crate::host_time();
+        let _making = counters.making();
         // SAFETY: the caller's.
         let allocated = unsafe { device.allocate_memory(info, None) };
         (allocated, crate::host_time().saturating_sub(start))
@@ -5095,8 +5210,9 @@ pub(crate) unsafe fn allocate(
 ///
 /// On a device with capture and replay ([`Core::capture_replay`]) the memory and the buffer are
 /// made with the capture-replay flags, and the allocation keeps their opaque capture addresses;
-/// `replay` asks for those of an earlier one ([`Pool::take_replayed`]), and is `None` on any other
-/// device.
+/// `replay` asks for those of an earlier one ([`Pool::take_replayed`]), and says whether the host
+/// could map that one's type ([`BlockCaptureInfo::host_mapped`]): a Private one of a build before
+/// that word is made in the type it was. It is `None` on any other device.
 ///
 /// Err: what the allocation, the bind or the map returns; [`Limit::AllocationAddress`] where the
 /// device placed the buffer's address off a multiple of [`BASE_ADDRESS`], the allocation freed.
@@ -5106,10 +5222,13 @@ fn make_allocation(
     len: u64,
     site: Option<Site>,
     make: Make,
-    replay: Option<Opaque>,
+    replay: Option<(Opaque, bool)>,
 ) -> Result<Allocation, Error> {
     let (device, class) = (&core.device, store.class());
-    let asked = replay.unwrap_or_default();
+    let asked = replay.map_or_else(Opaque::default, |(opaque, _)| opaque);
+    let host_mapped = class == MemoryClass::Private
+        && core.maps_private()
+        && replay.is_none_or(|(_, host_mapped)| host_mapped);
     let mut buffer_at =
         vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(asked.buffer);
     let mut memory_at =
@@ -5134,7 +5253,10 @@ fn make_allocation(
     let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
     let mut flags = vk::MemoryAllocateFlagsInfo::default()
         .flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS | allocate);
-    let index = core.store_type(store);
+    let index = match store {
+        Store::Private if !host_mapped => core.unmapped_private,
+        _ => core.store_type(store),
+    };
     let mut allocate_info = vk::MemoryAllocateInfo::default()
         .allocation_size(requirements.size.max(len))
         .memory_type_index(index)
@@ -5165,6 +5287,7 @@ fn make_allocation(
         mapping: None,
         device_local: !took.spilled && core.device_local & (1 << index) != 0,
         spilled: took.spilled,
+        host_mapped: host_mapped && !took.spilled,
         charged: took.charged,
         free: Ranges::new(len),
         sides: Sides::new(len),
@@ -5256,6 +5379,9 @@ fn make_allocation(
                 });
             }
         }
+    }
+    if allocation.host_mapped {
+        gather(core, allocation.memory);
     }
     allocation.make.nanos = crate::host_time().saturating_sub(make.start);
     Ok(allocation)
@@ -5804,6 +5930,7 @@ pub(crate) unsafe fn free_loose(core: &Core, loose: Loose) {
     let counters = &core.counters;
     match loose {
         Loose::Texture { memory, took } => {
+            gathered(core, memory);
             // SAFETY: the caller's.
             unsafe { free(&core.device, memory) };
             took.texture_freed(counters);
@@ -5858,6 +5985,7 @@ fn free_idle(core: &Core, allocation: Allocation, cause: Cause) {
 /// Frees an allocation and its buffer, whose blocks are all given back or gone with the device,
 /// and whose unmap has run. Freeing the memory also unmaps the runtime's own mapping of it.
 fn free_allocation(core: &Core, allocation: Allocation) {
+    gathered(core, allocation.memory);
     let in_flight = core.pool.in_flight();
     (core.spans).freed(allocation.buffer, in_flight, allocation.wait.place());
     // SAFETY: no GPU work uses the buffer or the memory: a command buffer or upload that uses a

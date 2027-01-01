@@ -811,6 +811,15 @@ pub(crate) mod event_step {
     pub(crate) const WAKE: usize = 3;
 }
 
+/// One `vkAllocateMemory` inside the driver, until it drops ([`Counters::making`]).
+pub(crate) struct Making<'a>(&'a AtomicU64);
+
+impl Drop for Making<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
+    }
+}
+
 #[derive(Default)]
 struct Atomics {
     /// The counts behind [`Metrics`] and those behind [`Gauges`]: apart, so that no gauge a draw
@@ -858,6 +867,12 @@ struct Atomics {
     /// [`Metrics::synchronizations_spared`]: the submit thread's alone, so no command buffer's
     /// [`Tally`] has a place for it.
     synchronizations_spared: AtomicU64,
+    /// The device's `vkAllocateMemory` calls inside the driver now ([`Counters::making`]).
+    makes: AtomicU64,
+    /// The bytes mapped, and those read, to have a driver gather the pages of memory
+    /// (`crate::memory::gather`), for the tests.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    gathers: [AtomicU64; 2],
     /// Segment ends whose barrier reaches the host, for the tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     host_reaches: AtomicU64,
@@ -1412,6 +1427,30 @@ impl Counters {
     /// ([`Metrics::idle_reuses_by_age`]).
     pub(crate) fn reused_idle(&self, nanos: u64) {
         self.atomics.idle_reuses_by_age[bucket(&REUSE_AGES_MS, nanos)].fetch_add(1, Relaxed);
+    }
+
+    /// A `vkAllocateMemory` begins now and ends as the answer drops ([`makes`](Self::makes)).
+    pub(crate) fn making(&self) -> Making<'_> {
+        self.atomics.makes.fetch_add(1, Relaxed);
+        Making(&self.atomics.makes)
+    }
+
+    /// Whether a `vkAllocateMemory` of the device is inside the driver now.
+    pub(crate) fn makes(&self) -> bool {
+        self.atomics.makes.load(Relaxed) > 0
+    }
+
+    /// One more byte mapped, or where `read` read, to have a driver gather the pages of memory
+    /// (`crate::memory::gather`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gathered(&self, read: bool) {
+        self.atomics.gathers[usize::from(read)].fetch_add(1, Relaxed);
+    }
+
+    /// The bytes [`gathered`](Self::gathered) counted, mapped and read.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gathers(&self) -> [u64; 2] {
+        [0, 1].map(|at: usize| self.atomics.gathers[at].load(Relaxed))
     }
 
     /// A `vkAllocateMemory` that took `nanos` nanoseconds, on the block-maker thread where

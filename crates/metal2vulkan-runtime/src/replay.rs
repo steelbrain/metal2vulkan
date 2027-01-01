@@ -24,7 +24,9 @@ use crate::memory::BlockCaptureInfo;
 /// buffer and the memory ([`crate::floor::BUFFER_USAGE`], [`POOL_BUFFER`], [`POOL_MEMORY`],
 /// `crate::import::sparse_flags`), and the rule that chooses each class's memory type
 /// (`crate::floor::choose`). A capture's word for buffers alone needs no version of its own: a
-/// capture kept without it means a block for anything, as before the word was. And it covers the
+/// capture kept without it means a block for anything, as before the word was; nor does its word
+/// for Private memory the host can map (`crate::floor::host_private`), which a capture kept without
+/// it lies outside of, in the type `crate::floor::choose` names. And it covers the
 /// bytes the runtime itself writes into a block the consumer named, which come back with the
 /// block's: an indirect command buffer's records (`metal2vulkan::pipeline::IndirectDrawLayout`,
 /// `IndirectMeshLayout` and `IndirectDispatchLayout`, with [`crate::pipeline::address_word`] and the zeros they name,

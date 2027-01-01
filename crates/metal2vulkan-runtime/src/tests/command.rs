@@ -281,7 +281,7 @@ pub(crate) mod on_device {
     use crate::buffer::BufferObject;
     use crate::coherence::Coherence;
     use crate::device::{lock, Core};
-    use crate::floor::{buffer_requirements, choose, BelowFloor};
+    use crate::floor::{buffer_requirements, choose, host_private, image_types, BelowFloor};
     use crate::memory::{AheadHold, GateAt, IdleClockHold};
     use crate::submit::{HoldAt, GROUP_RUN, IN_FLIGHT, UNSEEN_JOINS};
     use crate::tests::devices_of_the_cfgs_kind;
@@ -713,6 +713,19 @@ pub(crate) mod on_device {
             };
             match (choose(&memory, usable), Device::new(physical, view)) {
                 (Ok(types), Ok(device)) => {
+                    let (raw, core) = (device.raw(), device.core());
+                    let kinds = || {
+                        // SAFETY: the device is live, its exports its own.
+                        unsafe {
+                            image_types(
+                                raw.instance,
+                                raw.physical_device,
+                                raw.device,
+                                &core.exports,
+                            )
+                        }
+                    };
+                    let types = host_private(&memory, types, device.has_unified_memory(), kinds);
                     assert_eq!(device.memory_types(), types, "{name}");
                     run_settled(&instance, name, device, |name, instance, device| {
                         body(name, instance, device, &memory)

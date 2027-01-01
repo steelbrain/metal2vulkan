@@ -185,6 +185,7 @@ fn a_capture_s_version_moves_with_what_it_means() {
         opaque_memory_address: 6,
         imported: true,
         buffers_only: false,
+        host_mapped: false,
     };
     // The rule that chooses each class's memory type, on a device with one type of each kind and
     // on one whose first cached type is not coherent.
@@ -256,11 +257,11 @@ fn a_capture_s_version_moves_with_what_it_means() {
     );
     let ring = Flags::DEVICE_LOCAL | Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
     let cached = Flags::HOST_VISIBLE | Flags::HOST_CACHED;
-    // The word for buffers alone, which a capture kept before it does not hold, needs no version
-    // of its own while a capture without it means what it did.
+    // The words for buffers alone and for memory the host can map, which a capture kept before each
+    // does not hold, need no version of their own while a capture without them means what it did.
     let fields = format!("{fields:?}");
     let fields = (fields
-        .strip_suffix(", buffers_only: false }")
+        .strip_suffix(", buffers_only: false, host_mapped: false }")
         .map(|kept| format!("{kept} }}")))
     .unwrap_or(fields);
     let meant = format!(
@@ -294,7 +295,7 @@ pub(crate) mod on_device {
     use crate::counters::Site;
     use crate::fault::RangeKind;
     use crate::floor::DriverBug;
-    use crate::memory::{MakerTest, Memory};
+    use crate::memory::{MakerTest, Memory, ALLOCATION_LEN};
     use crate::tests::command::on_device::idle_clock_held;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::HostImport;
@@ -371,6 +372,7 @@ pub(crate) mod on_device {
                 opaque_memory_address: 0,
                 imported: false,
                 buffers_only: false,
+                host_mapped: false,
             };
             let replayed = replay(&device, capture);
             println!(
@@ -458,6 +460,7 @@ pub(crate) mod on_device {
                     opaque_memory_address: 0,
                     imported: false,
                     buffers_only: false,
+                    host_mapped: false,
                 };
                 match replay(&device, capture) {
                     Err(Error::Refused(Refusal::ReplayRange { .. })) => {}
@@ -532,6 +535,7 @@ pub(crate) mod on_device {
                         opaque_memory_address: 0,
                         imported: false,
                         buffers_only: false,
+                        host_mapped: false,
                     };
                     let row = (physical.check())
                         .unwrap_or_else(|below| panic!("{name}: {below}"))
@@ -639,6 +643,7 @@ pub(crate) mod on_device {
                 opaque_memory_address: 0,
                 imported: false,
                 buffers_only: false,
+                host_mapped: false,
             };
             let replayed = replay(&device, capture);
             println!(
@@ -707,8 +712,8 @@ pub(crate) mod on_device {
         };
         let (from, to) = (buffer(shared[0]), buffer(shared[1]));
         let privates: Vec<_> = of(MemoryClass::Private).collect();
-        assert_eq!(privates.len(), 2, "{name}: the Private blocks");
-        (device.grant_indices(IndexClass::Texture, 4096, 2))
+        assert_eq!(privates.len(), 3, "{name}: the Private blocks");
+        (device.grant_indices(IndexClass::Texture, 4096, 3))
             .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
         let queue = device.new_command_queue(2).expect("a queue");
         for (index, block) in (4096..).zip(privates) {
@@ -747,20 +752,26 @@ pub(crate) mod on_device {
     }
 
     /// The block sizes the replay tests capture: blocks of both classes, at offsets past their
-    /// allocations' first byte, and one in a long allocation of its own.
-    const TAKES: [(MemoryClass, u64); 5] = [
+    /// allocations' first byte, and one of each in a long allocation of its own.
+    const TAKES: [(MemoryClass, u64); 6] = [
         (MemoryClass::Shared, 1 << 20),
         (MemoryClass::Shared, 3 << 20),
         (MemoryClass::Private, 1 << 20),
         (MemoryClass::Private, 2 << 20),
         (MemoryClass::Shared, 20 << 20),
+        (MemoryClass::Private, 20 << 20),
     ];
 
-    /// The captures of [`TAKES`] on a new device of `physical` and its identity, once the device is
-    /// torn down; `None`, and a line that names it, for a device without capture and replay.
-    fn captured(name: &str, physical: &PhysicalDevice) -> Option<(Vec<BlockCaptureInfo>, Vec<u8>)> {
-        let device = Device::new(physical, DeviceOptions::default())
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+    /// The captures of [`TAKES`] on a new device of `physical`, made with `options`, and its
+    /// identity, once the device is torn down; `None`, and a line that names it, for a device
+    /// without capture and replay.
+    fn captured(
+        name: &str,
+        physical: &PhysicalDevice,
+        options: DeviceOptions,
+    ) -> Option<(Vec<BlockCaptureInfo>, Vec<u8>)> {
+        let device =
+            Device::new(physical, options).unwrap_or_else(|error| panic!("{name}: {error}"));
         if !device.buffer_device_address_capture_replay() {
             skipped(name, "no capture and replay");
             return None;
@@ -827,6 +838,16 @@ pub(crate) mod on_device {
                     ),
                     "{name}: the replayed block of {capture:?}"
                 );
+                let again = (block.capture_info())
+                    .unwrap_or_else(|error| panic!("{name}: a replayed block's: {error}"));
+                // A unit this device made ahead may lie at the address: the block is taken from it,
+                // whatever build captured it. No long allocation is made ahead.
+                let ahead = again.host_mapped && capture.alloc_len == ALLOCATION_LEN;
+                let expected = BlockCaptureInfo {
+                    host_mapped: capture.host_mapped || ahead,
+                    ..capture
+                };
+                assert_eq!(again, expected, "{name}: the replayed block's own capture");
                 block
             })
             .collect();
@@ -872,9 +893,57 @@ pub(crate) mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            if let Some((captures, identity)) = captured(name, physical) {
+            let options = DeviceOptions::default();
+            if let Some((captures, identity)) = captured(name, physical, options) {
                 taken_again(name, physical, &captures, &identity, "on a second device");
             }
+        }
+    }
+
+    /// The captures of a build before Private memory the host can map, on a device made as that
+    /// build made it, do not have the word ([`BlockCaptureInfo::host_mapped`]) and carry the
+    /// identity of this one; each block is taken again at its device address in the Private type
+    /// it was made in, answers the same capture, and is used, its textures among it
+    /// ([`taken_again`]), on a device whose own Private blocks have the word where its memory is
+    /// the host's.
+    #[test]
+    fn every_device_with_capture_replay_takes_again_the_blocks_of_a_build_before_host_mapped_memory(
+    ) {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let older = DeviceOptions {
+                unmapped_private: true,
+                ..DeviceOptions::default()
+            };
+            let Some((captures, identity)) = captured(name, physical, older) else {
+                continue;
+            };
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let (own, before) = (core.memory_types.private, core.unmapped_private);
+            let block = (device.take_block(MemoryClass::Private, 1))
+                .unwrap_or_else(|error| panic!("{name}: a Private block: {error}"));
+            let capture = (block.capture_info()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(capture.host_mapped, core.maps_private(), "{name}: the word");
+            assert_eq!(identity, device.replay_identity(), "{name}: the identity");
+            drop((block, device));
+            println!("capture_replay: {name}: Private type {own}, {before} in the captures' build");
+            assert!(
+                captures
+                    .iter()
+                    .all(|capture| own == before || !capture.host_mapped),
+                "{name}: the word in an older build's captures: {captures:?}"
+            );
+            taken_again(
+                name,
+                physical,
+                &captures,
+                &identity,
+                "from an older build's",
+            );
         }
     }
 
@@ -963,6 +1032,7 @@ pub(crate) mod on_device {
                     opaque_memory_address: target.address,
                     imported: false,
                     buffers_only: false,
+                    host_mapped: false,
                 };
                 let capture = match core.capture_replay {
                     Ok(()) => capture,
@@ -1086,7 +1156,7 @@ pub(crate) mod on_device {
     const REPLAY_CHILD: &str = "M2V_CAPTURE_REPLAY_CHILD";
 
     /// A capture as its numbers: what a consumer keeps of one across a process's end.
-    pub(crate) fn numbers_of(capture: &BlockCaptureInfo) -> [u64; 9] {
+    pub(crate) fn numbers_of(capture: &BlockCaptureInfo) -> [u64; 10] {
         [
             (capture.class == MemoryClass::Shared).into(),
             capture.alloc_len,
@@ -1097,6 +1167,7 @@ pub(crate) mod on_device {
             capture.opaque_memory_address,
             capture.imported.into(),
             capture.buffers_only.into(),
+            capture.host_mapped.into(),
         ]
     }
 
@@ -1115,6 +1186,7 @@ pub(crate) mod on_device {
             opaque_memory_address: next(),
             imported: next() == 1,
             buffers_only: next() == 1,
+            host_mapped: next() == 1,
         }
     }
 
@@ -1162,7 +1234,8 @@ pub(crate) mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (place, (name, physical)) in devices.iter().enumerate() {
-            let Some((captures, identity)) = captured(name, physical) else {
+            let Some((captures, identity)) = captured(name, physical, DeviceOptions::default())
+            else {
                 continue;
             };
             let words: Vec<String> = [place as u64, identity.len() as u64]

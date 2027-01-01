@@ -78,7 +78,7 @@ impl ImageQuery {
 
     /// [`ask`](Self::ask)'s answer, or, with a handle type and a modifier,
     /// [`external`](Self::external)'s.
-    fn answer(
+    pub(crate) fn answer(
         &self,
         instance: &ash::Instance,
         physical: vk::PhysicalDevice,

@@ -60,7 +60,7 @@ const IN_PLACE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
 );
 
 /// `DRM_FORMAT_MOD_LINEAR`.
-const MOD_LINEAR: u64 = 0;
+pub(crate) const MOD_LINEAR: u64 = 0;
 
 /// The tiling of a plane's image in place, in memory another API writes in place: linear, whose
 /// texel layout the subresource layout states and which Vulkan takes as a host-accessible alias

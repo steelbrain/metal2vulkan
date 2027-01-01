@@ -294,6 +294,12 @@ pub(crate) struct Core {
     /// `every_device_gets_one_queue_and_presents_and_submits_on_it` hold it.
     pub(crate) queue: Mutex<vk::Queue>,
     pub(crate) memory_types: floor::MemoryTypes,
+    /// The Private type before [`floor::host_private`], which the same type is where that changed
+    /// nothing: the blocks captured by a build before [`host_mapped`] lie in it
+    /// ([`BlockCaptureInfo::host_mapped`](crate::BlockCaptureInfo::host_mapped)).
+    ///
+    /// [`host_mapped`]: crate::BlockCaptureInfo::host_mapped
+    pub(crate) unmapped_private: u32,
     /// The memory type of the Private blocks taken for buffers alone, where a driver compresses
     /// memory of the Private type under one of a buffer and a linear image over it and not under
     /// the other ([`floor::uncompressed`]); `None` where they are Private memory as any other.
@@ -618,6 +624,10 @@ pub struct DeviceOptions {
     /// for the device's own answer.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) placed_past: u64,
+    /// For the device tests: Private memory in the type a build before
+    /// [`floor::host_private`] took, whose captures a later build is to take again.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) unmapped_private: bool,
     /// For the device tests: the device's description as the translator is to read it, in place
     /// of the device's own answers (a device that answers otherwise); the Vulkan device is the
     /// same.
@@ -1070,6 +1080,18 @@ impl Device {
             });
         let lazily_allocated = crate::texture::lazily_allocated_memory_types(&capabilities.memory);
 
+        let unmapped_private = memory_types.private;
+        let kinds = || {
+            // SAFETY: the device was made from the physical device, and the exports are its own.
+            unsafe { floor::image_types(vk_instance, raw, &device, &exports) }
+        };
+        let mapped = floor::host_private(&capabilities.memory, memory_types, unified_memory, kinds);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let mapped = match options.unmapped_private {
+            true => memory_types,
+            false => mapped,
+        };
+        let memory_types = mapped;
         let buffer_memory = floor::uncompressed(&capabilities, memory_types);
 
         let work = Work::new();
@@ -1105,6 +1127,7 @@ impl Device {
             consumer_features,
             queue,
             memory_types,
+            unmapped_private,
             buffer_memory,
             coherence: crate::coherence::Coherence::of(&capabilities.memory, memory_types, atom),
             device_local,
@@ -2756,11 +2779,37 @@ impl Core {
         }
     }
 
+    /// Whether the host can map Private memory, on a device whose memory is the host's and one heap:
+    /// its first device-local type is one the host can map, or it moved to that type
+    /// ([`floor::host_private`]).
+    pub(crate) fn maps_private(&self) -> bool {
+        let one_heap = self.capabilities.memory.memory_heap_count == 1;
+        self.unified_memory && one_heap && self.memory_types.private == self.memory_types.ring
+    }
+
+    /// The memory types an image in a block of `class` is to take, as bits: that of the class, and
+    /// for Private blocks the one of those a capture of an older build brings back
+    /// ([`unmapped_private`](Self::unmapped_private)).
+    pub(crate) fn placed_types(&self, class: MemoryClass) -> u32 {
+        match class {
+            MemoryClass::Private => 1 << self.memory_types.private | 1 << self.unmapped_private,
+            MemoryClass::Shared => 1 << self.memory_types.shared,
+        }
+    }
+
     /// The memory type of the allocations of `store`.
     pub(crate) fn store_type(&self, store: memory::Store) -> u32 {
         match (store, self.buffer_memory) {
             (memory::Store::Buffers, Some(index)) => index,
             _ => self.memory_type(store.class()),
+        }
+    }
+
+    /// The memory type block `memory` of the pool lies in, one that did not spill.
+    pub(crate) fn block_type(&self, memory: &Memory) -> u32 {
+        match self.pool.store_of(memory) {
+            memory::Store::Private if !memory.host_mapped => self.unmapped_private,
+            store => self.store_type(store),
         }
     }
 

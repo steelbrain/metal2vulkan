@@ -490,17 +490,36 @@ in its memory.
   so spends its own thread on those frees, each idle allocation's `BlockMappings::unmap` and
   `vkFreeMemory`, each free after the submits it waits out as the block-maker thread's do (Known
   gaps of memory blocks), and only where its allocation already failed.
-- A Private allocation takes the device-local Private type. Where that allocation itself fails
-  out of device memory (never a budget poll), it takes the next memory type the resource allows,
-  in the device's order: `BlockInfo::device_local` is false for such a block, and
-  `Gauges::spilled_bytes` counts the bytes until they are freed. A spilled allocation is freed
-  once its last block is given back, so the next tries device-local memory again; one that the
-  block-maker thread made ahead of need on a full device, and that no block landed in, goes by the
-  idle rule once a device-local allocation of 16 MiB of its class is idle beside it. Textures are not
-  placed in a spilled block: a texture then takes an allocation of its own, which spills in the
-  same way where the image allows another type. A Managed buffer's device copy that the consumer
-  places in a spilled block is still its second copy, so `did_modify_range` and a GPU write keep
-  Metal's two-copy rule.
+- A Private allocation takes the first device-local type. It moves to the parameter ring's type
+  (below), which the host can map too, only where nothing Vulkan answers tells the two apart but
+  that map: on an integrated GPU or a CPU (`Device::has_unified_memory`) with exactly one memory
+  heap, where the two types' flags differ in `HOST_VISIBLE` and `HOST_COHERENT` alone and every kind
+  of image the runtime makes, one shared with another device among them, takes both types or
+  neither. Vulkan has no answer that says two types are one memory, so a difference it does not show
+  costs speed there, never a wrong picture. On such a device of one heap, where the host can map the
+  Private type, by this rule or as its first, the block-maker thread reads the first byte of each
+  Private allocation once it is made, ahead of the submission: of its own makes, and of a long
+  block's or a texture's own memory that another thread made and went on with. Intel's kernel driver
+  gathers and clears an allocation's pages at its first use, a submission's or a host read's,
+  whichever comes first, and a submission that does it holds each one after it: on an Iris Xe (Mesa
+  26.2.6, i915) 11 ms for 64 MiB. A submission that comes before that read waits as it would without
+  it. One heap does not prove that a driver gathers pages late: where it gathers them at the make,
+  the read costs one touch for each allocation and finds its page there. It reads none while another
+  `vkAllocateMemory` of the device is inside the driver: a kernel driver may hold the lock of all
+  the process's memory for such a call, and a page fault beside it can wait there with the process's
+  own memory lock held. The thread that makes the memory maps one page of it, which stays mapped as
+  long as the memory lives, and the free waits for a read under way. So a unit made ahead of need
+  holds its 16 MiB of host memory from its make, not from its first use; one is kept while the
+  device holds a block, and none once it holds none. Where a Private allocation itself fails out of
+  device memory (never a budget poll), it takes the next memory type the resource allows, in the
+  device's order: `BlockInfo::device_local` is false for such a block, and `Gauges::spilled_bytes`
+  counts the bytes until they are freed. A spilled allocation is freed once its last block is given
+  back, so the next tries device-local memory again; one that the block-maker thread made ahead of
+  need on a full device, and that no block landed in, goes by the idle rule once a device-local
+  allocation of 16 MiB of its class is idle beside it. Textures are not placed in a spilled block: a
+  texture then takes an allocation of its own, which spills in the same way where the image allows
+  another type. A Managed buffer's device copy that the consumer places in a spilled block is still
+  its second copy, so `did_modify_range` and a GPU write keep Metal's two-copy rule.
 - The parameter ring's blocks (2 MiB, and a longer one for `set_bytes` data past 64 KiB) and the
   zero source lie in the first memory type that is device-local, host-visible and host-coherent.
   Where a card's resizable BAR is off, that type is a heap of 246 MiB (an RTX 2080 and an RTX
@@ -878,17 +897,19 @@ enables it (Chosen by a query, "Capture and replay"):
   `Device::dma_buf_replay_granule()`. That call answers `None` on a device that replays no import's
   address, so a consumer pads nothing there. An import of one dma-buf of another length, and every
   import of host memory, is made as on a device without the feature.
-- `Block::capture_info` reads a block's `BlockCaptureInfo`: its class, its allocation's length,
-  its offset there, its length, its device address, its allocation's two opaque capture
-  addresses, whether it is an import, whose memory has no such address, and whether it was taken for
-  buffers alone, which the block taken again is too. A capture kept by a build before that word has
-  none and reads false: a block for anything, as that build's were. It is plain data, which
-  the consumer keeps across the process's end. A block whose address is not taken again is refused
-  naming why (`Refusal::Unreplayable`): an exported block (`Unreplayable::Exported`), a dma-buf's
-  import off the granule (`Unreplayable::ImportLength`), one that found the device's sparse address
-  space full (`Unreplayable::AddressSpace`), and any other import (`Unreplayable::Imported`). So a
-  consumer learns that one lives while the guest still runs. Every block's is refused on a device
-  without capture and replay (`Limit::NoCaptureReplay`).
+- `Block::capture_info` reads a block's `BlockCaptureInfo`: its class, its allocation's length, its
+  offset there, its length, its device address, its allocation's two opaque capture addresses,
+  whether it is an import, whose memory has no such address, whether it was taken for buffers alone,
+  which the block taken again is too, and whether it is Private memory the host can map
+  (`BlockCaptureInfo::host_mapped`), which decides the memory type an allocation made for the block
+  taken again is made in. A capture kept by a build before either word has none and reads false: a
+  block for anything, in the Private type that build took, as that build's were. It is plain data,
+  which the consumer keeps across the process's end. A block whose address is not taken again is
+  refused naming why (`Refusal::Unreplayable`): an exported block (`Unreplayable::Exported`), a
+  dma-buf's import off the granule (`Unreplayable::ImportLength`), one that found the device's
+  sparse address space full (`Unreplayable::AddressSpace`), and any other import
+  (`Unreplayable::Imported`). So a consumer learns that one lives while the guest still runs. Every
+  block's is refused on a device without capture and replay (`Limit::NoCaptureReplay`).
 - `Device::replay_identity` answers opaque bytes that name the version of what a capture means, the
   physical device (its `deviceUUID`, `vendorID` and `deviceID`) and its driver (its `driverUUID` and
   `driverVersion`). That version is apart from the runtime's others and moves only where a capture's
@@ -6328,8 +6349,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   command's draw reads them in, one that holds them all, or that it draws nothing; and the records of an indirect command
   buffer's dispatches, whose states are looked up the same way, and whose threadgroup sizes and
   memory lengths are checked against the limits an encoder's own are before a pipeline is made for
-  them, which decide what a command of that execution runs, or that the execution is refused. The
-  parameter ring
+  them, which decide what a command of that execution runs, or that the execution is refused; and
+  the first byte of Private memory on an integrated GPU or a CPU, read so that the driver gathers
+  the memory's pages, whose value is dropped. The parameter ring
   and an indirect dispatch's arguments are read only by the GPU: the runtime writes the ring and
   never reads it back, and never reads the arguments.
 - Guest processes are not isolated from each other. One device serves every guest process, and

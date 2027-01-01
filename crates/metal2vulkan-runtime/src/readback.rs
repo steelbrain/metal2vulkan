@@ -97,6 +97,20 @@ pub(crate) unsafe fn written(
     Ok((start || copies[0][1] != 0, end))
 }
 
+/// Reads the byte `first`, the first of an allocation's memory, so that a kernel driver which gathers
+/// the memory's pages at its first use does so now ([`crate::memory::gather`]). The read waits while
+/// the driver gathers them, and for no work of the device.
+///
+/// Bound: the value is dropped here and decides nothing.
+///
+/// # Safety
+///
+/// `first` maps a byte of the memory until this returns.
+pub(crate) unsafe fn touched(first: NonNull<u8>) {
+    // SAFETY: by the caller.
+    unsafe { first.read_volatile() };
+}
+
 /// Copies `runs` (each an offset in `bytes`, one in `staging`, and a length) from a span of the
 /// staging region the GPU copied a texture's bytes into, for `Texture::get_bytes`.
 ///

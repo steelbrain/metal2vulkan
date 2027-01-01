@@ -3123,8 +3123,7 @@ impl Device {
     pub(crate) fn heap_image_fits(&self, d: &TextureDescriptor, class: MemoryClass) -> bool {
         self.heap_image_requirements(d)
             .is_ok_and(|(requirements, dedicated)| {
-                !dedicated
-                    && requirements.memory_type_bits & (1 << self.core().memory_type(class)) != 0
+                !dedicated && !requirements.memory_type_bits & self.core().placed_types(class) == 0
             })
     }
 
@@ -5554,7 +5553,7 @@ impl Ground {
         let memory_type = match own {
             Some(Own::Import { memory_type, .. }) => memory_type,
             Some(_) => core.memory_type(class),
-            None => core.store_type(core.pool.store_of(memory)),
+            None => core.block_type(memory),
         };
         let range = memory.range(at);
         // In a dma-buf's import beneath the block, its first byte is wherever the block lies there.
@@ -8296,8 +8295,8 @@ fn heap_fit(
     requirements: &vk::MemoryRequirements,
     dedicated: bool,
 ) -> Result<SizeAndAlign, Error> {
-    let taken = 1 << core.memory_type(class);
-    if dedicated || requirements.memory_type_bits & taken == 0 {
+    let taken = core.placed_types(class);
+    if dedicated || !requirements.memory_type_bits & taken != 0 {
         return Err(Error::Unsupported(Gap::HeapTexture {
             pixel_format: d.pixel_format,
         }));
@@ -8477,7 +8476,7 @@ impl Parts {
         // A place in a texture block where the image takes the blocks' memory type and the device
         // does not require an allocation of its own for it (preferring one is no reason): one of
         // its own length where it is longer than a block.
-        let placed = !own && bits & (1 << core.memory_type(MemoryClass::Private)) != 0;
+        let placed = !own && !bits & core.placed_types(MemoryClass::Private) == 0;
         let fits = Fits {
             len: requirements.size,
             align: requirements.alignment,
@@ -8550,7 +8549,13 @@ impl Parts {
             } else {
                 // Vulkan gives every non-transient image of no external handle type a non-lazy
                 // device-local type.
-                (memory::local_first(bits, core.device_local), bits)
+                let private = core.memory_types.private;
+                let mapped = core.maps_private() && bits & 1 << private != 0;
+                let first = match mapped {
+                    true => private,
+                    false => memory::local_first(bits, core.device_local),
+                };
+                (first, bits)
             };
             let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
             let allocate = vk::MemoryAllocateInfo::default()
@@ -8571,6 +8576,9 @@ impl Parts {
                 )
             }?;
             took.texture_made(&core.counters);
+            if memory_type == core.memory_types.private && !took.spilled {
+                memory::gather(core, memory);
+            }
             (Backing::Own(memory, took), memory, 0)
         };
         self.backing = Some(backing);
@@ -8648,6 +8656,7 @@ impl Parts {
             }
             match self.backing {
                 Some(Backing::Own(memory, took)) => {
+                    memory::gathered(core, memory);
                     device.free_memory(memory, None);
                     took.texture_freed(&core.counters);
                 }

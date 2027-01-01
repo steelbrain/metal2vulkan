@@ -5,10 +5,11 @@
 //! floor's choice over the view finds its types and is refused with that choice's refusal where not.
 
 use crate::floor::{
-    choose, creation_extensions, decide, flag_names, limits, uncompressed, vulkan_name, BelowFloor,
-    DriverBug, Features, Group, IndirectCommandForm, IndirectCommandLimits, MemoryTypes, Missing,
-    Queried, ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS,
-    BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, COLOR_WRITES,
+    choose, creation_extensions, decide, flag_names, host_private, limits, uncompressed,
+    vulkan_name, BelowFloor, DriverBug, Features, Group, IndirectCommandForm,
+    IndirectCommandLimits, MemoryTypes, Missing, Queried, ATTACHMENT_READS,
+    ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE,
+    BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, COLOR_WRITES,
     COLOR_WRITE_EXTENSIONS, DEPTH_CLIP_CONTROL, DEPTH_CLIP_CONTROL_EXTENSIONS, DEVICE_EXTENSIONS,
     GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS, INSTANCE_EXTENSIONS, LIST_RESTART,
     LIST_RESTART_EXTENSIONS, MEMORY_FLAG_NAMES, MESH_EXTENSIONS, MESH_STAGES, OPTIONAL,
@@ -38,6 +39,104 @@ pub(super) fn memory(types: &[vk::MemoryPropertyFlags]) -> vk::PhysicalDeviceMem
 }
 
 const DEVICE_LOCAL: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::DEVICE_LOCAL;
+
+/// Private storage moves to the type the host can map only where nothing Vulkan answers tells the two
+/// types apart but that map: each row that differs in anything else keeps the first device-local
+/// type, and asks the images' types only where the memory types leave it to them.
+#[test]
+fn private_storage_moves_only_to_a_type_that_differs_in_the_host_map_alone() {
+    use vk::MemoryPropertyFlags as Flags;
+    let coherent = Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
+    let (local, cached) = (Flags::DEVICE_LOCAL, coherent | Flags::HOST_CACHED);
+    let plain = [local, local | coherent, local | cached];
+    let host_first = [local | coherent, local | cached];
+    let cached_first = [
+        local | Flags::HOST_VISIBLE | Flags::HOST_CACHED,
+        local | coherent,
+    ];
+    let cached_map = [local, local | cached];
+    let all = Some(vec![0b111, 0b111, 0b111]);
+    let unasked = None;
+    for (row, unified, types, heaps, kinds, private) in [
+        ("the map alone apart", true, &plain[..], 1, all.clone(), 1),
+        (
+            "the last type refused by all",
+            true,
+            &plain[..],
+            1,
+            Some(vec![0b011; 3]),
+            1,
+        ),
+        (
+            "a first type a shared image is refused",
+            true,
+            &plain[..],
+            1,
+            Some(vec![0b111, 0b110]),
+            0,
+        ),
+        (
+            "a mapped type a depth image is refused",
+            true,
+            &plain[..],
+            1,
+            Some(vec![0b111, 0b101]),
+            0,
+        ),
+        ("no image shared to ask of", true, &plain[..], 1, None, 0),
+        (
+            "a mapped type that is cached too",
+            true,
+            &cached_map[..],
+            1,
+            unasked.clone(),
+            0,
+        ),
+        (
+            "a first type mapped and cached, not coherent",
+            true,
+            &cached_first[..],
+            1,
+            unasked.clone(),
+            0,
+        ),
+        (
+            "a first type the host can map",
+            true,
+            &host_first[..],
+            1,
+            unasked.clone(),
+            0,
+        ),
+        ("two heaps", true, &plain[..], 2, unasked.clone(), 0),
+        (
+            "a card of one heap",
+            false,
+            &plain[..],
+            1,
+            unasked.clone(),
+            0,
+        ),
+    ] {
+        let mut memory = memory(types);
+        memory.memory_heap_count = heaps;
+        let types = choose(&memory, u32::MAX).expect("every type");
+        assert_eq!(types.private, 0, "{row}");
+        let asked = std::cell::Cell::new(false);
+        let taken = host_private(&memory, types, unified, || {
+            asked.set(true);
+            kinds
+        });
+        assert_eq!(taken.private, private, "{row}");
+        assert_eq!(
+            (taken.shared, taken.ring),
+            (types.shared, types.ring),
+            "{row}"
+        );
+        let left = heaps == 1 && unified && memory.memory_type_count == 3;
+        assert_eq!(asked.get(), left, "{row}: the images' types asked");
+    }
+}
 
 /// Under the driver-bug row `AliasCompression` the blocks for buffers alone take the device-local,
 /// host-visible type where it is on the Private type's heap, as on a card whose whole memory the

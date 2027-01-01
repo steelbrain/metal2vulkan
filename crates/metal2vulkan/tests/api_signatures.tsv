@@ -1392,6 +1392,7 @@ field	metal2vulkan-runtime::BlockCaptureInfo.alloc_len	pub alloc_len: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.buffers_only	pub buffers_only: bool
 field	metal2vulkan-runtime::BlockCaptureInfo.class	pub class: MemoryClass
 field	metal2vulkan-runtime::BlockCaptureInfo.gpu_address	pub gpu_address: u64
+field	metal2vulkan-runtime::BlockCaptureInfo.host_mapped	pub host_mapped: bool
 field	metal2vulkan-runtime::BlockCaptureInfo.imported	pub imported: bool
 field	metal2vulkan-runtime::BlockCaptureInfo.len	pub len: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.offset	pub offset: u64

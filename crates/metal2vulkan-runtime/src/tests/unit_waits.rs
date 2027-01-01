@@ -6,10 +6,12 @@
 //! the take found no range, the thread asleep again; and a take goes on with an allocation of its
 //! own before that thread's first pass, while it is inside a free or the cut of an idle recorder's
 //! command buffers, and where the consumer mapped no allocation of that thread's. That thread makes a
-//! unit that is due before it frees memory given back. The consumer's map is told what asked for each
-//! allocation and what the pool held then.
+//! unit that is due before it frees memory given back. A long block goes out before that thread has
+//! its pages gathered, and no thread frees its memory meanwhile. The consumer's map is told what
+//! asked for each allocation and what the pool held then.
 
-use crate::memory::{GateAt, Loose, MakerTest, QUIET_NANOS};
+use crate::floor::image_types;
+use crate::memory::{self, GateAt, Loose, MakerTest, QUIET_NANOS};
 use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::tests::allocation_retries::{holds, idle, HeldFrees};
 use crate::tests::command::on_device::{
@@ -18,6 +20,7 @@ use crate::tests::command::on_device::{
 };
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::recorders::on_device::{deep, SEGMENTS};
+use crate::tests::skips::skipped;
 use crate::{
     AllocationId, AllocationInfo, Block, BlockMappings, Device, DeviceOptions, MakeCause,
     MemoryClass, Metrics,
@@ -505,5 +508,120 @@ fn every_device_tells_the_map_what_asked_for_an_allocation_and_what_the_pool_hel
             device.release_block(block).expect("a release");
         }
         drop(clock);
+    });
+}
+
+/// The images a device's making asks the memory types of ([`image_types`]) are each offered one, and
+/// where Private storage moved to the type the host can map, both that type and its first or
+/// neither. Prints what the asking takes, the first time and the median of 21 more, which a device
+/// whose memory types decide alone never does.
+#[test]
+fn a_moved_private_type_is_offered_to_each_image_the_first_one_is() {
+    each_device(|name, _, device| {
+        let (raw, core) = (device.raw(), device.core());
+        // SAFETY: the device is live, its exports its own.
+        let ask =
+            || unsafe { image_types(raw.instance, raw.physical_device, raw.device, &core.exports) };
+        let (own, before) = (core.memory_types.private, core.unmapped_private);
+        let began = Instant::now();
+        let kinds = ask();
+        let first = began.elapsed();
+        let mut times: Vec<_> = (0..21)
+            .map(|_| {
+                let began = Instant::now();
+                ask();
+                began.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!(
+            "unit_waits: {name}: images' types {kinds:x?} in {first:?}, then {:?}; {before} to {own}",
+            times[10]
+        );
+        assert!(own == before || kinds.is_some(), "{name}: moved unasked");
+        for bits in kinds.unwrap_or_default() {
+            assert_ne!(bits, 0, "{name}: an image of no type");
+            let offers = |index: u32| bits & 1 << index != 0;
+            assert_eq!(offers(own), offers(before), "{name}: {bits:#b}");
+        }
+    });
+}
+
+/// A long Private block's take returns while the block-maker thread has its memory to have the
+/// pages gathered (held there by the test's gate, `GateAt::Gathering`), on a device whose Private
+/// memory the host can map. The block given back, a free of the idle memory on another thread waits
+/// for that thread to let go of it, and ends once it did.
+#[test]
+fn a_long_block_goes_out_before_its_pages_are_gathered_and_is_not_freed_meanwhile() {
+    each_device(|name, _, device| {
+        let core = device.core();
+        if !core.maps_private() {
+            skipped(name, "Private memory the host cannot map");
+            return;
+        }
+        let clock = stocked(core).clock;
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        core.pool.gate(GateAt::Gathering, (arrived, gate));
+        let long = (device.take_block(MemoryClass::Private, 2 * UNIT))
+            .unwrap_or_else(|error| panic!("{name}: a long block: {error}"));
+        (at_gate.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: at the gate"));
+        let id = long.allocation;
+        device.release_block(long).expect("a release");
+        within("the block to come back", || {
+            (core.pool.allocations(MemoryClass::Private).iter())
+                .any(|&(own, _, live, _)| own == id && live == 0)
+        });
+        let freed = || device.counters().metrics().allocations_freed;
+        let before = freed();
+        thread::scope(|scope| {
+            let free = scope.spawn(|| memory::free_ahead_of_retry(core));
+            within("the free to begin", || {
+                !holds(&device, MemoryClass::Private, id)
+            });
+            thread::sleep(std::time::Duration::from_millis(50));
+            assert!(!free.is_finished(), "{name}: freed under the read");
+            drop(go);
+            free.join().expect("the free");
+        });
+        assert!(freed() > before, "{name}: the long allocation freed");
+        drop(clock);
+    });
+}
+
+/// The block-maker thread reads the byte of a long Private block another thread made, which has a
+/// driver gather its pages, and reads none while a `vkAllocateMemory` of any thread is inside the
+/// driver. On a device whose Private memory the host cannot map the block, and every unit before it,
+/// is in the first device-local type, with no byte of it mapped or read.
+#[test]
+fn a_long_block_is_read_once_and_not_while_a_make_runs() {
+    each_device(|name, _, device| {
+        let core = device.core();
+        let clock = stocked(core).clock;
+        let take = |what: &str| {
+            let before = core.counters.gathers();
+            let block = (device.take_block(MemoryClass::Private, 2 * UNIT))
+                .unwrap_or_else(|error| panic!("{name}: a long block: {error}"));
+            within(what, || !core.pool.gathers());
+            let after = core.counters.gathers();
+            (block, [0, 1].map(|at| after[at] - before[at]))
+        };
+        let maps = core.maps_private();
+        let (own, before) = (core.memory_types.private, core.unmapped_private);
+        println!("unit_waits: {name}: Private type {own}, before the gathers {before}: {maps}");
+        if !maps {
+            assert_eq!(own, before, "{name}: the memory type");
+            let (block, _) = take("nothing handed on");
+            assert_eq!(core.counters.gathers(), [0; 2], "{name}: mapped and read");
+            drop((block, clock));
+            return;
+        }
+        let make = core.counters.making();
+        let (first, gathers) = take("the byte passed over");
+        assert_eq!(gathers, [1, 0], "{name}: beside a make");
+        drop(make);
+        let (second, gathers) = take("the byte read");
+        assert_eq!(gathers, [1, 1], "{name}: with no make beside it");
+        drop((first, second, clock));
     });
 }
