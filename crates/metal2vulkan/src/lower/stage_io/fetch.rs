@@ -448,8 +448,8 @@ impl PulledRead {
 const GRID_POSITION_WORDS: u32 = 400;
 
 /// An upper bound of the words of a pulled read's reach (`within_reach` and
-/// `pulled::prepare_within`): the division, the comparisons and their conjunctions, the
-/// selects, and their constants.
+/// `pulled::prepare_within`): the product and its halves, the comparisons and their conjunction,
+/// the select, and their constants.
 const REACH_WORDS: u32 = 96;
 
 /// An upper bound of the words of a step's clamp to the stage-in region (`region_axis`): the
@@ -1082,14 +1082,19 @@ fn within_reach(
             fb.binary(BinOp::ULessThanEqual, e, most).map(Some)
         }
         Stride::Push(_) => {
-            let zero = fb.u32_value(0)?;
-            let one = fb.u32_value(1)?;
-            let none = fb.binary(BinOp::IEqual, s, zero)?;
-            let by = fb.select(none, one, s)?;
-            let room = fb.u32_value(room)?;
-            let most = fb.binary(BinOp::UDiv, room, by)?;
-            let within = fb.binary(BinOp::ULessThanEqual, e, most)?;
-            fb.binary(BinOp::LogicalOr, none, within).map(Some)
+            // By the 64-bit product, and not as `e <= room / s`: with a room of `2^32 - 1`, a
+            // one-byte format's at offset 0, that is a test for the product's overflow by a
+            // division, for which NVIDIA's compiler gives up on the whole function ("NVVM
+            // compilation failed: 3", driver 615.71.09 on an RTX 5080).
+            let product = fb.binary(BinOp::UMulExtended, e, s)?;
+            let (low, high) = (
+                fb.composite_extract(product, &[0])?,
+                fb.composite_extract(product, &[1])?,
+            );
+            let (zero, room) = (fb.u32_value(0)?, fb.u32_value(room)?);
+            let narrow = fb.binary(BinOp::IEqual, high, zero)?;
+            let within = fb.binary(BinOp::ULessThanEqual, low, room)?;
+            fb.binary(BinOp::LogicalAnd, narrow, within).map(Some)
         }
     }
 }

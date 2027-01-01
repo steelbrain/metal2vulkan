@@ -17,6 +17,8 @@
 //!   range's address and its command (`PushField::IndirectRange`, `PushField::IndirectSequence`,
 //!   `PushField::IndirectBase`)
 //!   in its window; the same state made without it pushes neither. Both validate.
+//! - That vertex function reads an attribute at the stride its command gives, a word of its window,
+//!   and holds no division: the read's reach is tested by the product.
 //! - The functions of such a state compiled to read their command's record
 //!   (`VariantKey::indirect_records`) push the records' address and layout
 //!   (`PushField::IndirectRecords`, `PushField::IndirectLayout`) and the first command, and no
@@ -314,6 +316,58 @@ fn a_state_for_indirect_command_buffers_pushes_its_execution_range() {
                     |e| panic!("{stem}: flagged {flagged}: {:?}: {e}", stage.stage),
                 );
             }
+        }
+    }
+}
+
+/// The vertex function of a state for indirect command buffers reads its attribute, of each
+/// component's size, at the stride its command gives, and holds no division: a one-byte format's
+/// room of `2^32 - 1` over the stride is a test NVIDIA's compiler refuses the whole pipeline for.
+#[test]
+fn a_fetch_at_a_command_s_stride_holds_no_division() {
+    use crate::spirv_binary::parse_bytes;
+    use crate::spv::Op;
+    let bc = engine_fixture("icb_render_stride_template");
+    let library = Library::from_air(&bc).expect("the library");
+    for stem in PROFILES {
+        let desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
+        let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
+        for format in [
+            VertexFormat::UInt,
+            VertexFormat::UShort,
+            VertexFormat::UChar,
+        ] {
+            let function = library
+                .function("icb_render_stride_template")
+                .expect("the function");
+            let mut d = RenderPipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+            d.rasterization_enabled = false;
+            d.support_indirect_command_buffers = true;
+            let mut v = VertexDescriptor::new();
+            (v.attributes).insert(0, VertexAttributeDescriptor::new(format, 0, 1));
+            (v.layouts).insert(1, VertexBufferLayoutDescriptor::new(Some(8)));
+            d.vertex_descriptor = Some(v);
+            let p = (device.compile_render_pipeline(&d, &Budget::standard()))
+                .unwrap_or_else(|e| panic!("{stem}: {format:?}: {e:?}"));
+            let strides = (p.interface.push[0].fields.iter())
+                .filter(|f| f.field == PushField::VertexBufferStride(1))
+                .count();
+            assert_eq!(
+                strides, 1,
+                "{stem}: {format:?}: the stride is a word of the window"
+            );
+            let words = &p.stages[0].spirv;
+            check_words_valid(words, &p.requirements, device.profile())
+                .unwrap_or_else(|e| panic!("{stem}: {format:?}: {e}"));
+            let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let m = parse_bytes(&bytes).expect("a module");
+            let divisions = (m.instructions.iter())
+                .filter(|i| i.opcode == Op::UDiv)
+                .count();
+            assert_eq!(divisions, 0, "{stem}: {format:?}");
         }
     }
 }
