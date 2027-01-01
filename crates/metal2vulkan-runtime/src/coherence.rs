@@ -331,7 +331,8 @@ impl Ranges {
 
 /// The device's side of coherence, held only where its Shared type is not host-coherent: the atom
 /// ranges widen to, and the written ranges of each command buffer committed and not yet retired
-/// that may write Shared memory, which a shared event's signal seen settles.
+/// that may write Shared memory, which a shared event's signal seen settles once a submitted
+/// segment of it has completed.
 pub(crate) struct Coherence {
     /// The device's `nonCoherentAtomSize`.
     pub(crate) atom: u64,
@@ -344,6 +345,56 @@ struct Flying {
     ranges: Weak<Ranges>,
     /// Which command buffer it is: its address, its own while it is in flight.
     command: usize,
+    /// Progress value of the first segment submitted; 0 before any segment is submitted.
+    first_submitted: u64,
+    /// Progress values of any later segments submitted (empty for single-segment command buffers).
+    later_submitted: Vec<u64>,
+    /// Progress value of the final segment submitted; 0 until the final segment is submitted.
+    final_submitted: u64,
+    /// Highest submitted segment progress value already settled for this entry; 0 before any.
+    settled_at: u64,
+}
+
+impl Flying {
+    /// Records a submitted segment at progress `value`, marking it as final when `is_final` holds.
+    fn record_submitted(&mut self, value: u64, is_final: bool) {
+        if self.first_submitted == 0 {
+            self.first_submitted = value;
+        } else if self
+            .later_submitted
+            .last()
+            .copied()
+            .unwrap_or(self.first_submitted)
+            < value
+        {
+            self.later_submitted.push(value);
+        }
+        if is_final {
+            self.final_submitted = value;
+        }
+    }
+
+    /// Highest submitted segment progress value at or below `confirmed`, or 0 when none has
+    /// completed yet.
+    fn ready(&self, confirmed: u64) -> u64 {
+        if self.first_submitted == 0 || self.first_submitted > confirmed {
+            return 0;
+        }
+        let mut latest = self.first_submitted;
+        for &value in &self.later_submitted {
+            if value <= confirmed {
+                latest = value;
+            } else {
+                break;
+            }
+        }
+        latest
+    }
+
+    /// Whether the final segment was submitted and settled after it completed.
+    fn fully_settled(&self) -> bool {
+        self.final_submitted > 0 && self.settled_at >= self.final_submitted
+    }
 }
 
 impl Coherence {
@@ -376,8 +427,8 @@ impl Coherence {
     }
 
     /// The command buffer at `command` committed with `ranges`: while it lives in flight, a shared
-    /// event's signal seen settles its written ranges, and so does its own end seen. One that writes
-    /// none is not held.
+    /// event's signal seen settles its written ranges once a submitted segment of it has completed,
+    /// and so does its own end seen. One that writes none is not held.
     pub(crate) fn committed(&self, ranges: &Arc<Ranges>, command: usize) {
         if ranges.written.is_empty() {
             return;
@@ -387,54 +438,117 @@ impl Coherence {
         flight.push(Flying {
             ranges: Arc::downgrade(ranges),
             command,
+            first_submitted: 0,
+            later_submitted: Vec::new(),
+            final_submitted: 0,
+            settled_at: 0,
         });
     }
 
-    /// A command buffer committed with `ranges` retires, before it lets go of the blocks they lie
-    /// in: once this returns, no shared event's signal seen settles them. A settle under way
-    /// finishes first, as it runs under the same lock ([`signal_seen`](Self::signal_seen)), so
-    /// no call names memory a retired command buffer gave back.
-    pub(crate) fn retired(&self, ranges: &Arc<Ranges>) {
-        if ranges.written.is_empty() {
+    /// Records the progress values assigned to segments about to be submitted, before
+    /// `vkQueueSubmit2` runs, so any host wait that later confirms one sees the entry ready to
+    /// settle. Each tuple carries the command buffer's `Ranges`, the submission's progress value,
+    /// and whether this submission carries its final segment.
+    pub(crate) fn submitted(&self, submitted: &[(&Arc<Ranges>, u64, bool)]) {
+        if submitted.is_empty() {
             return;
         }
         let mut flight = lock(&self.flight);
-        flight.retain(|held| {
-            held.ranges.strong_count() > 0 && held.ranges.as_ptr() != Arc::as_ptr(ranges)
-        });
+        flight.retain(|held| held.ranges.strong_count() > 0);
+        for &(ranges, value, is_final) in submitted {
+            let ptr = Arc::as_ptr(ranges);
+            if let Some(held) = flight.iter_mut().find(|held| held.ranges.as_ptr() == ptr) {
+                held.record_submitted(value, is_final);
+            }
+        }
+    }
+
+    /// A command buffer committed with `ranges` retires, before it lets go of the blocks they lie
+    /// in: settles its written ranges unless its final submission was already settled (by
+    /// [`signal_seen`](Self::signal_seen) or [`end_seen`](Self::end_seen)), then drops it from the
+    /// in-flight set. When a settle is still needed, the entry remains in flight while `settle`
+    /// runs without holding the lock, so concurrent commits and submissions do not wait on the
+    /// driver calls and no concurrent `signal_seen`/`end_seen` observes it gone early.
+    pub(crate) fn retire(&self, core: &Core, ranges: &Arc<Ranges>) {
+        if ranges.written.is_empty() {
+            return;
+        }
+        let ptr = Arc::as_ptr(ranges);
+        let already_settled = {
+            let mut flight = lock(&self.flight);
+            let settled = flight
+                .iter()
+                .find(|held| held.ranges.as_ptr() == ptr)
+                .is_some_and(Flying::fully_settled);
+            if settled {
+                flight.retain(|held| held.ranges.strong_count() > 0 && held.ranges.as_ptr() != ptr);
+            }
+            settled
+        };
+        if !already_settled {
+            self.settle(core, Point::Retirement, &ranges.written);
+            let mut flight = lock(&self.flight);
+            flight.retain(|held| held.ranges.strong_count() > 0 && held.ranges.as_ptr() != ptr);
+        }
     }
 
     /// Before the host sees a value a GPU signal raised: flushes, then invalidates, the written
-    /// ranges of every command buffer committed and not yet retired (`settle`), under the lock
-    /// that keeps each of them from retiring meanwhile ([`retired`](Self::retired)).
+    /// ranges of every command buffer in flight that has a submitted segment confirmed complete
+    /// since its last settle (`settle`), under the lock that keeps each of them from retiring
+    /// meanwhile ([`retire`](Self::retire)).
     pub(crate) fn signal_seen(&self, core: &Core) {
         let mut flight = lock(&self.flight);
+        let confirmed = core.done.confirmed();
         flight.retain(|held| held.ranges.strong_count() > 0);
         let mut ranges = Vec::new();
-        for held in flight.iter().filter_map(|held| held.ranges.upgrade()) {
-            ranges.extend_from_slice(&held.written);
+        let mut settled = Vec::new();
+        for (index, held) in flight.iter().enumerate() {
+            let ready = held.ready(confirmed);
+            if ready <= held.settled_at {
+                continue;
+            }
+            if let Some(arc) = held.ranges.upgrade() {
+                ranges.extend_from_slice(&arc.written);
+                settled.push((index, ready));
+            }
         }
         merge(&mut ranges);
-        self.settle(core, Point::EventSeen, &ranges);
+        if self.settle(core, Point::EventSeen, &ranges) {
+            for (index, ready) in settled {
+                flight[index].settled_at = ready;
+            }
+        }
     }
 
     /// Before the host is told that the GPU passed the end of `cb`, which it has
     /// ([`CommandBuffer::reached_end`](crate::CommandBuffer::reached_end)): flushes, then
-    /// invalidates, the ranges it may write, and marks its end as seen; nothing where another thread
-    /// did. Under the lock that keeps it from retiring meanwhile ([`retired`](Self::retired)), so
-    /// its blocks stand. One not held has retired past its own settle, or writes none. Its
-    /// retirement settles the ranges once more, and keeps what the host wrote there since: its
-    /// flush, ahead of its invalidate, writes those bytes out.
+    /// invalidates, the ranges it may write unless already settled, and marks its end as seen;
+    /// nothing where another thread did. Under the lock that keeps it from retiring meanwhile
+    /// ([`retire`](Self::retire)), so its blocks stand. One not held has retired past its own
+    /// settle, or writes none. Once settled here, its retirement does not settle it again.
     pub(crate) fn end_seen(&self, core: &Core, cb: &CbInner) {
-        let flight = lock(&self.flight);
+        let mut flight = lock(&self.flight);
         if cb.end.load(Ordering::Acquire) == END_SEEN {
             return;
         }
         let command = std::ptr::from_ref(cb) as usize;
-        for held in flight.iter().filter(|held| held.command == command) {
+        let mut ranges = Vec::new();
+        let mut settled = Vec::new();
+        for (index, held) in flight.iter().enumerate() {
+            if held.command != command || held.fully_settled() {
+                continue;
+            }
             // One whose ranges are gone was another's, at the same address before.
-            if let Some(ranges) = held.ranges.upgrade() {
-                self.settle(core, Point::Retirement, &ranges.written);
+            if let Some(arc) = held.ranges.upgrade() {
+                ranges.extend_from_slice(&arc.written);
+                settled.push(index);
+            }
+        }
+        merge(&mut ranges);
+        if self.settle(core, Point::Retirement, &ranges) {
+            for index in settled {
+                let final_value = flight[index].final_submitted;
+                flight[index].settled_at = flight[index].settled_at.max(final_value);
             }
         }
         cb.end.store(END_SEEN, Ordering::Release);
@@ -460,10 +574,11 @@ impl Coherence {
 
     /// Flushes `ranges`, then invalidates them (`vkInvalidateMappedMemoryRanges`), at `point`,
     /// counted and each call timed: the GPU's writes there are visible to the host's reads after
-    /// it, and the host's own writes made before it are kept. Nothing for none.
-    pub(crate) fn settle(&self, core: &Core, point: Point, ranges: &[Range]) {
+    /// it, and the host's own writes made before it are kept. Returns whether both calls
+    /// succeeded; nothing for none (returns `true`).
+    pub(crate) fn settle(&self, core: &Core, point: Point, ranges: &[Range]) -> bool {
         if ranges.is_empty() {
-            return;
+            return true;
         }
         // SAFETY: as in `flush`.
         let [(flushed, flush_nanos), (invalidated, invalidate_nanos)] =
@@ -482,6 +597,7 @@ impl Coherence {
         let counters = &core.counters;
         counters.coherence(Call::Flush(point), bytes, flush_nanos, flushed);
         counters.coherence(Call::Invalidate, bytes, invalidate_nanos, invalidated);
+        !(flushed || invalidated)
     }
 }
 
@@ -514,11 +630,12 @@ pub(crate) enum Point {
     /// Before a submission, over the Shared memory its command buffers reach and its Managed
     /// copy-ins read (`shared_reach_flushed_bytes`).
     Reach,
-    /// As a command buffer retires, over what its commands may write, and as its end is first seen
-    /// before that ([`Coherence::end_seen`]) (`shared_retire_flushed_bytes`).
+    /// As a command buffer retires (unless its final submission was already settled), over what
+    /// its commands may write, or as its end is first seen before that ([`Coherence::end_seen`])
+    /// (`shared_retire_flushed_bytes`).
     Retirement,
     /// Before the host sees a shared event's value a GPU signal raised, over what every command
-    /// buffer in flight may write (`shared_event_flushed_bytes`).
+    /// buffer in flight with a newly completed segment may write (`shared_event_flushed_bytes`).
     EventSeen,
     /// The runtime's own host accesses: `replace_region`'s staging span and `get_bytes`'s staging
     /// span (`shared_staging_flushed_bytes`).
@@ -634,5 +751,60 @@ mod tests {
         held.wrote_span(0x2000, Some(range((0, 64))), || unreachable!("one range"));
         assert!(held.ranged[&0x2000].whole && !held.ranged[&0x2000].written);
         assert_eq!(held.ranged[&0x2000].writes.ranges, [range((0, 64))]);
+    }
+
+    fn flying() -> Flying {
+        Flying {
+            ranges: Weak::new(),
+            command: 0,
+            first_submitted: 0,
+            later_submitted: Vec::new(),
+            final_submitted: 0,
+            settled_at: 0,
+        }
+    }
+
+    #[test]
+    fn single_segment_progress_gates_and_deduplicates_settle() {
+        let mut entry = flying();
+        // Committed but not yet submitted: never ready, never fully settled.
+        assert_eq!(entry.ready(100), 0);
+        assert!(!entry.fully_settled());
+
+        entry.record_submitted(10, true);
+        assert!(entry.later_submitted.is_empty());
+        assert_eq!(entry.ready(9), 0);
+        assert_eq!(entry.ready(10), 10);
+        assert_eq!(entry.ready(25), 10);
+        assert!(!entry.fully_settled());
+
+        entry.settled_at = 10;
+        assert!(entry.fully_settled());
+        assert!(entry.ready(25) <= entry.settled_at);
+    }
+
+    #[test]
+    fn multi_segment_tracks_each_submitted_segment_independently() {
+        let mut entry = flying();
+        entry.record_submitted(10, false);
+        assert_eq!(entry.ready(9), 0);
+        assert_eq!(entry.ready(10), 10);
+        assert!(!entry.fully_settled());
+
+        // First segment settled; unrelated higher confirmed progress does not make it re-settle.
+        entry.settled_at = 10;
+        assert!(entry.ready(15) <= entry.settled_at);
+        assert!(!entry.fully_settled());
+
+        // Final segment submitted at 20: still not ready at 15, ready once confirmed reaches 20.
+        entry.record_submitted(20, true);
+        assert_eq!(entry.ready(15), 10);
+        assert!(entry.ready(15) <= entry.settled_at);
+        assert!(!entry.fully_settled());
+        assert_eq!(entry.ready(20), 20);
+        assert!(entry.ready(20) > entry.settled_at);
+
+        entry.settled_at = 20;
+        assert!(entry.fully_settled());
     }
 }

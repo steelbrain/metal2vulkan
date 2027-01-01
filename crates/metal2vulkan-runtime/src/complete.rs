@@ -1862,7 +1862,8 @@ impl Rounds {
     }
 
     /// A listener due. The GPU's writes before the signals the listeners see are the host's first:
-    /// the Shared memory the command buffers in flight may write is settled (`crate::coherence`).
+    /// the Shared memory that completed segments of command buffers in flight may have written
+    /// since their last settle is settled (`crate::coherence`).
     fn hear(&mut self, core: &Core, hears: Hears) -> Hand {
         if let (Some(coherence), true) = (&core.coherence, hears.first) {
             coherence.signal_seen(core);

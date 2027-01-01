@@ -1104,24 +1104,25 @@ at these points:
   synchronize (a write, below) touch the block of its bytes.
 - Before the host can see the GPU's progress, it flushes the Shared memory a command buffer may
   write, then invalidates it. That happens as the command buffer completes, before its status reads
-  completed, a wait for it returns or its completed handlers run. It also happens before a shared
-  event's value that a GPU signal raised reaches a listener, `SharedEvent::signaled_value` or
-  `SharedEvent::wait_until_signaled_value`, and then it covers every command buffer committed and
-  not yet completed. And it happens before `CommandBuffer::reached_end` first answers true ahead of
-  the status, over that command buffer alone, whose completion then does it once more. A command
-  buffer may write: a blit's destination (the written byte span for ranged buffer blits and fills,
-  or the whole buffer where more than 64 of them lie apart), a binding its function's interface
-  writes, a resource it declares with `use_resource` for writing, a render pass's attachments and
-  resolve targets, a visibility result buffer, a synchronize's buffer, and the whole Shared memory
-  of every heap it uses; where a command may write through something other than its bound slots
-  (`CommandBuffer::writes_unbound`), also every texture over a Shared buffer in an image of its own
-  that it keeps. A texture over a Shared buffer among these counts as the whole buffer it lies over,
-  not only its own bytes in it, and one placed in a Shared heap's block as its image's bytes there.
-  A texture over a Shared buffer in an image of its own goes back to its buffer by a copy that the
-  command buffer which wrote it records, so that command buffer is the one that may write the
-  buffer. A block declared with `CommandBuffer::declare_read_block` is not written. The flush comes
-  first because Vulkan leaves a range undefined when the host wrote it and it is invalidated without
-  a flush.
+  completed, a wait for it returns or its completed handlers run, unless its final submission was
+  already settled. It also happens before a shared event's value that a GPU signal raised reaches
+  a listener, `SharedEvent::signaled_value` or `SharedEvent::wait_until_signaled_value`, over
+  every command buffer not yet completed whose submitted segment has completed since its last
+  settle. And it happens before `CommandBuffer::reached_end` first answers true ahead of the
+  status, over that command buffer alone unless already settled, after which its completion does
+  not settle it again. A command buffer may write: a blit's destination (the written byte span for
+  ranged buffer blits and fills, or the whole buffer where more than 64 of them lie apart), a
+  binding its function's interface writes, a resource it declares with `use_resource` for writing,
+  a render pass's attachments and resolve targets, a visibility result buffer, a synchronize's
+  buffer, and the whole Shared memory of every heap it uses; where a command may write through
+  something other than its bound slots (`CommandBuffer::writes_unbound`), also every texture over
+  a Shared buffer in an image of its own that it keeps. A texture over a Shared buffer among these
+  counts as the whole buffer it lies over, not only its own bytes in it, and one placed in a
+  Shared heap's block as its image's bytes there. A texture over a Shared buffer in an image of
+  its own goes back to its buffer by a copy that the command buffer which wrote it records, so
+  that command buffer is the one that may write the buffer. A block declared with
+  `CommandBuffer::declare_read_block` is not written. The flush comes first because Vulkan leaves
+  a range undefined when the host wrote it and it is invalidated without a flush.
 - Around its own host accesses: the bytes `Texture::replace_region` stages are flushed before
   their copy; the bytes a copy stages for `Texture::get_bytes` are flushed and
   invalidated before it reads them.

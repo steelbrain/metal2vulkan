@@ -2168,8 +2168,8 @@ impl CommandBuffer {
     /// memory, its copies back included, with the same limit as at its completion: where the device's
     /// Shared memory is not host-coherent, a write through an address alone, with no binding and no
     /// `use_resource` declaration of its buffer, is not covered. There the first call that finds the
-    /// end passed flushes and invalidates what the command buffer may write, as its completion does,
-    /// and no call returns true before that is done.
+    /// end passed flushes and invalidates what the command buffer may write unless already
+    /// settled, and no call returns true before that is done.
     ///
     /// No Metal counterpart: Metal shows a command buffer's end by `MTLCommandBufferStatusCompleted`
     /// alone. It is for a host that answers a guest's fence before the completed handlers run.
@@ -5726,8 +5726,7 @@ pub(crate) fn retire(
     // is tested once.
     if let Some(coherence) = &core.coherence {
         for reach in gpu.reaches() {
-            coherence.settle(core, coherence::Point::Retirement, &reach.written);
-            coherence.retired(reach);
+            coherence.retire(core, reach);
         }
     }
     core.pool.ended();
