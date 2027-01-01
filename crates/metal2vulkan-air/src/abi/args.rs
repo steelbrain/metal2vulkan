@@ -584,8 +584,9 @@ impl<'m> Cx<'m, '_> {
     /// `generated(..)` where a Metal compiler writes one (AIR 2.2 from macOS 13's compiler for a
     /// vertex input; metalfe-32023.35 for a patch input and a control-point field, with
     /// `generated(__air_placeholder__)`), and Apple's OpenGL front end writes the attribute's name
-    /// (`attrib_0`) for a vertex input and a kernel's stage-in attribute alike. An attribute binds
-    /// by its location alone, so the key is read and not kept. Any other node's non-key string is
+    /// (`attrib_0`) for a vertex input and a kernel's stage-in attribute alike, and for the field of
+    /// a control point its `gl_Position` comes from `air.position`. An attribute binds by its
+    /// location alone, so the key is read and not kept. Any other node's non-key string is
     /// `UnknownKey`.
     fn attrs(&mut self, ops: &mut Ops<'m>, a: &mut Attrs, attribute: bool) -> Result<(), Error> {
         while !ops.is_done() {
@@ -601,9 +602,8 @@ impl<'m> Cx<'m, '_> {
                         index: ops.abi_int(name)?,
                         count: ops.abi_int(name)?,
                     });
-                    if attribute
-                        && matches!(ops.peek(), Some(Tok::Str(s)) if Key::parse(s).is_none())
-                    {
+                    let user = |s: &[u8]| matches!(Key::parse(s), None | Some(Key::Position));
+                    if attribute && matches!(ops.peek(), Some(Tok::Str(s)) if user(s)) {
                         ops.string(name)?;
                     }
                 }

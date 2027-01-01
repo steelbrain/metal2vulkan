@@ -390,23 +390,27 @@ fn stated<T: PartialEq>(
 
 /// Whether Apple's OpenGL renderer linked functions of its own into a program's. It has them in Metal,
 /// so the module's lists then state what two compilers say. It is told from any other contradiction by
-/// the data the renderer's code generator returns in it ([`Named::GlPluginInfo`]), by its one vertex or
-/// fragment function, which is the program's, and by a language of OpenGL's beside Metal.
+/// the list of what the renderer's code generator returns ([`Named::GlPluginInfo`]), by its one entry
+/// point, which is the program's, and by a language of OpenGL's beside Metal. The entry point is a
+/// vertex or fragment function, or the kernel the renderer makes of a vertex or geometry shader to keep
+/// what it writes. The list is there without a node in such a kernel and in a post-tessellation vertex
+/// function, of which the generator returns nothing.
 fn renderer_linked(
     m: &Module,
     lists: &[(Named, &[MdId])],
     site: &Site,
     meter: &mut Meter,
 ) -> Result<bool, Error> {
-    let (mut returned, mut drawn, mut other) = (false, 0usize, false);
+    let (mut listed, mut other, mut entries) = (false, false, 0usize);
     let (mut metal, mut opengl) = (false, false);
     for &(kind, ops) in lists {
         meter.tick(1)?;
         match kind {
-            Named::GlPluginInfo => returned |= !ops.is_empty(),
-            Named::Vertex | Named::Fragment => drawn = drawn.saturating_add(ops.len()),
-            Named::Kernel
-            | Named::Object
+            Named::GlPluginInfo => listed = true,
+            Named::Vertex | Named::Fragment | Named::Kernel => {
+                entries = entries.saturating_add(ops.len());
+            }
+            Named::Object
             | Named::Mesh
             | Named::Visible
             | Named::Intersection
@@ -425,7 +429,7 @@ fn renderer_linked(
             _ => {}
         }
     }
-    Ok(returned && drawn == 1 && !other && metal && opengl)
+    Ok(listed && entries == 1 && !other && metal && opengl)
 }
 
 /// A node of `!air.language_version`.

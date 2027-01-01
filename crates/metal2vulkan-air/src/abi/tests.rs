@@ -2081,6 +2081,51 @@ fn a_vertex_input_s_location_may_carry_its_user_key() {
     }
 }
 
+/// Apple's OpenGL front end follows the location of each field of a control point with the name of the
+/// tessellation shader's input, `user(slot0)`, and of the one that is `gl_Position` with
+/// `air.position`. A field is fetched from its attribute, so both are read and dropped; another key
+/// of the format there, and `air.position` anywhere else in the node, is refused.
+#[test]
+fn a_control_point_s_field_may_carry_its_name() {
+    let of = |key: Option<&'static str>, last: Option<&'static str>| {
+        module_with(|b| {
+            let void = b.void();
+            let handle = b.ptr(AddrSpace::Thread);
+            let f = entry_fn(b, "f", void, &[handle]);
+            let none = node(b, &[S("air.patch_control_point_function"), Z]);
+            let mut ops = vec![S("air.location_index"), I(1), I(1)];
+            ops.extend(key.map(S));
+            ops.extend([S("air.arg_type_name"), S("float4"), S("air.arg_name")]);
+            ops.push(S("a"));
+            ops.extend(last.map(S));
+            let field = node(b, &ops);
+            let input = node(
+                b,
+                &[I(0), S("air.patch_control_point_input"), N(none), N(field)],
+            );
+            let inputs = node(b, &[N(input)]);
+            let outputs = node(b, &[]);
+            let patch = node(
+                b,
+                &[
+                    S("air.patch"),
+                    S("triangle"),
+                    S("air.patch_control_point"),
+                    I(3),
+                ],
+            );
+            let e = node(b, &[F(f), N(outputs), N(inputs), N(patch)]);
+            b.named_md("air.vertex", &[e]);
+        })
+    };
+    let plain = of(None, None).unwrap();
+    for key in ["user(slot0)", "air.position"] {
+        assert_eq!(of(Some(key), None).unwrap(), plain, "{key}");
+    }
+    expect_abi(of(Some("air.point_size"), None), AbiError::UnknownKey);
+    expect_abi(of(None, Some("air.position")), AbiError::UnknownKey);
+}
+
 /// Apple's OpenGL front end follows a kernel's stage-in attribute's location with the attribute's
 /// name (`attrib_0`), as it does a vertex input's. A stage-in attribute binds by its location, so
 /// the key is read and dropped; a second string, or one after another attribute, stays an unknown
@@ -3854,15 +3899,17 @@ fn a_module_of_opengl_s_front_end_names_its_language() {
 /// Apple's OpenGL renderer links functions of its own, in Metal 2.3 and with framebuffer fetch enabled,
 /// into a fragment function that takes a derivative, and the lists then state both compilers' answers.
 /// The module's one entry point is the program's, and so are the language and the option, in whatever
-/// order. That holds for such a module alone: without the data the renderer's code generator returns,
-/// without a stage function or with two, beside a kernel or a function called by pointer, or where
+/// order. So it is of the kernel the renderer makes of a vertex or geometry shader and of a
+/// post-tessellation vertex function, where the list of what its code generator returns stands empty.
+/// That holds for such a module alone: without that list, without an entry point or with two, or where
 /// OpenGL's languages or Metal's versions contradict each other, the lists are refused as elsewhere.
 #[test]
 fn a_program_the_opengl_renderer_linked_its_functions_into_is_opengl_s() {
     struct Linked {
         languages: &'static [(&'static str, u64)],
         options: &'static [&'static str],
-        returned: usize,
+        /// The nodes of `gld.plugin_info`; `None` for a module without the list.
+        returned: Option<usize>,
         stages: &'static [&'static str],
     }
     const GL: (&str, u64) = ("OpenGL GLSL", 1);
@@ -3878,10 +3925,12 @@ fn a_program_the_opengl_renderer_linked_its_functions_into_is_opengl_s() {
             b.named_md("air.language_version", &languages);
             let options: Vec<MdId> = l.options.iter().map(|&o| node(b, &[S(o)])).collect();
             b.named_md("air.compile_options", &options);
-            let returned: Vec<MdId> = (0..l.returned)
-                .map(|_| node(b, &[S("gld.plugin_return_data"), S("")]))
-                .collect();
-            b.named_md("gld.plugin_info", &returned);
+            if let Some(returned) = l.returned {
+                let returned: Vec<MdId> = (0..returned)
+                    .map(|_| node(b, &[S("gld.plugin_return_data"), S("")]))
+                    .collect();
+                b.named_md("gld.plugin_info", &returned);
+            }
             for (k, &stage) in l.stages.iter().enumerate() {
                 let void = b.void();
                 let f = entry_fn(b, &format!("entry{k}"), void, &[]);
@@ -3899,7 +3948,7 @@ fn a_program_the_opengl_renderer_linked_its_functions_into_is_opengl_s() {
     let linked = Linked {
         languages: &[GL, METAL, METAL, METAL],
         options: &[OFF, ON],
-        returned: 1,
+        returned: Some(1),
         stages: &["air.fragment"],
     };
     let accepted = |l: &Linked, language| {
@@ -3920,9 +3969,31 @@ fn a_program_the_opengl_renderer_linked_its_functions_into_is_opengl_s() {
         ..linked
     };
     accepted(&assembled, LanguageVersion::OpenGlProgram(one));
+    for stages in [&["air.kernel"], &["air.vertex"]] as [&'static [_]; 2] {
+        let empty = Linked {
+            returned: Some(0),
+            stages,
+            ..linked
+        };
+        accepted(&empty, LanguageVersion::OpenGl(one));
+    }
     let refused = [
         Linked {
-            returned: 0,
+            returned: None,
+            ..linked
+        },
+        Linked {
+            returned: None,
+            stages: &["air.kernel"],
+            ..linked
+        },
+        Linked {
+            returned: None,
+            stages: &["air.vertex"],
+            ..linked
+        },
+        Linked {
+            stages: &["air.kernel", "air.kernel"],
             ..linked
         },
         Linked {
@@ -3935,10 +4006,6 @@ fn a_program_the_opengl_renderer_linked_its_functions_into_is_opengl_s() {
         },
         Linked {
             stages: &["air.fragment", "air.kernel"],
-            ..linked
-        },
-        Linked {
-            stages: &["air.kernel"],
             ..linked
         },
         Linked {
