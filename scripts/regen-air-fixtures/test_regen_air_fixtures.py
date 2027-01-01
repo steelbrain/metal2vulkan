@@ -326,6 +326,48 @@ class RegenAirFixturesTests(unittest.TestCase):
                 self.assertIn(message, result.stderr)
                 self.assertEqual(self.committed(), {})
 
+    def test_what_a_buffer_leaves_unstated_leaves_both_companions_and_the_check(self):
+        node, other = self.BY_VALUE_SOURCE.splitlines()[1:]
+        size, align = '!"air.arg_type_size", i32 160, ', '!"air.arg_type_align_size", i32 16, '
+        for named, gone in (("size", [size]), ("align", [align]), ("size align", [size, align])):
+            with self.subTest(named=named):
+                (self.fixtures / "unstated.metal").write_text(
+                    f"// air-unstated: p {named}\n{node}\n{other}\n")
+                result = self.run_script([self.pinned])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                files = self.committed()
+                rewritten = node
+                for stated in gone:
+                    rewritten = rewritten.replace(stated, "")
+                for suffix in (".ll", ".air.ll"):
+                    body = files["unstated" + suffix].splitlines()
+                    self.assertIn(rewritten, body)
+                    self.assertIn(other, body)
+                check = self.run_script([self.pinned], "--check")
+                self.assertEqual(check.returncode, 0, check.stderr)
+                self.assertEqual(self.committed(), files)
+
+    def test_an_unstated_size_needs_one_buffer_of_its_name_that_states_one(self):
+        node = self.BY_VALUE_SOURCE.splitlines()[1]
+        sizeless = node.replace('!"air.arg_type_size", i32 160, ', "")
+        needs = "unstated.metal: air-unstated needs an argument name and size, align or both, not: "
+        for text, message in (
+            ("// air-unstated: p\n" + node, needs + "p "),
+            ("// air-unstated: p name\n" + node, needs + "p name"),
+            ("// air-unstated: q size\n" + node,
+             "unstated.metal: air-unstated: 0 buffer nodes name q, not one"),
+            ("// air-unstated: p size\n" + node + "\n" + node,
+             "unstated.metal: air-unstated: 2 buffer nodes name p, not one"),
+            ("// air-unstated: p size\n" + sizeless,
+             "unstated.metal: air-unstated: the node of p states no size"),
+        ):
+            with self.subTest(text=text):
+                (self.fixtures / "unstated.metal").write_text(text + "\n")
+                result = self.run_script([self.pinned])
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.committed(), {})
+
     def test_a_language_reaches_both_companions_and_the_check(self):
         (self.fixtures / "gl.metal").write_text(
             "// air-language: OpenGL GLSL 1.0.0\n"

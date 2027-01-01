@@ -42,6 +42,18 @@ fn pointer_align(space: AddrSpace, natural: u64) -> u64 {
     }
 }
 
+/// The size and alignment the metadata states of the memory an argument points to, 0 for each it
+/// leaves out: Metal's answer for `device`, `constant` and threadgroup memory alike, of a named
+/// type, an unnamed one and `void` (measured on an M4). 0 says that nothing states it, and asks no
+/// length of the buffer bound. Compilers that leave them out: Apple's OpenGL front end, of an
+/// unnamed buffer and of a uniform block, which it names `uchar` and whose length stands in
+/// `air.buffer_size`; and Metal's, of a structure the program only declares, a rate map's data and
+/// a function table.
+fn stated(ty: &ArgTypeInfo) -> (u64, u64) {
+    let or_0 = |of: Option<u32>| of.map_or(0, u64::from);
+    (or_0(ty.size), or_0(ty.align))
+}
+
 /// Whose answer a reflection gives. They differ in one measured respect: an argument buffer's
 /// array of textures, samplers, pointers or structs has its element size as its stride in a
 /// library's answer and 0 in a pipeline's.
@@ -452,7 +464,7 @@ impl Cx<'_> {
                 )
             }
             ParamRole::Threadgroup(b) => {
-                let (size, align) = self.size_align(arg, &p.ty)?;
+                let (size, align) = stated(&p.ty);
                 (
                     BindingType::ThreadgroupMemory,
                     binding_access(b.access),
@@ -567,12 +579,9 @@ impl Cx<'_> {
     /// The `MTLBufferBinding` of a buffer or argument buffer parameter: its pointee's type,
     /// size and alignment, its struct, and itself as a pointer.
     ///
-    /// A buffer that neither names its type nor describes a structure, as Apple's OpenGL front end
-    /// writes each, may leave its size and its alignment out: each then answers 0, as `void`'s do,
-    /// which says that nothing states it and asks no length of the buffer bound. The IR does not
-    /// say them either: its type of the parameter may be another than the program declares
-    /// (`abi::check`). So answers a buffer of a named type of which the compiler states neither: a
-    /// structure the program only declares, a rate map's data and a function table.
+    /// A buffer that describes no structure may leave its size and its alignment out, each without
+    /// the other and whether or not it names its type ([`stated`]). The IR does not say them either:
+    /// its type of the parameter may be another than the program declares (`abi::check`).
     fn buffer(
         &self,
         arg: u32,
@@ -580,17 +589,8 @@ impl Cx<'_> {
         b: &BufferArg,
         argument_buffer: bool,
     ) -> Result<BufferBinding, Error> {
-        let (size, natural) = match (&ty.name, b.layout, argument_buffer) {
-            (None, None, false) => {
-                let stated = |of: Option<u32>| of.map_or(0, u64::from);
-                (stated(ty.size), stated(ty.align))
-            }
-            (Some(name), None, false)
-                if (ty.size, ty.align) == (None, None)
-                    && data_type(&name.to_string()).is_none() =>
-            {
-                (0, 0)
-            }
+        let (size, natural) = match (b.layout, argument_buffer) {
+            (None, false) => stated(ty),
             _ => self.size_align(arg, ty)?,
         };
         let align = pointer_align(b.space, natural);

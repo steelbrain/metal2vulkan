@@ -47,6 +47,7 @@
 //! | `reflection-tables` | a visible function table, and the visible function itself |
 //! | `reflection-tensors-in-plain-data` | a structure of tensors, by reference to an array of no length |
 //! | `reflection-tessellation` | a patch's vertex descriptor, in a pipeline of no fragment function |
+//! | `reflection-unstated-sizes` | buffers and threadgroup memory of a named type whose metadata leaves out its size, its alignment or both, as Apple's OpenGL front end leaves both out of a uniform block's (`uchar`, its length in `air.buffer_size` alone) |
 //! | `reflection-vertex-inputs` | an attribute no instruction reads, and one a constant gates |
 //! | `reflection-without-optimization` | bindings a function reads through its own variables and passes to functions of its own, as a build without optimization keeps them |
 //!
@@ -594,6 +595,25 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
             "reflection/buffers_of_handles",
             &["bh_images", "bh_objects", "bh_rate_map", "bh_unseen"],
         ),
+        ReflectionAnswersCase {
+            pipelines: || {
+                let mut held = kernels(&["us_blocks", "us_words", "us_held"]);
+                let drawn = ReflectedProgram::drawing(["us_vertex", "us_fragment"], None);
+                held.push(("drawn", drawn));
+                held
+            },
+            ..of_functions(
+                "reflection-unstated-sizes",
+                "reflection/unstated_sizes",
+                &[
+                    "us_blocks",
+                    "us_words",
+                    "us_held",
+                    "us_vertex",
+                    "us_fragment",
+                ],
+            )
+        },
         of_functions(
             "reflection-arrays-in-argument-buffers",
             "reflection/arrays_in_argument_buffers",
