@@ -3837,9 +3837,9 @@ impl Device {
 
     /// The cause a texture of `d` over the buffer of `ground` at `offset`, rows `bytes_per_row`
     /// apart, would count its copies under, as [`texture`](Self::texture) decides it: its checks
-    /// ([`check_over`]), then its linear image's fit, of the plan with its optional usages and,
-    /// where that does not fit, without them ([`fit_linear`], [`in_place_fit`]); `None` where it
-    /// lies in place, and for a texture buffer, its descriptor unchecked but for its format.
+    /// ([`check_over`]), then its image's fit, as the making finds it ([`fit_over`],
+    /// [`in_place_fit`]); `None` where it lies in place, and for a texture buffer, its descriptor
+    /// unchecked but for its format.
     fn over_cause(
         &self,
         d: &TextureDescriptor,
@@ -3852,18 +3852,17 @@ impl Device {
         }
         let (shape, mut plan, usage) = self.prepare(d)?;
         let core = self.core();
-        let laid = match check_over(core, d, &shape, (&mut plan, usage), ground, rows)? {
+        let laid = match check_over(core, d, &shape, &mut plan, ground, rows)? {
             Ok(laid) => laid,
             Err(cause) => return Ok(Some(cause)),
         };
-        let over = over_bind(d, usage, &plan, ground, rows, laid);
-        let fit = fit_linear(&mut plan, over.bind, |plan, bind| {
+        let fit = fit_over(core, (d, usage, &shape), &mut plan, ground, rows, laid, {
             // SAFETY: the device is live, and `plan` was checked against its image format query;
             // no image is bound.
-            unsafe { in_place_fit(core, d, &shape, plan, bind) }
+            |plan, bind| unsafe { in_place_fit(core, d, &shape, plan, bind) }
         });
         match fit {
-            Ok(()) => Ok(None),
+            Ok(_) => Ok(None),
             Err(Unmade::Unfit(cause)) => Ok(Some(cause)),
             Err(Unmade::Failed(error)) => Err(error),
         }
@@ -4004,8 +4003,7 @@ impl Device {
                     }
                     Unplaced::Copy | Unplaced::Plane | Unplaced::Refuse => {
                         let (ground, rows) = (Ground::of(core, buffer), (*offset, *bytes_per_row));
-                        let checked =
-                            check_over(core, &d, &shape, (&mut plan, usage), &ground, rows)?;
+                        let checked = check_over(core, &d, &shape, &mut plan, &ground, rows)?;
                         if let (Err(cause), Unplaced::Refuse) = (checked, unplaced) {
                             return Err(Error::Refused(Refusal::TextureNotInPlace { cause }));
                         }
@@ -4123,12 +4121,36 @@ impl Device {
                 Ok((objects, false)) => Ok(objects),
                 Err(error) => Err(error),
             },
-            None => fit_linear(&mut plan, bind, |plan, bind| {
+            None => {
                 // SAFETY: the device is live, and `plan` was checked against its image format query
                 // (a retry's without the usages its query was asked with first); a heap's or a
                 // buffer's block is the device's, and the texture holds it.
-                unsafe { make(core, &d, &shape, plan, bind) }
-            }),
+                let make = |plan: &Plan, bind| unsafe { make(core, &d, &shape, plan, bind) };
+                match (laid, &found, &named) {
+                    (Some(laid), Some(ground), Some(named)) => {
+                        let rows = (named.place.offset, named.place.bytes_per_row);
+                        let asked = (&d, usage, &shape);
+                        let made = fit_over(core, asked, &mut plan, ground, rows, laid, make);
+                        made.map(|(made, over)| {
+                            span = over.span;
+                            // The explicit image lies in an import of its own, and keeps none
+                            // beneath the block.
+                            let own = matches!(
+                                over.bind,
+                                Bind::InPlace {
+                                    dma_buf: Some(_),
+                                    ..
+                                }
+                            );
+                            if let (true, Some(Under::Buffer { _import, .. })) = (own, &mut block) {
+                                *_import = None;
+                            }
+                            made
+                        })
+                    }
+                    _ => make(&plan, bind),
+                }
+            }
         };
         // Where the device's linear image does not take the texture's layout, an image of its own
         // that the submissions copy the bytes into and back, or, asked in place alone, none.
@@ -5146,7 +5168,7 @@ fn check_over(
     core: &Core,
     d: &TextureDescriptor,
     shape: &Shape,
-    (plan, usage): (&mut Plan, TextureUsage),
+    plan: &mut Plan,
     ground: &Ground,
     rows: (u64, u64),
 ) -> Result<Result<Laid, OverCause>, Error> {
@@ -5157,20 +5179,7 @@ fn check_over(
         Err(cause) => return Ok(Err(cause)),
     };
     let spilled = ground.spilled;
-    let fits = |max: Option<vk::Extent3D>| {
-        max.is_some_and(|max| d.width <= max.width && d.height <= max.height)
-    };
-    // Its image's query ([`laid_extent`]), and whether its tiling keeps the features of each use
-    // its optimal tiling holds ([`linear_keeps`]): the linear tiling's, or, for an explicit
-    // `DRM_FORMAT_MOD_LINEAR` image, that modifier's (a view's format features are its format's
-    // in its image's own tiling, Vulkan's "Image View Format Features").
-    let held = |plan: &Plan, laid: Laid| {
-        let extent = fits(laid_extent(core, shape, plan, laid));
-        (
-            extent,
-            linear_keeps(plan, |format| tiling_features(core, laid, format)),
-        )
-    };
+    let held = |plan: &Plan, laid: Laid| laid_held(core, d, shape, plan, laid);
     // The in-place image `plan` takes over the buffer's memory `base`, and its answers (`held`).
     // Over a dma-buf's one import whose linear image the device does not make for the texture's
     // format, usage and size, or does not make binding in the import, or whose linear tiling
@@ -5178,62 +5187,34 @@ fn check_over(
     // the dma-buf, where the device lists that modifier for each format with one plane and the
     // features, and its external image query offers that modifier's image for the dma-buf. The
     // same question the linear image's, asked of the one other in-place image a dma-buf takes
-    // before the copy, for the plan and for its plain form alike. So too where the device makes the
-    // linear image but lays its rows at a pitch of its own, or needs it at another alignment, and
-    // the explicit image, asked at the texture's place and pitch, lies there ([`misfit`]). Err: a
-    // Vulkan failure of either question, which is no answer about the place.
-    let misfit = |plan: &Plan, laid: Laid| -> Result<Option<OverCause>, Error> {
-        let over = over_bind(d, usage, plan, ground, rows, laid);
-        // SAFETY: the device is live, and `plan` was checked against its image format query; no
-        // image is bound.
-        match unsafe { in_place_fit(core, d, shape, plan, over.bind) } {
-            Ok(()) => Ok(None),
-            Err(Unmade::Unfit(cause)) => Ok(Some(cause)),
-            Err(Unmade::Failed(error)) => Err(error),
-        }
-    };
-    let importable = matches!(base, Laid::DmaBuf { explicit: false }) && core.exports.modifiers;
-    let route = |plan: &Plan| -> Result<(Laid, bool, bool), Error> {
-        let explicit = Laid::DmaBuf { explicit: true };
+    // before the copy, for the plan and for its plain form alike. Where the linear image is made
+    // but does not lie as the texture's bytes do, [`fit_over`] asks the explicit one.
+    let route = |plan: &Plan| {
         let (extent, features) = held(plan, base);
-        let linear = (base, extent, features);
-        if !importable {
-            return Ok(linear);
-        }
-        if !(extent && features) {
-            return Ok(match held(plan, explicit) {
-                (true, true) => (explicit, true, true),
-                _ => linear,
-            });
-        }
-        // No image is asked for a texture that is copied anyway, nor where no fd is left for the
-        // explicit one's own import.
-        if spilled || ground.dma_buf.is_none() || held(plan, explicit) != (true, true) {
-            return Ok(linear);
-        }
-        Ok(match misfit(plan, base)? {
-            Some(OverCause::Pitch | OverCause::Alignment) if misfit(plan, explicit)?.is_none() => {
-                (explicit, true, true)
+        if let Laid::DmaBuf { explicit: false } = base {
+            let explicit = Laid::DmaBuf { explicit: true };
+            let modifiers = core.exports.modifiers;
+            if !(extent && features) && modifiers && held(plan, explicit) == (true, true) {
+                return (explicit, true, true);
             }
-            _ => linear,
-        })
+        }
+        (base, extent, features)
     };
     // The explicit image's own import takes a duplicate of the fd of the dma-buf that the import
     // beneath the block holds (`memory::Block::dma_buf`), none where no fd was to spare for it
     // ([`OverCause::Allocations`]).
     let spent =
         |laid: Laid| matches!(laid, Laid::DmaBuf { explicit: true }) && ground.dma_buf.is_none();
-    let (laid, extent, features) = route(plan)?;
-    let (linear, _) = tiling_features(core, laid, plan.format);
+    let (laid, extent, features) = route(plan);
     // An extended plan whose in-place image the device makes plain but not extended (its linear
     // image, or over a dma-buf the explicit one) is the counted copy, whose optimal image the
     // plan's query made extended (`plan`), so that a write through the view it is extended for
     // lands; plain, in place, that view would have no storage element.
-    let plain = |plan: &Plan| -> Result<bool, Error> {
-        let (laid, extent, features) = route(plan)?;
-        Ok(extent && features && !spent(laid))
+    let plain = |plan: &Plan| {
+        let (laid, extent, features) = route(plan);
+        extent && features && !spent(laid)
     };
-    if plan.extended && !(extent && features) && plain(&plan.unextended())? {
+    if plan.extended && !(extent && features) && plain(&plan.unextended()) {
         return Ok(Err(match spilled {
             true => OverCause::Spilled,
             false => OverCause::ViewStorage,
@@ -5242,44 +5223,8 @@ fn check_over(
     if !spilled && spent(laid) {
         return Ok(Err(OverCause::Allocations));
     }
-    // In place in a block of the runtime's own, its linear image takes the colour attachment
-    // usage where the plan resolves, its tiling's features hold the attachment and the query
-    // makes the image with it; else it is made without it, and stays in place.
-    let attached = linear.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT);
-    if !spilled && extent && features && plan.resolves && attached && matches!(laid, Laid::Own) {
-        plan.linear_resolves = true;
-        plan.linear_resolves = fits(linear_extent(core, shape, plan, None));
-    }
-    // In place, its linear image takes the sampled and feedback usages where draws read it as an
-    // attachment of its own pass, the device has the attachment feedback loop, its tiling's
-    // features sample the format and the query makes the image with them; else a draw reads it
-    // through its shadow (`Plan::linear_loop`).
-    let sampled = linear.contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE);
-    if !spilled
-        && extent
-        && features
-        && plan.attachment_reads
-        && core.capabilities.feedback_loop
-        && sampled
-    {
-        plan.linear_loop = true;
-        plan.linear_loop = fits(laid_extent(core, shape, plan, laid));
-    }
-    // In place, the linear image of a colour render target that shaders are not made to read takes
-    // the sampled usage where the query makes the image with it (`Plan::linear_samples`).
-    if !spilled && extent && features && !plan.read && plan.sampled.is_some() && sampled {
-        plan.linear_samples = true;
-        plan.linear_samples = fits(laid_extent(core, shape, plan, laid));
-    }
-    // In place, on a device without the loop, its linear image takes the input attachment usage
-    // where it renders a colour format, its tiling's features hold the colour attachment and the
-    // query makes the image with it, so a render pass object's subpass takes it as its own input
-    // attachment (`Plan::linear_inputs`); else a pass that attaches it takes the no inputs form.
-    let renders = plan.aspects == vk::ImageAspectFlags::COLOR
-        && plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
-    if !spilled && extent && features && !core.capabilities.feedback_loop && renders && attached {
-        plan.linear_inputs = true;
-        plan.linear_inputs = fits(laid_extent(core, shape, plan, laid));
+    if !spilled && extent && features {
+        linear_usages(core, d, shape, plan, laid);
     }
     Ok(if spilled {
         Err(OverCause::Spilled)
@@ -5295,6 +5240,70 @@ fn check_over(
     } else {
         Ok(laid)
     })
+}
+
+/// Whether the device's image of `plan` in place in the memory `laid` names takes the extent of a
+/// texture of `d`, as its query answers ([`laid_extent`]), and whether its tiling keeps the
+/// features of each use its optimal tiling holds ([`linear_keeps`]): the linear tiling's, or, for
+/// an explicit `DRM_FORMAT_MOD_LINEAR` image, that modifier's (a view's format features are its
+/// format's in its image's own tiling, Vulkan's "Image View Format Features").
+fn laid_held(
+    core: &Core,
+    d: &TextureDescriptor,
+    shape: &Shape,
+    plan: &Plan,
+    laid: Laid,
+) -> (bool, bool) {
+    (
+        within(d, laid_extent(core, shape, plan, laid)),
+        linear_keeps(plan, |format| tiling_features(core, laid, format)),
+    )
+}
+
+/// Whether the extent of a texture of `d` lies within `max`, an image format query's answer.
+fn within(d: &TextureDescriptor, max: Option<vk::Extent3D>) -> bool {
+    max.is_some_and(|max| d.width <= max.width && d.height <= max.height)
+}
+
+/// Gives `plan`, in place in the memory `laid` names, the optional usages of the runtime's own that
+/// the device makes its linear or explicit image with, each tried without where the image does not
+/// lie as the texture's bytes do ([`fit_linear`]).
+fn linear_usages(core: &Core, d: &TextureDescriptor, shape: &Shape, plan: &mut Plan, laid: Laid) {
+    let (linear, _) = tiling_features(core, laid, plan.format);
+    let offered = |plan: &Plan| within(d, laid_extent(core, shape, plan, laid));
+    // In a block of the runtime's own, its linear image takes the colour attachment usage where
+    // the plan resolves, its tiling's features hold the attachment and the query makes the image
+    // with it; else it is made without it, and stays in place.
+    let attached = linear.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT);
+    if plan.resolves && attached && matches!(laid, Laid::Own) {
+        plan.linear_resolves = true;
+        plan.linear_resolves = offered(plan);
+    }
+    // It takes the sampled and feedback usages where draws read it as an attachment of its own
+    // pass, the device has the attachment feedback loop, its tiling's features sample the format
+    // and the query makes the image with them; else a draw reads it through its shadow
+    // (`Plan::linear_loop`).
+    let sampled = linear.contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE);
+    if plan.attachment_reads && core.capabilities.feedback_loop && sampled {
+        plan.linear_loop = true;
+        plan.linear_loop = offered(plan);
+    }
+    // The image of a colour render target that shaders are not made to read takes the sampled
+    // usage where the query makes the image with it (`Plan::linear_samples`).
+    if !plan.read && plan.sampled.is_some() && sampled {
+        plan.linear_samples = true;
+        plan.linear_samples = offered(plan);
+    }
+    // On a device without the loop, it takes the input attachment usage where it renders a colour
+    // format, its tiling's features hold the colour attachment and the query makes the image with
+    // it, so a render pass object's subpass takes it as its own input attachment
+    // (`Plan::linear_inputs`); else a pass that attaches it takes the no inputs form.
+    let renders = plan.aspects == vk::ImageAspectFlags::COLOR
+        && plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+    if !core.capabilities.feedback_loop && renders && attached {
+        plan.linear_inputs = true;
+        plan.linear_inputs = offered(plan);
+    }
 }
 
 /// The checks of a tiled texture ([`Buffer::new_tiled_texture`]) of `d`, of more than one level,
@@ -5710,9 +5719,9 @@ enum Laid {
     /// dma-buf, undefined, and its move home acquires the bytes from the foreign queue family, from the general layout ([`Image::homing`]). `explicit`: the image is an
     /// explicit `DRM_FORMAT_MOD_LINEAR` one, its one plane at the texture's place in the dma-buf
     /// at its pitch, bound at the start of the texture's own import of the dma-buf, where the
-    /// device makes no linear image for the dma-buf that binds in its import, or lays that image's
-    /// rows at another pitch or alignment ([`check_over`]); else a linear image bound in the
-    /// import.
+    /// device makes no linear image for the dma-buf that binds in its import ([`check_over`]), or
+    /// lays that image at another pitch or alignment ([`fit_over`]); else a linear image bound in
+    /// the import.
     DmaBuf { explicit: bool },
     /// Host memory's import (`Device::import_host_memory`): the image is made for host memory's
     /// handle, undefined, and its move home comes between a save of the bytes
@@ -7686,6 +7695,48 @@ fn fit_linear<T>(
         made = attempt(plan, bind);
     }
     made
+}
+
+/// The image of a texture of `d`, `usage` and `shape` over the buffer of `ground` at `rows`, its
+/// offset and the bytes its rows lie apart, in place in the memory `laid` names ([`check_over`]):
+/// what `attempt` makes of it ([`fit_linear`]), and where it lies. Over a dma-buf's one import, a
+/// linear image the device makes but lays at another pitch than the rows', or needs at another
+/// alignment than the texture's place has, leaves the explicit `DRM_FORMAT_MOD_LINEAR` image to
+/// ask, of that place and pitch, where the block holds the dma-buf's fd and the device offers the
+/// image with the features the texture's uses use ([`laid_held`]). It is asked after the miss
+/// alone, so a texture whose linear image fits makes no other. Where it does not lie there either,
+/// the linear image's cause stands: with [`OverCause::Pitch`], a kernel's use may still take the
+/// texture's rows with no copy ([`TexelRows::of`]).
+fn fit_over<T>(
+    core: &Core,
+    (d, usage, shape): (&TextureDescriptor, TextureUsage, &Shape),
+    plan: &mut Plan,
+    ground: &Ground,
+    rows: (u64, u64),
+    laid: Laid,
+    mut attempt: impl FnMut(&Plan, Bind) -> Result<T, Unmade>,
+) -> Result<(T, OverBind), Unmade> {
+    let over = over_bind(d, usage, plan, ground, rows, laid);
+    let cause = match fit_linear(plan, over.bind, &mut attempt) {
+        Ok(made) => return Ok((made, over)),
+        Err(Unmade::Unfit(cause)) => cause,
+        Err(failed) => return Err(failed),
+    };
+    let explicit = Laid::DmaBuf { explicit: true };
+    let asked = matches!(laid, Laid::DmaBuf { explicit: false })
+        && matches!(cause, OverCause::Pitch | OverCause::Alignment)
+        && core.exports.modifiers
+        && ground.dma_buf.is_some()
+        && laid_held(core, d, shape, plan, explicit) == (true, true);
+    if asked {
+        linear_usages(core, d, shape, plan, explicit);
+        let over = over_bind(d, usage, plan, ground, rows, explicit);
+        match fit_linear(plan, over.bind, attempt) {
+            Err(Unmade::Unfit(_)) => {}
+            made => return made.map(|made| (made, over)),
+        }
+    }
+    Err(Unmade::Unfit(cause))
 }
 
 /// The linear image of a texture over a buffer in place, from `info`: linear, of the plan's linear
@@ -14936,9 +14987,10 @@ impl Buffer {
     /// and its layout. The call makes and destroys unbound linear images to read the device's
     /// layout: the image `new_texture` would bind, one, or up to three more, each without an
     /// optional usage of the runtime's own, while none lies in place; or over a dma-buf's import
-    /// the explicit `DRM_FORMAT_MOD_LINEAR` image it would bind; it makes no texture, binds nothing
-    /// and records nothing. The answer is a prediction that holds for the life of the buffer's
-    /// block, [`OverCause::Allocations`] excepted: the same call over the same buffer answers the
+    /// the explicit `DRM_FORMAT_MOD_LINEAR` image it would bind, in place of them or, where they lie
+    /// at another pitch or alignment, after them; it makes no texture, binds nothing and records
+    /// nothing. The answer is a prediction that holds for the life of the buffer's block, but for
+    /// what [`OverCause::Allocations`] depends on: the same call over the same buffer answers the
     /// same, `new_texture` makes the form it answers, and [`Buffer::new_texture_in_place`] makes
     /// the texture where it answers `None` and refuses for the cause it answers elsewhere. A
     /// texture buffer (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never
@@ -14956,7 +15008,9 @@ impl Buffer {
     ///   import no further buffer to ask it again.
     /// - [`OverCause::Pitch`]: the descriptor, the kind of memory and `bytes_per_row`, never a place
     ///   or a length. Where the device lays the image at another pitch without an optional usage
-    ///   than with it, another place may still take the image with it.
+    ///   than with it, another place may still take the image with it. Over a dma-buf this cause
+    ///   and [`OverCause::Alignment`] say that the explicit image did not lie there either, so they
+    ///   depend too on what [`OverCause::PlaneLayout`] and [`OverCause::Allocations`] do.
     /// - [`OverCause::RenderReach`]: the descriptor, the kind of memory, `bytes_per_row` and the
     ///   buffer's bytes from `offset` on (its length less `offset`), never the buffer's place in its
     ///   block. It is a render target's alone (Metal's unknown usage included), whose image's bytes

@@ -1512,9 +1512,9 @@ texture over the same bytes acquires them again at its own move home.
 
 Where the device makes no such linear image for the texture (the external image query refuses the
 dma-buf handle with linear tiling, answers it dedicated-only, or falls short of the texture's
-extent, or the linear tiling lacks a feature the texture's uses need), or makes it with its rows at
-another pitch than the texture's or at an alignment its place does not meet, and the explicit image
-lies there, asked at that place and pitch, the texture is in place as
+extent, or the linear tiling lacks a feature the texture's uses need), or makes it but lays its rows
+at another pitch than the texture's or needs an alignment the texture's place does not meet, the
+texture is in place as
 an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its own of the same dma-buf. That takes
 four things more. First, the device enables `VK_EXT_image_drm_format_modifier`. Second, its
 modifier list for each format the image takes (`VkDrmFormatModifierPropertiesList2EXT`) holds
@@ -1541,7 +1541,11 @@ whose pitch in texels times its rows is no multiple of 64 texels, nor of 256 byt
 those are more, is destroyed and the texture is the counted copy too, as the Radeon RX 550 reads
 such a plane's rows at a larger pitch (Known gaps of memory blocks). The cause's
 `PlaneLayoutCause` says which of the four (`PastDmaBuf`, `Refused`, `Moved`, `Misread`) took the
-copy, in each copied kind's `OverCause` (Counters).
+copy, in each copied kind's `OverCause` (Counters). Where the linear image was made first and
+missed, the explicit one is asked after it, and where that is not in place either, for any of these
+causes or the import's below, the copy keeps the linear image's cause, `OverCause::Pitch` or
+`OverCause::Alignment`: a kernel may then still take the rows of a texture copied for its pitch with
+no copy.
 The texture's
 import takes a duplicate of the block's fd, of the
 dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), with device

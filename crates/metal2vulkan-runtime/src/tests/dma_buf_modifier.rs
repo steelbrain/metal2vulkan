@@ -1299,9 +1299,11 @@ mod on_device {
     /// the linear image's own pitch it is the linear image, with no import of its own. Where the
     /// driver refuses the plane (`Stands::plane_layout_refused`), and over a block that holds no fd
     /// for that import ([`sparing_no_fd`]), it stays the linear image's counted copy under
-    /// `OverCause::Pitch`, which without an fd asks no image but the making's own. A Vulkan failure
-    /// of either question (`Stands::fail_fit_image`) is the call's error, of
-    /// `Buffer::new_texture` and `Buffer::texture_copy_cause` alike, never an answer of the place:
+    /// `OverCause::Pitch`. The explicit image is asked where the linear one missed alone:
+    /// `Buffer::new_texture` makes no image to ask with at either pitch, and
+    /// `Buffer::texture_copy_cause` makes one at the linear image's own pitch and without an fd,
+    /// and two where it asks both (`Stands::fit_images`). A Vulkan failure of either question
+    /// (`Stands::fail_fit_image`) is `texture_copy_cause`'s error, never an answer of the place:
     /// the next call finds the image. A `BGRA8Unorm` 64x16 at the dma-buf's first byte.
     #[test]
     fn a_texture_over_a_dma_buf_at_a_pitch_its_linear_image_lacks_takes_the_explicit_image() {
@@ -1344,7 +1346,7 @@ mod on_device {
                 return;
             }
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
+            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
             let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
@@ -1352,26 +1354,34 @@ mod on_device {
             let imports = || counters.gauges().over_imports;
             let copies = || counters.metrics().over_copies;
             let ask = |pitch| buffer.texture_copy_cause(&d, 0, pitch);
-            let answers = |what: &str, want: Option<OverCause>| {
-                let got = ask(wide).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-                assert_eq!(got, want, "{name}: {what}");
+            let asked = || stands.fit_images.load(Ordering::Relaxed);
+            let answers = |what: &str, pitch, want: Option<OverCause>, images| {
+                let before = asked();
+                let got = ask(pitch).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                assert_eq!(
+                    (got, asked() - before),
+                    (want, images),
+                    "{name}: {what}: the cause, and the images made to ask"
+                );
             };
 
             // Before any texture: the linear image's own pitch, and the wide one.
-            let (held, copied) = (imports(), copies());
+            let (held, copied, questions) = (imports(), copies(), asked());
             let linear = (buffer.new_texture(&d, Some(first), 0, own)).expect("a texture");
             assert_eq!(
                 (form(&linear).as_str(), imports()),
                 ("in place", held),
                 "{name}"
             );
-            answers("before any", None);
             let texture = (buffer.new_texture(&d, Some(first + 1), 0, wide)).expect("a texture");
             assert_eq!(
                 (form(&texture).as_str(), imports()),
                 ("in place", held + 1),
                 "{name}"
             );
+            assert_eq!(asked(), questions, "{name}: a making asks with no image");
+            answers("the linear image's pitch", own, None, 1);
+            answers("the wide pitch", wide, None, 2);
             for round in 0..2 {
                 file.write_all_at(&round_bytes(len, round), 0)
                     .expect("the CPU's bytes");
@@ -1385,14 +1395,7 @@ mod on_device {
 
             // A failure of the question about the linear image, then of the one about the explicit.
             for at in 1..=2 {
-                let failing = || stands.fail_fit_image.store(at, Ordering::Relaxed);
-                failing();
-                let made = buffer.new_texture(&d, Some(first + 2), 0, wide);
-                assert!(
-                    matches!(made, Err(Error::Vulkan { .. })),
-                    "{name}: question {at}"
-                );
-                failing();
+                stands.fail_fit_image.store(at, Ordering::Relaxed);
                 assert!(
                     matches!(ask(wide), Err(Error::Vulkan { .. })),
                     "{name}: question {at}"
@@ -1403,13 +1406,13 @@ mod on_device {
                     "{name}: asked"
                 );
             }
-            answers("after the failures", None);
+            answers("after the failures", wide, None, 2);
             assert_eq!(imports(), held + 1, "{name}: after the failures");
 
             // The driver refuses the plane.
             stands.plane_layout_refused.store(true, Ordering::Relaxed);
-            let refused = buffer.new_texture(&d, Some(first + 3), 0, wide);
-            answers("the plane refused", Some(OverCause::Pitch));
+            let refused = buffer.new_texture(&d, Some(first + 2), 0, wide);
+            answers("the plane refused", wide, Some(OverCause::Pitch), 2);
             stands.plane_layout_refused.store(false, Ordering::Relaxed);
             let refused = refused.expect("a texture");
             assert_eq!(form(&refused), "copied, Pitch", "{name}: the plane refused");
@@ -1428,13 +1431,14 @@ mod on_device {
             let (block, _file, released) = bare.expect("a dma-buf, as before");
             assert!(!holds_duplicate(&block), "{name}");
             let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
-            let asked = stands.fit_images.load(Ordering::Relaxed);
-            let texture = (buffer.new_texture(&d, Some(first + 4), 0, wide)).expect("a texture");
+            let texture = (buffer.new_texture(&d, Some(first + 3), 0, wide)).expect("a texture");
             assert_eq!(form(&texture), "copied, Pitch", "{name}: no fd");
+            let before = asked();
+            let cause = (buffer.texture_copy_cause(&d, 0, wide)).expect("an answer");
             assert_eq!(
-                stands.fit_images.load(Ordering::Relaxed),
-                asked,
-                "{name}: no question"
+                (cause, asked() - before),
+                (Some(OverCause::Pitch), 1),
+                "{name}: no fd: the linear image alone is asked"
             );
             let got = read(name, &device, &queue, &texture, shape);
             assert!(got == texels(shape, 0, wide, 0), "{name}: no fd");
