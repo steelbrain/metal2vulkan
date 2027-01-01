@@ -5,8 +5,9 @@
 //! - Its place stops at the level's edge, between textures and between a buffer and a texture,
 //!   either way, and the copy command's extent with it: the blocks are the size's. Between two
 //!   levels whose places stop at different edges each side keeps its own. A size past
-//!   that block (8 x 4 at a level of 4 x 2), an origin at the edge, and a size of no whole blocks
-//!   past the edge are `Refusal::TextureRegion`.
+//!   that block (8 x 4 at a level of 4 x 2) copies the block between textures, as plain Metal does;
+//!   with a buffer it is `Refusal::TextureRegion`, and so are an origin at the edge and a size of
+//!   no whole blocks past the edge.
 //! - Under a device cfg, on every device of the cfg's kind that makes BC1 or BC3 textures: at
 //!   levels 9, 10 and 11 of a 2048 x 1024 texture of 12 levels, a 4 x 4 copy from a Managed
 //!   texture into a Private one (a guest's), from a buffer, into a buffer, by `replace_region` and
@@ -114,29 +115,27 @@ fn whole_blocks_past_a_level_s_edge_in_its_last_block_place_to_the_edge() {
         .expect("a copy")
         .expect("a block");
     assert_eq!(copy.from, placed(8, [4, 0, 0], [4, 4, 1]));
-    // Past the block the edge rounds up to, from an origin at the edge, and a size of no whole
-    // blocks past it.
-    for (level, origin, size) in [
-        (9, [0; 3], [8, 4, 1]),
-        (9, [0, 0, 0], [4, 8, 1]),
-        (9, [4, 0, 0], [4, 4, 1]),
-        (9, [0; 3], [4, 3, 1]),
-        (10, [0; 3], [3, 1, 1]),
+    // Past the block the edge rounds up to, which copies the block between textures, from an
+    // origin at the edge, and a size of no whole blocks past it.
+    for (level, origin, size, lands) in [
+        (9, [0; 3], [8, 4, 1], true),
+        (9, [0, 0, 0], [4, 8, 1], true),
+        (9, [4, 0, 0], [4, 4, 1], false),
+        (9, [0; 3], [4, 3, 1], false),
+        (10, [0; 3], [3, 1, 1], false),
     ] {
-        assert!(
-            matches!(
-                refused(texture_copy(
-                    &s,
-                    at(level, origin),
-                    size,
-                    &s,
-                    at(level, origin),
-                    false
-                )),
-                Refusal::TextureRegion { .. }
+        let copy = texture_copy(&s, at(level, origin), size, &s, at(level, origin), false);
+        match lands {
+            true => {
+                let copy = copy.expect("a copy").expect("a block");
+                assert_eq!(copy.from, placed(level, origin, [4, 2, 1]), "{size:?}");
+                assert_eq!(copy.to, copy.from, "{size:?}");
+            }
+            false => assert!(
+                matches!(refused(copy), Refusal::TextureRegion { .. }),
+                "level {level} {origin:?} {size:?}"
             ),
-            "level {level} {origin:?} {size:?}"
-        );
+        }
         assert!(
             matches!(
                 refused(buffer_copy(&s, at(level, origin), size, lies(32), true)),

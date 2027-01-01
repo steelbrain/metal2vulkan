@@ -971,8 +971,9 @@ pub enum Refusal {
     /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture),
     /// [`BlitCommandEncoder::copy_from_texture_slices_and_levels`](crate::BlitCommandEncoder::copy_from_texture_slices_and_levels))
     /// of a level or slice past the texture's, or of a region that leaves the level (but whole
-    /// blocks ending inside the level's last block, which plain Metal copies whole) or is off the
-    /// format's block grid.
+    /// blocks ending inside the level's last block, which plain Metal copies whole, and the end of
+    /// a copy between two textures past the destination's edge, which lands the texels inside it)
+    /// or is off the format's block grid.
     ///
     /// Basis: ours (no texel of the texture is there to copy).
     TextureRegion {

@@ -6853,12 +6853,20 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   more than one level, record nothing and fail the command buffer with
   `CommandBufferError::InvalidResource`, as plain Metal fails it (`MTLResource.h`: "Blit
   operations are disallowed"; Textures above).
+- A region between two textures that starts inside the destination and ends past its edge lands the
+  texels inside it and changes no other, along each axis: past the bottom, the right, the images of
+  a 3D texture, and the one image of a 2D slice. The edge of a compressed level is its last block's.
+  Plain Metal does so where its validation layer stops the call ("(destinationOrigin.y +
+  destinationSize.height)(2176) must be <= height(2160)."), and macOS makes such a call: its viewer
+  of High Performance Screen Sharing puts a display of 2160 rows together from strips of 544 (probe
+  `copies_past_an_edge.m` in the conformance crate, an Apple M2 Max: 2,800 copies of random regions
+  between textures of twelve formats).
 - Refused: textures of two
   pixel formats or two sample counts, which Apple's page for the copy rules out and whose copy the Macs answer apart (`Refusal::TextureCopyMismatch`, whose doc has
-  the measured rows), and what Metal's validation refuses, a region outside either texture or off
-  its block grid (`Refusal::TextureRegion`), a size past the block the level's edge rounds up to
-  among them (8 x 4 at a level of 4 x 2, which the validation layer stops and plain Metal answers
-  differently by each call). A size of no whole blocks that stops at the source level's edge
+  the measured rows), and what Metal's validation refuses, a region past the source's edge, where
+  plain Metal repeats the texels of that edge, one that starts past the destination's, or one off
+  its block grid (`Refusal::TextureRegion`), a size past the block the source level's edge rounds up
+  to among them (8 x 4 from a level of 4 x 2). A size of no whole blocks that stops at the source level's edge
   and inside the destination's level is off the destination's grid too: 4 x 2 texels of a
   compressed level of 4 x 2 into the second block of a level of 8 x 4, the size Apple's page
   asks for. It stays refused for three facts:
