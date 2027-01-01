@@ -1,8 +1,9 @@
 //! Rows whose kernels call visible functions of another library, which the pipeline links: one that
 //! calls itself, and one that reads an argument buffer it is given as plain memory. What linking
 //! resolves, and functions and tables passed on, are [`super::linked_functions`]'. One whose calls,
-//! by name and through an address the thread picks, reach a dynamic library's functions. And kernels
-//! in the forms of compilers of AIR other than Metal's front end.
+//! by name and through an address the thread picks, reach a dynamic library's functions. Kernels
+//! in the forms of compilers of AIR other than Metal's front end. And one specialized ahead of its
+//! library, without a sampler it still samples with.
 
 use crate::allowance::Allowance;
 use crate::degradation::Degradation;
@@ -13,12 +14,12 @@ use crate::shader_programs::{
 use crate::transcript::Element::{F32, U32};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 2] {
+pub fn all() -> [ShaderPrograms; 3] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 2] = [
+const CASES: [ShaderPrograms; 3] = [
     ShaderPrograms {
         name: "shader-linked-calls",
         rows: calls,
@@ -27,6 +28,11 @@ const CASES: [ShaderPrograms; 2] = [
     ShaderPrograms {
         name: "shader-converter-forms",
         rows: converted,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "shader-reads-beside-a-removed-sampler",
+        rows: beside_a_removed_sampler,
         allowances: Vec::new,
     },
 ];
@@ -43,6 +49,15 @@ fn converted() -> Vec<Row> {
             answer(1, 8, U32),
         ]),
     ]
+}
+
+/// The texels a kernel reads beside a sample that no thread runs, whose sampler a function constant
+/// removed before the library was made: its AIR holds `undef` in the sampler's place.
+fn beside_a_removed_sampler() -> Vec<Row> {
+    const GONE: &str = "shader_programs/sampler_gone";
+    vec![Row::new("sampler_gone", GONE, &["sampler_gone"], 16)
+        .textures([(0, Image::Square)])
+        .buffers([answer(0, 64, F32), given(1, [0])])]
 }
 
 /// The notice of a sample through an argument buffer's sampler.
