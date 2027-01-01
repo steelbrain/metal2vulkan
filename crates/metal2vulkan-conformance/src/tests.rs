@@ -4328,10 +4328,12 @@ const RX_550_ALONE: [&str; 31] = [
 /// and so do two cases of the option pairs (148100 and 148099) and attachments drawn by lot (194781
 /// and 194026); the RTX 3090 stands beside it by the first three jobs and has not run these four. In six more cases it
 /// keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does, and
-/// packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757. The Radeon 780M
+/// packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757. It alone refuses a
+/// pipeline of a vertex function that fetches a one-byte attribute itself: jobs 214774 and, for the
+/// RTX 2080, 214810; the RTX 3090 has not run that case. The Radeon 780M
 /// has unified memory as Metal's GPU has, and the RX 7900 XTX has not; and it takes a heap's depth
 /// texture at an offset of 64 KiB, where the RX 7900 XTX asks for 128: jobs 146727 and 146728.
-const AS_METAL: [(&str, &str); 23] = [
+const AS_METAL: [(&str, &str); 25] = [
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
     ("program-hlf-half-buffer", "RTX 5080"),
@@ -4351,6 +4353,8 @@ const AS_METAL: [(&str, &str); 23] = [
     ("option-pairs-transfer-into", "RTX 2080"),
     ("option-pairs-transfer-out", "RTX 3090"),
     ("option-pairs-transfer-out", "RTX 2080"),
+    ("vertex-offset-misaligned-indirect-state", "RTX 3090"),
+    ("vertex-offset-misaligned-indirect-state", "RTX 2080"),
     ("device-answers-and-types", "780M"),
     ("option-pairs-transfer-into", "780M"),
     ("option-pairs-transfer-out", "780M"),
