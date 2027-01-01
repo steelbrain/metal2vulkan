@@ -287,6 +287,57 @@ mod on_device {
         });
     }
 
+    /// An attribute whose step is `Constant`, fetched in the shader, is checked against its buffer
+    /// as any other fetch is. Its displacement is a constant, so nothing but the check keeps one
+    /// past the end of a 16-byte buffer out of the next buffer's bytes, which lie in the same block:
+    /// it reads zero there, and the buffer's last word where its element ends with the buffer,
+    /// whether the attribute's offset takes it that far or the bind's does.
+    #[test]
+    fn a_constant_step_reads_none_of_the_bytes_past_its_buffer() {
+        use metal2vulkan::metal::VertexStepFunction;
+        let library = library(&engine_dir().join("icb_render_stride_template.ll"));
+        each_device(|name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let words: Vec<u8> = (0x10u32..0x14).flat_map(u32::to_le_bytes).collect();
+            let attributes = buffers.of(&device, &words);
+            let next = buffers.of(&device, &[0x55; 256]);
+            let past = next.gpu_address() - attributes.gpu_address();
+            // Buffers of one block, 256 bytes apart: the reads past the first lie in the second.
+            assert_eq!(past, 256, "{name}");
+            for (bind, offset, want) in [
+                (0, 0, 0x10),
+                (0, 12, 0x13),
+                (12, 0, 0x13),
+                (0, past, 0),
+                (12, past, 0),
+            ] {
+                let label = format!("{name}, bind offset {bind}, attribute offset {offset}");
+                let mut d = descriptor(&library, ENTRY, true);
+                let v = d.vertex_descriptor.as_mut().expect("a descriptor");
+                v.attributes.get_mut(&0).expect("attribute").offset = offset as u32;
+                let layout = v.layouts.get_mut(&ATTRIBUTES).expect("layout");
+                layout.stride = Some(offset as u32 + 4);
+                layout.step_function = VertexStepFunction::Constant;
+                layout.step_rate = 0;
+                let out = buffers.of(&device, &[0xee; SEGMENT as usize]);
+                let pulled = drawn(&label, &device, &d, |e| {
+                    ok(&label, e.set_vertex_buffer(Some(&out), 0, 0));
+                    ok(
+                        &label,
+                        e.set_vertex_buffer(Some(&attributes), bind, ATTRIBUTES),
+                    );
+                    ok(
+                        &label,
+                        e.draw_primitives(PrimitiveType::Point, 0, VERTICES, 1, 0),
+                    );
+                });
+                assert!(pulled, "{label}");
+                let want: Vec<u32> = (0..VERTICES).flat_map(|v| [want, v]).collect();
+                assert_eq!(first_words(&out, want.len()), want, "{label}");
+            }
+        });
+    }
+
     /// Each draw binds `out` at its own segment and the attributes at a stride of its own, by each
     /// stride-taking bind: 4 and 8 by `set_vertex_buffer_with_attribute_stride`, 12 from bind
     /// offset 4 by `set_vertex_buffer_offset_with_attribute_stride`, 8 by

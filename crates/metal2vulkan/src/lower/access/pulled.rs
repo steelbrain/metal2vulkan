@@ -22,11 +22,11 @@
 //! - **Own.** Otherwise the source buffer is a read-only `Whole` slot of its own.
 //!
 //! Either way every source buffer is its device address, which the fetch reads from the slot's own
-//! pushed address (`SlotGuestBase`) plus its displacement, read as signed. One at a run-time
-//! displacement is checked against the slot's buffer (`SlotBounds`): outside it a fetch reads zero
-//! at the zero range (`ZeroAddress`). One at a constant displacement, of an attribute whose step is
-//! `Constant`, is not, as no access at a constant offset is. Reads are plain: a vertex function has
-//! no barrier a coherence could order them with.
+//! pushed address (`SlotGuestBase`) plus its displacement, read as signed, and every read is checked
+//! against the slot's buffer (`SlotBounds`): outside it a fetch reads zero at the zero range
+//! (`ZeroAddress`). So is one at a constant displacement, of an attribute whose step is `Constant`:
+//! the bind's offset is the encoder's, so its element may lie past the buffer too. Reads are plain:
+//! a vertex function has no barrier a coherence could order them with.
 
 use crate::error::{Error, StageIoCause, Unsupported};
 use crate::lower::emit::EmitCx;
@@ -173,8 +173,9 @@ impl SourceRead {
 /// An `n`-byte read of a source buffer, at the `u32` Metal displacement `m` from its bind offset,
 /// read as signed: from `address` (a `u64`), the slot's own device address, the word below the
 /// read and the byte offset in it (`psb::prepare_at`). Where `check` holds the checked slot and the
-/// `ZeroAddress` and `m` is not a constant, the read is checked as a load of the slot is
-/// (`emit::prepare`, `psb::in_buffer`): outside its buffer it reads zero at the zero range.
+/// `ZeroAddress`, the read is checked as a load of the slot at a run-time offset is
+/// (`emit::prepare`, `psb::in_buffer`), whether `m` is a constant or not: outside its buffer it
+/// reads zero at the zero range.
 fn address_read(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -184,12 +185,12 @@ fn address_read(
 ) -> BResult<SourceRead> {
     let a = psb::prepare_at(fb, address, m)?;
     let mem = match check {
-        Some((slot, zero)) if leaf::known(fb, m)?.is_none() => {
+        Some((slot, zero)) => {
             let limit = cx.slot_limit(fb, slot, n)?;
             let inb = psb::in_buffer(fb, m, limit)?;
             a.mem.outside(inb, zero)
         }
-        _ => a.mem,
+        None => a.mem,
     };
     Ok(SourceRead {
         mem: SourceMem(mem),

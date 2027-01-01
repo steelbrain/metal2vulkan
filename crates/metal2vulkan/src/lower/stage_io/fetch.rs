@@ -545,7 +545,7 @@ pub(super) fn select(
     // buffer it reaches by device address, as for any slot.
     cx.push.insert(PushField::SlotBindOffset(s));
     // The fetch reads at the vertex's or instance's offset, which is not a translation-time
-    // constant.
+    // constant, or at a constant step's, which is checked too (`access::pulled`).
     crate::lower::access::note_variable(cx, s, false, true);
     // The access family chooses the source buffer's slot and its descriptor.
     let sp = &mut cx.families.stage_io;
