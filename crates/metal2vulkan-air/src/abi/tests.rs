@@ -2049,7 +2049,7 @@ fn a_vertex_input_s_location_may_carry_its_user_key() {
         );
     }
     let key = S("generated(__air_placeholder__)");
-    let refused: [&[O<'_>]; 3] = [
+    let refused: [&[O<'_>]; 4] = [
         // A second string after the location.
         &[
             I(0),
@@ -2062,6 +2062,8 @@ fn a_vertex_input_s_location_may_carry_its_user_key() {
         ],
         // The string after another attribute.
         &input(None, &[key]),
+        // What only a control point's field may be named.
+        &input(Some("air.position"), &[]),
         // The string after a buffer's location.
         &[
             I(0),
@@ -3898,11 +3900,12 @@ fn a_module_of_opengl_s_front_end_names_its_language() {
 
 /// Apple's OpenGL renderer links functions of its own, in Metal 2.3 and with framebuffer fetch enabled,
 /// into a fragment function that takes a derivative, and the lists then state both compilers' answers.
-/// The module's one entry point is the program's, and so are the language and the option, in whatever
-/// order. So it is of the kernel the renderer makes of a vertex or geometry shader and of a
-/// post-tessellation vertex function, where the list of what its code generator returns stands empty.
-/// That holds for such a module alone: without that list, without an entry point or with two, or where
-/// OpenGL's languages or Metal's versions contradict each other, the lists are refused as elsewhere.
+/// The module's one entry point is the program's, and so is the language, in whatever order; whose
+/// option is whose the lists do not say, so it stays unstated where they disagree. So it is of the
+/// kernel the renderer makes of a vertex or geometry shader and of a post-tessellation vertex
+/// function, where the list of what its code generator returns stands empty. That holds for such a
+/// module alone: without that list, without an entry point or with two, or where OpenGL's languages
+/// or Metal's versions contradict each other, the lists are refused as elsewhere.
 #[test]
 fn a_program_the_opengl_renderer_linked_its_functions_into_is_opengl_s() {
     struct Linked {
@@ -3954,9 +3957,17 @@ fn a_program_the_opengl_renderer_linked_its_functions_into_is_opengl_s() {
     let accepted = |l: &Linked, language| {
         let abi = of(l).unwrap();
         assert_eq!(abi.language, Some(language));
-        assert_eq!(abi.compile.framebuffer_fetch, Some(false));
+        assert_eq!(abi.compile.framebuffer_fetch, None);
     };
     accepted(&linked, LanguageVersion::OpenGl(one));
+    for (option, stated) in [(ON, true), (OFF, false)] {
+        let agreed = Linked {
+            options: if stated { &[ON, ON] } else { &[OFF, OFF] },
+            ..linked
+        };
+        let abi = of(&agreed).unwrap();
+        assert_eq!(abi.compile.framebuffer_fetch, Some(stated), "{option}");
+    }
     let turned = Linked {
         languages: &[METAL, GL, GL],
         options: &[ON, OFF, ON],

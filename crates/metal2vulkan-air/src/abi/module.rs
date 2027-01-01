@@ -488,9 +488,9 @@ fn version(mut n: Ops<'_>, key: &'static str) -> Result<Version, Error> {
 /// takes it (the conformance case `metadata-open-gl-program`: a product of `half`s reaches a 32-bit
 /// float attachment unrounded). The option decides which precision notes a color output takes and
 /// nothing the module computes, whose instructions carry their own flags. Framebuffer fetch both
-/// enabled and disabled is refused: the format gives neither precedence. In a [`renderer_linked`]
-/// module (`linked`) the renderer's own functions state it enabled, so that it is disabled is what the
-/// program states.
+/// enabled and disabled is refused: the format gives neither precedence. A [`renderer_linked`]
+/// module (`linked`) holds what two compilers state, and no node says whose it is, so there the
+/// option stays unstated. A function that reads its color attachment says so by an input of its own.
 fn compile_options(
     m: &Module,
     ops: &[MdId],
@@ -500,38 +500,32 @@ fn compile_options(
 ) -> Result<CompileOptions, Error> {
     let key = Some("air.compile_options");
     let mut c = CompileOptions::default();
+    let (mut fetch, mut no_fetch) = (false, false);
     for &id in ops {
         meter.tick(1)?;
         let mut n = Ops::node(m, id, site.clone())?;
         let option = n.string(key)?;
         n.finish()?;
-        let (slot, value) = match option {
-            b"air.compile.fast_math_enable" => {
-                c.fast_math = Some(true);
-                continue;
-            }
+        match option {
+            b"air.compile.fast_math_enable" => c.fast_math = Some(true),
             b"air.compile.fast_math_disable" => {
                 c.fast_math.get_or_insert(false);
-                continue;
             }
-            b"air.compile.framebuffer_fetch_enable" => (&mut c.framebuffer_fetch, true),
-            b"air.compile.framebuffer_fetch_disable" => (&mut c.framebuffer_fetch, false),
-            b"air.compile.denorms_disable" => {
-                c.denorms_disable = true;
-                continue;
-            }
+            b"air.compile.framebuffer_fetch_enable" => fetch = true,
+            b"air.compile.framebuffer_fetch_disable" => no_fetch = true,
+            b"air.compile.denorms_disable" => c.denorms_disable = true,
             // Older Metal libraries list disabled native types. The IR already gives the types to lower.
             b"air.compile.native_double_disable"
             | b"air.compile.native_long_long_disable"
-            | b"air.compile.native_wide_vectors_disable" => continue,
+            | b"air.compile.native_wide_vectors_disable" => {}
             _ => return Err(site.unknown(key, saw_str(option))),
-        };
-        *slot = match *slot {
-            Some(stated) if stated != value && linked => Some(false),
-            Some(stated) if stated != value => return Err(site.err(AbiError::BadValue, key)),
-            _ => Some(value),
-        };
+        }
     }
+    c.framebuffer_fetch = match (fetch, no_fetch) {
+        (true, true) if !linked => return Err(site.err(AbiError::BadValue, key)),
+        (true, true) | (false, false) => None,
+        (stated, _) => Some(stated),
+    };
     Ok(c)
 }
 

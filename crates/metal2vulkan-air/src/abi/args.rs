@@ -141,6 +141,17 @@ const IMAGEBLOCK: &[Key] = &[
     Key::ArgTypeAlignSize,
 ];
 
+/// What a string right after a node's location may be.
+#[derive(Clone, Copy)]
+enum AfterLocation {
+    /// Nothing but the next attribute's key.
+    No,
+    /// An attribute's user key, which is no key of the format's.
+    Attribute,
+    /// A control point's field's: as [`AfterLocation::Attribute`], or `air.position`.
+    Field,
+}
+
 /// The attributes of one node, as read.
 #[derive(Default)]
 struct Attrs {
@@ -549,7 +560,12 @@ impl<'m> Cx<'m, '_> {
                 Context::Input
             )
         );
-        self.attrs(&mut ops, &mut node.attrs, attribute)?;
+        let named = if attribute {
+            AfterLocation::Attribute
+        } else {
+            AfterLocation::No
+        };
+        self.attrs(&mut ops, &mut node.attrs, named)?;
         ops.finish()?;
         node.site = ops.site;
         Ok(node)
@@ -588,7 +604,12 @@ impl<'m> Cx<'m, '_> {
     /// a control point its `gl_Position` comes from `air.position`. An attribute binds by its
     /// location alone, so the key is read and not kept. Any other node's non-key string is
     /// `UnknownKey`.
-    fn attrs(&mut self, ops: &mut Ops<'m>, a: &mut Attrs, attribute: bool) -> Result<(), Error> {
+    fn attrs(
+        &mut self,
+        ops: &mut Ops<'m>,
+        a: &mut Attrs,
+        named: AfterLocation,
+    ) -> Result<(), Error> {
         while !ops.is_done() {
             self.meter.tick(1)?;
             let k = key_of(ops)?;
@@ -602,8 +623,14 @@ impl<'m> Cx<'m, '_> {
                         index: ops.abi_int(name)?,
                         count: ops.abi_int(name)?,
                     });
-                    let user = |s: &[u8]| matches!(Key::parse(s), None | Some(Key::Position));
-                    if attribute && matches!(ops.peek(), Some(Tok::Str(s)) if user(s)) {
+                    let user = match (ops.peek(), named) {
+                        (Some(Tok::Str(s)), AfterLocation::Attribute) => Key::parse(s).is_none(),
+                        (Some(Tok::Str(s)), AfterLocation::Field) => {
+                            matches!(Key::parse(s), None | Some(Key::Position))
+                        }
+                        _ => false,
+                    };
+                    if user {
                         ops.string(name)?;
                     }
                 }
@@ -1036,7 +1063,7 @@ impl<'m> Cx<'m, '_> {
             let mut ops = Ops::node(self.m, id, n.site.clone())?;
             let predicate = self.leading_predicate(&mut ops)?;
             let mut a = Attrs::default();
-            self.attrs(&mut ops, &mut a, true)?;
+            self.attrs(&mut ops, &mut a, AfterLocation::Field)?;
             a.allow(self.meter, &n.site, &[&[Key::LocationIndex]])?;
             fields.push(ControlPointField {
                 location: a.location(&n.site)?,
@@ -1124,7 +1151,7 @@ impl<'m> Cx<'m, '_> {
                 _ => return Err(site.err(AbiError::UnknownKey, name)),
             };
             let mut a = Attrs::default();
-            self.attrs(&mut ops, &mut a, false)?;
+            self.attrs(&mut ops, &mut a, AfterLocation::No)?;
             ops.finish()?;
             let role = match pending {
                 MeshFieldRole::Position { .. } => {

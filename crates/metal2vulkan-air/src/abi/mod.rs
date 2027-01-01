@@ -287,7 +287,9 @@ pub struct CompileOptions {
     pub fast_math: Option<bool>,
     /// `air.compile.denorms_disable`.
     pub denorms_disable: bool,
-    /// `air.compile.framebuffer_fetch_enable` / `_disable`.
+    /// `air.compile.framebuffer_fetch_enable` / `_disable`. `None` too where both are
+    /// in a module of a program and what Apple's OpenGL renderer linked into it: neither says whose
+    /// it is.
     pub framebuffer_fetch: Option<bool>,
 }
 
