@@ -874,25 +874,28 @@ pub struct HeldColor {
     /// own there, which Metal's blend then does not read; without a first output there it writes
     /// neither.
     pub factors: Option<[FactorLane; 4]>,
-    /// The blend the function computes itself at a [`ColorForm::Rotated`] or
-    /// [`ColorForm::XChannel`] attachment whose Vulkan blend would read
-    /// [`factors`](Self::factors) where the pipeline has no room for a second output, past color 0
-    /// or beside another attachment the function writes, and one whose equation no Vulkan state
-    /// gives over the image (`lower::stage_io::function_blend`). Vulkan then blends nothing there.
+    /// The blend the function computes itself (`lower::stage_io::function_blend`): at a
+    /// [`ColorForm::Rotated`] or [`ColorForm::XChannel`] attachment whose Vulkan blend would read
+    /// [`factors`](Self::factors), or a second output of the function's own, where the pipeline has
+    /// no room for one, past color 0 or beside another attachment the function writes; at one whose
+    /// equation no Vulkan state gives over the image; and at every [`ColorForm::Raw`] attachment of
+    /// a padded format, whose words no device blends. Vulkan then blends nothing there.
     #[cfg_attr(feature = "serde", serde(default))]
     pub blend: Option<FunctionBlend>,
 }
 
 /// A blend a fragment function computes at an attachment whose image holds Metal's channels
-/// rotated, or an RGBX format's green in place of its alpha ([`HeldColor::blend`]).
+/// rotated, an RGBX format's green in place of its alpha, or a padded format's words
+/// ([`HeldColor::blend`]).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FunctionBlend {
     /// Metal's blend at the attachment.
     pub equation: ExtendedUnormBlend,
-    /// The attachment holds normalized codes, so the blend takes its source and the blend color
-    /// clamped to `[0, 1]`.
+    /// Metal's blend at the attachment takes its source, its second source and the blend color
+    /// clamped to `[0, 1]`: one that holds normalized codes, but for a padded format's, whose tile
+    /// is of `half`s and whose blend clamps none.
     pub normalized: bool,
 }
 
@@ -909,8 +912,9 @@ pub enum ColorForm {
     /// (`metal::format::ExtendedRange::raw_format`): the function writes it through an output
     /// variable of the raw format's unsigned components and stores the texel Metal stores for its
     /// `float` or `half` output (a `float` rounded to `half` first, nearest even, then encoded as a
-    /// kernel write encodes it). A dual-source second output there is stored nowhere, as Metal's
-    /// unblended write reads none.
+    /// kernel write encodes it). A dual-source second output there is stored nowhere: an unblended
+    /// write reads none, and a padded format's blend, which the function computes
+    /// ([`HeldColor::blend`]), takes it as a value.
     Raw(ExtendedRangeColor),
     /// The UNORM codes of the bits of a `BGR10_XR` format, `BGRA10_XR` or `RGB10A8_2P_XR10`
     /// (`metal::format::FormatEmulation::ExtendedRangeUnorm`): the function writes it through a
@@ -953,6 +957,22 @@ pub enum ColorForm {
     /// An RGBX attachment takes a four-component floating-point output. The primary output copies
     /// green to X. A blend that needs source alpha gets it separately through `HeldColor::factors`.
     XChannel,
+}
+
+impl ColorForm {
+    /// Whether the attachment stores an alpha of the function's output, which its blend then
+    /// computes: an RGBX one and a padded one of red, or of red and green, store none, and their
+    /// blend reads one for it.
+    pub(crate) fn stores_alpha(&self) -> bool {
+        match self {
+            ColorForm::XChannel => false,
+            ColorForm::Raw(e) => e.form.channels().contains(metal::ColorWriteMask::ALPHA),
+            ColorForm::Own
+            | ColorForm::Unorm(_)
+            | ColorForm::Word(_)
+            | ColorForm::Rotated { .. } => true,
+        }
+    }
 }
 
 impl HeldColor {
@@ -1159,11 +1179,10 @@ pub enum FactorLane {
 pub struct ExtendedRangeColor {
     /// The attachment's format.
     pub form: metal::format::ExtendedRange,
-    /// The pipeline enables blending at the attachment: the fragment function computes a padded
-    /// form's blend over an ordered read of the attachment (`lower::fragment`). A blend into a
-    /// bfloat attachment is Metal's pipeline error (`InvalidDescriptor(ColorAttachment)`), and one
-    /// into an `_sRGB` twin of Apple's extended-range forms is not implemented
-    /// (`Unsupported(Format)`).
+    /// The pipeline enables blending at the attachment, one of a form the function does not blend:
+    /// a bfloat one, where that is Metal's pipeline error (`InvalidDescriptor(ColorAttachment)`), or
+    /// an `_sRGB` twin of Apple's extended-range forms, not implemented (`Unsupported(Format)`). A
+    /// padded form's blend is the function's ([`HeldColor::blend`]).
     pub blended: bool,
     /// A bfloat attachment of a pipeline whose `textureWriteRoundingMode` is
     /// `metal::TextureWriteRoundingMode::NearestEven`: a `float` output rounds to `half` to
@@ -1175,12 +1194,12 @@ pub struct ExtendedRangeColor {
 }
 
 impl ExtendedRangeColor {
-    /// The write of an attachment of `form`, blended where `blended`, at the default
-    /// `textureWriteRoundingMode`.
+    /// The write of an attachment of `form`, whose pipeline enables blending there where
+    /// `blended`, at the default `textureWriteRoundingMode`.
     pub fn new(form: metal::format::ExtendedRange, blended: bool) -> ExtendedRangeColor {
         ExtendedRangeColor {
             form,
-            blended,
+            blended: blended && !form.padded(),
             nearest_even: false,
         }
     }

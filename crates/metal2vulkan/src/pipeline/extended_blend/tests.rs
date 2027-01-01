@@ -257,6 +257,7 @@ fn srgb_blends_only_fetch_when_the_rgb_equation_reads_the_destination() {
                 | F::OneMinusDestinationAlpha
                 | F::SourceAlphaSaturated
         ) || constant(f)
+            || reads_second_output(f)
     };
     for &src in F::ALL {
         for &dst in F::ALL {
@@ -281,8 +282,11 @@ fn srgb_blends_only_fetch_when_the_rgb_equation_reads_the_destination() {
                 };
                 assert_eq!(shader_blend(pf, &b, false), want, "{b:?}");
                 assert_eq!(covered(pf, &b), replace, "{b:?}");
+                // The alpha's equation, by the second output, is the function's too, but for a
+                // minimum and a maximum, which Vulkan blends.
                 let linear = PixelFormat::BGRA10XR;
-                assert_eq!(shader_blend(linear, &b, false), None, "{linear:?} {b:?}");
+                let want = (supported && !extrema).then_some(ShaderBlend::Fetch);
+                assert_eq!(shader_blend(linear, &b, false), want, "{linear:?} {b:?}");
             }
         }
     }
@@ -377,7 +381,13 @@ fn bgra10_xr_blends_in_the_function_only_when_the_codes_cannot() {
                 | F::OneMinusDestinationAlpha
         )
     };
-    let available = |f| source(f) || destination(f) || constant(f) || f == F::SourceAlphaSaturated;
+    let available = |f| {
+        source(f)
+            || destination(f)
+            || constant(f)
+            || reads_second_output(f)
+            || f == F::SourceAlphaSaturated
+    };
     let identity = blend(F::One, F::Zero, O::Add);
     for &s in F::ALL {
         for &d in F::ALL {
@@ -456,12 +466,13 @@ fn bgr10_xr_blends_of_the_source_color_are_dual_source_or_the_functions() {
                     && matches!(dst, F::SourceColor | F::OneMinusSourceColor)
                     && folds(pf, src);
                 let color = |f| matches!(f, F::DestinationColor | F::OneMinusDestinationColor);
-                let available = |f| folds(pf, f) || color(f) || constant(f);
+                let own = |f| constant(f) || reads_second_output(f);
+                let available = |f| folds(pf, f) || color(f) || own(f);
                 let needs_function = op == O::ReverseSubtract
                     || color(src)
                     || color(dst)
-                    || constant(src)
-                    || constant(dst)
+                    || own(src)
+                    || own(dst)
                     || dst == F::SourceAlphaSaturated;
                 let regular = if needs_function
                     && !fading(src, dst, op, false)
@@ -501,6 +512,14 @@ fn bgr10_xr_blends_of_the_source_color_are_dual_source_or_the_functions() {
                 if regular.is_some() {
                     assert!(matches!(on_dual, Ok(None)), "{what}: a Vulkan blend");
                     assert!(matches!(on_single, Ok(None)), "{what}: a Vulkan blend");
+                    continue;
+                }
+                // A minimum and a maximum weigh by no factor, but Vulkan takes its `SRC1` factors on
+                // a device with dual-source blending alone.
+                if matches!(op, O::Min | O::Max)
+                    && (reads_second_output(src) || reads_second_output(dst))
+                {
+                    assert!(on_dual.is_ok() && on_single.is_err(), "{what}");
                     continue;
                 }
                 if !want {

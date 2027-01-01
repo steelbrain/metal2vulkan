@@ -36,6 +36,7 @@
 
 use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, Input, MetalSource, Side};
+use crate::degradation::Degradation;
 use crate::recording::ShaderRef;
 use crate::render::{
     Blend, ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep,
@@ -285,9 +286,20 @@ impl Case for PaddedBlend {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // Every stored word compares exactly. A linear padded plane's texture states its filter's
-        // note.
-        Vec::from_iter(crate::replay::padded_plane_notice(self.format.format))
+        // The notice set alone: every stored word compares exactly, and one the device's own
+        // arithmetic rounds apart is the ledger's. The blend is the fragment function's, over its
+        // read of the codes the target holds, ordered between draws; each draw is one fullscreen
+        // triangle, which overlaps itself nowhere. `rt6_samples`' `half4` fill is a function of
+        // fast math. A linear padded plane's texture states its filter's note.
+        let mut named = Vec::from_iter(crate::replay::padded_plane_notice(self.format.format));
+        let kinds = [
+            Degradation::ExtendedRangeFetch,
+            Degradation::UnorderedFetchWithinDraw,
+        ];
+        let fast = (self.draw == Draw::PremulHalf).then_some(Degradation::HalfOutputFastMathBlend);
+        let kinds = kinds.into_iter().chain(fast);
+        named.extend(kinds.map(|kind| crate::replay::notice_allowance(kind.code())));
+        named
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

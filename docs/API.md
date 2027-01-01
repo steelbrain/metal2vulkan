@@ -1512,8 +1512,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   blend color's channels and, on the two float formats, by the saturated source alpha. An output of
   fewer than four components is the descriptor's error, as Metal makes no pipeline of it. A read of
   the attachment gives alpha one: the element's view holds one there, and a read in place puts one
-  over X. The translator refuses a blend by a second output of the function's own
-  (`FormatCause::XChannelBlend`), alpha to coverage over color 0
+  over X. A blend by a second output of the function's own is the function's too. The translator
+  refuses alpha to coverage over color 0
   (`FormatCause::XChannelCoverage`) and a logic operation (`PrivateRenderState(LogicOperation)`).
   `alphaToOneEnabled` over a color attachment 0 whose image does not hold Metal's alpha as its own
   alpha (an extended-range format, a word attachment with an alpha field, `ARGB8Unorm`, `A8Unorm`
@@ -1536,9 +1536,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   its color, sharing the fetch plan with any explicit color input. A mask of alpha alone
   or none adds no blend or destination read. Minimum and maximum ignore the factors. A factor of the
   blend color or its alpha is the encoder's, which the consumer pushes (`PushField::BlendColor`, its
-  four floats as they were set) and the function clamps as it does the source. A weighted RGB term
-  that needs a second source returns `NotImplemented(Format)` naming
-  `FormatCause::ExtendedRangeBlend`. The runtime refuses resolves that would average nonlinear
+  four floats as they were set) and the function clamps as it does the source. So it does a second
+  output of the function's own, a value of the blend and no output there. The runtime refuses resolves that would average nonlinear
   codes. A linear `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function
   writes each channel as the code Metal stores (its `float` output rounded to `half`, nearest even,
   then a kernel write's code) as its field's value a little up over the field's maximum (a quarter
@@ -1600,8 +1599,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   the source's alpha from the first output writes them as zeros (alpha factors of zero), with
   `PrecisionNote::ExtendedRangeDocumentedPadding`. Every other store writes ones. A factor of the
   blend color or its alpha outside such a fade is the function's, over `PushField::BlendColor` as
-  above, and a blend needing a second output of the function's own is refused
-  (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`).
+  above, and so is a blend by a second output of the function's own.
   An `RGB10A8_2P_XR10` texture's own image is its color plane, `BGR10_XR`'s, and its second plane
   (`metal::format::second_plane`) an `R8_UNORM` image read with its byte in every lane, the element
   of set 2's array at the texture's index. A function lowered for it
@@ -1639,10 +1637,14 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   one raster sample (`FormatCause::TwoPlaneSamples`); and a plane past the device's
   `maxColorAttachments` (`Unsupported{InterfaceComponents}` naming the limit). A write the
   function would compute over its own read of the attachment, where no Vulkan blend or write mask
-  gives Metal's, is not built (`Unsupported{FramebufferFetch}`, not implemented, on every device):
-  a padded extended-range attachment's blend, a write of some of the codes one word of an
-  extended-range attachment holds, and a blend no Vulkan state gives on an attachment held with
-  its channels rotated. A raster order group on a color input, or on a color output of an
+  gives Metal's, is built for blends alone (`HeldColor::blend`): one into `ARGB8Unorm` or an RGBX
+  format that no Vulkan state gives over its image, and every one into a padded 10-bit attachment
+  (`R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB` twins and `RGB10A2Unorm_sRGB`), whose words no
+  device blends. That one takes the source, the second source and the blend color unclamped, as
+  Metal does, over the `half`s of the codes the attachment holds, and stores the result's codes in
+  the device's `float` (`PrecisionNote::DeviceArithmetic`, `PrecisionNote::ExtendedRangeFetch`). A
+  write of some of the codes one word of an extended-range attachment holds is refused
+  (`FormatCause::ExtendedRangeMask`), on every device. A raster order group on a color input, or on a color output of an
   attachment the function reads, orders that read alone and takes no interlock; a group on
   anything else needs the pixel interlock (`Unsupported{RasterOrderGroups}`). A `[[stencil]]` output uses
   `VK_EXT_shader_stencil_export`; on a device without it the function writes the value to a color
@@ -3442,8 +3444,8 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
 - `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A
   fragment function reads a color input or shader blend destination of a
   `BGR10_XR`, `BGRA10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR_sRGB` or
-  `RGB10A8_2P_XR10` color attachment, or a color input of a padded 10-bit one (`R10Unorm_X6`,
-  `RG10Unorm_X12`, their `_sRGB` twins and `RGB10A2Unorm_sRGB`). Of a padded one Metal's tile holds
+  `RGB10A8_2P_XR10` color attachment, or a color input or a blend's destination of a padded 10-bit
+  one (`R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB` twins and `RGB10A2Unorm_sRGB`). Of a padded one Metal's tile holds
   the `half` each draw or clear of the pass wrote, unclamped, and the read decodes the code stored
   of it: after a load it is Metal's for every code, after a draw or a clear a channel written
   inside `[0, 1]` reads within half a code (`1 / 2046`) of Metal's, and one written outside it reads

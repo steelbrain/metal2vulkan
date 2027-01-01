@@ -4444,9 +4444,8 @@ same colour with the larger mantissas.
   1280×720), so the shader does not. The destination uses the colour input path,
   with its precision and ordering limits (`PrecisionNote::ExtendedRangeFetch`).
   Without ordered reads, overlapping fragments of one draw can miss earlier writes.
-  A factor of the blend colour is the encoder's, clamped to the same range, its alpha to `[0, 1]`.
-  An RGB equation that needs a second source is refused
-  (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). Minimum and maximum ignore the factors.
+  A factor of the blend colour is the encoder's, clamped to the same range, its alpha to `[0, 1]`,
+  and one of the function's own second output is that output, clamped alike. Minimum and maximum ignore the factors.
 - A `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
   (screen: `One` and `OneMinusSourceColor`) reads that factor from a second output, Vulkan's
   dual-source blend (below), on a device with `dualSrcBlend` (Chosen by a query, under Floor), at
@@ -4481,7 +4480,17 @@ same colour with the larger mantissas.
   destination's alpha in a colour factor, by the saturated source alpha, by another operation of the
   alpha than of the colour, and by the blend colour beside an attachment that reads it in its own
   order; into the RGBX formats by the blend colour's channels, and into the two float ones by the
-  saturated source alpha.
+  saturated source alpha; and into any of the four by a second output of the function's own, beside
+  a factor the image does not answer.
+- A blend into `R10Unorm_X6` or `RG10Unorm_X12`, whose image holds raw words no device blends, is the
+  fragment function's own on every device, over its read of the attachment, ordered as the blends
+  above and refused where they are. It takes the source, a second output of the function's own and
+  the blend colour unclamped, as Metal does, and stores the codes of the result, computed in the
+  device's `float` where Metal rounds each step to `half`: over 8,192 texels of random codes a
+  blend, 4 to 12 of 100 words lie a code from Metal's, and under a second output some two codes
+  (`PrecisionNote::DeviceArithmetic`). A word the write mask leaves out keeps its six low bits, which no
+  read returns, where Metal clears them. Metal's tile holds what an earlier draw of the pass blended as a `half`, not clamped to `[0, 1]`, where the
+  image holds its code (`PrecisionNote::ExtendedRangeFetch`).
 - On `BGRA10_XR` a blend that would take a second output for a destination factor (the
   source's colour or alpha, or one minus either) also runs in the fragment function without
   `dualSrcBlend`, and on every device at an attachment other than 0 or beside another written one,
@@ -4502,8 +4511,8 @@ same colour with the larger mantissas.
   window, `OneMinusSourceAlpha` and `SourceColor`, subtracted, into `BGR10_XR`
   (`PrecisionNote::ExtendedRangeBlendWindow`). The exact form, an ordered read of the
   attachment where the device has the pixel interlock, is not built.
-  A blend that needs a second output of the function's own is refused
-  (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). With `dualSrcBlend` a Vulkan blend whose destination factor
+  A blend by a second output of the function's own is the fragment function's on every device, which
+  takes it as a value and declares no such output. With `dualSrcBlend` a Vulkan blend whose destination factor
   reads the source's colour, or `BGRA10_XR`'s source alpha, reads it from a second output at
   attachment 0 of a function that writes no other attachment. Such a blend at another attachment,
   or beside another written one, is the fragment function's on every device, whatever its
@@ -11027,16 +11036,9 @@ cache is answered compile-required on both.
   state at creation on every device, an `Error::Translation`, with a row in the conformance ledger
   where a case meets it. Each is built on the runtime's own fetch form, the attachment's pushed
   texture (`PushField::FetchedColor`), if a guest meets it:
-  - a padded extended-range attachment's blend (`R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB`
-    twins and `RGB10A2Unorm_sRGB`), refused naming `FormatCause::ExtendedRangeBlend`, not
-    implemented;
   - a write of some of the codes one word of an extended-range attachment holds (the `_sRGB`
     twins', the two-plane one's colour word among them, under a mask of some of those codes), refused
     naming `FormatCause::ExtendedRangeMask`, not implemented;
-  - a blend by the function's own second output over `ARGB8Unorm`, whose image holds its channels
-    rotated, in the forms its factors do not reach, refused naming `FormatCause::RotatedBlend`, and
-    over `RGBX8Unorm`, `RGBX16Float` or `RGBX32Float`, whose image holds the bits of green where
-    Metal's alpha would lie, refused naming `FormatCause::XChannelBlend`;
   - on the three RGBX formats alpha to coverage at attachment 0, refused naming
     `FormatCause::XChannelCoverage`; and a logic operation, refused naming
     `PrivateRenderState(LogicOperation)`; none implemented;

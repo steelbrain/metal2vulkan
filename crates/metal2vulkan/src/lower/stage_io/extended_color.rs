@@ -29,9 +29,9 @@
 //! implemented on any device (`FormatCause::ExtendedRangeBlend`).
 //! `BGR10_XR`, `BGRA10_XR`, their `_sRGB` twins and `RGB10A8_2P_XR10`, held as the UNORM codes of their bits, are not attachments of this module,
 //! and blend as `pipeline::extended_blend` says (`stage_io::extended_unorm_color`). A padded form's
-//! blend would be the function's own, over an ordered read of the attachment, which is not built: it
-//! is refused on every device by the same cause. A dual-source second output to such an attachment
-//! is stored nowhere, as an unblended write reads none.
+//! blend is the function's own, over a read of the attachment (`stage_io::function_blend`), which
+//! takes a dual-source second output there as a value; one to an attachment that blends by none is
+//! stored nowhere.
 
 use super::word_color::lane_or;
 use crate::error::{DescriptorError, Error, Feature, FormatCause, MetalAnswer, Unsupported};
@@ -83,8 +83,7 @@ pub(super) fn plan(
         };
         return Err(Error::InvalidDescriptor(invalid));
     }
-    // A blend into the two-plane `_sRGB` form, held raw, and a padded form's,
-    // which the function would compute over an ordered read of the attachment.
+    // A blend into the two-plane `_sRGB` form, held raw.
     if e.blended {
         return Err(Unsupported::format_use(FormatCause::ExtendedRangeBlend).into());
     }
@@ -204,7 +203,7 @@ pub(crate) fn held(
 
 /// Output `x` (form `f`) as a `vec4` of `f32` lanes: a color lane the output lacks 0, a missing
 /// alpha 1.
-fn four_lanes(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
+pub(super) fn four_lanes(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
     if f.lanes == 4 {
         return Ok(x);
     }

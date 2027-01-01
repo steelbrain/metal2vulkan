@@ -210,8 +210,8 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
 
 /// The function computes the blend of an `ARGB8Unorm` attachment by the blend color's own channels,
 /// which its image has the constants rotated for, where another attachment it writes blends by the
-/// blend color or its alpha as the encoder was given it; and an RGBX one's by the blend color
-/// wherever it lies, but by a factor of its own second output neither.
+/// blend color or its alpha as the encoder was given it; and an RGBX one's by the blend color, or by
+/// a factor of its own second output, wherever it lies.
 #[test]
 fn a_blend_by_the_blend_color_gives_way_to_another_order() {
     use crate::metal::{BlendFactor as F, ColorWriteMask};
@@ -270,6 +270,6 @@ fn a_blend_by_the_blend_color_gives_way_to_another_order() {
     for pf in [PixelFormat::RGBX8Unorm, PixelFormat::RGBX16Float] {
         assert!(computed([by(pf, F::BlendColor, all), None], &[0]), "{pf:?}");
         let own = by(pf, F::Source1Color, all);
-        assert!(!computed([own, None], &[0]), "{pf:?} by its own second");
+        assert!(computed([own, None], &[0]), "{pf:?} by its own second");
     }
 }

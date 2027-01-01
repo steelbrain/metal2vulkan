@@ -1015,13 +1015,13 @@ fn held_blend(
 }
 
 /// Whether the fragment function computes the blend of color attachment `color`, described by `c`,
-/// one of `attachments`, on `p`, and Vulkan blends nothing there: an attachment held with its
+/// one of `attachments`, on `p`, and Vulkan blends nothing there: an attachment of a padded format,
+/// whose words no device blends, where the blend stores more than its source; and one held with its
 /// channels rotated or an RGBX one,
 ///
 /// - whose Vulkan blend would read a second output the pipeline has no room for
 ///   ([`Attachments::second_output`]);
-/// - whose equation no Vulkan state gives over its image, but one by a second output of the
-///   function's own, which link refuses;
+/// - whose equation no Vulkan state gives over its image;
 /// - whose blend reads the blend color rotated, as its image holds the channels, beside another
 ///   that reads it otherwise ([`Attachments::blend_color_apart`]).
 pub(crate) fn blends_in_function(
@@ -1029,16 +1029,19 @@ pub(crate) fn blends_in_function(
     attachments: Attachments<'_>,
     p: &DeviceProfile,
 ) -> bool {
+    if metal::format::ExtendedRange::of(c.pixel_format).is_some_and(|form| form.padded()) {
+        return c.blending_enabled && !replaces(&c.specialized());
+    }
     match held_blend(c, p) {
         Some(Ok(Some(RotatedBlend::Synthesized(..)))) => !attachments.second_output(color),
-        Some(Ok(Some(RotatedBlend::Direct(_)))) => {
-            rotates_blend_color(c, p) && attachments.blend_color_apart(color, p)
+        Some(Ok(Some(RotatedBlend::Direct(state)))) => {
+            state.reads_second_output() && !attachments.second_output(color)
+                || rotates_blend_color(c, p) && attachments.blend_color_apart(color, p)
         }
         Some(Err(e)) => {
-            let blend = blend_over(c);
-            let x_channel = metal::format::x_channel_renders(c.pixel_format);
+            let alpha = !metal::format::x_channel_renders(c.pixel_format);
             no_state_gives(&e)
-                && crate::pipeline::extended_blend::needs(&blend, x_channel).is_some()
+                && crate::pipeline::extended_blend::needs(&blend_over(c), alpha).is_some()
         }
         Some(Ok(None)) | None => false,
     }
@@ -1057,13 +1060,14 @@ fn no_state_gives(e: &Error) -> bool {
     )
 }
 
-/// The blend of attachment `c`, one held with its channels rotated or an RGBX one, as the fragment
-/// function computes it.
+/// The blend of attachment `c`, one held with its channels rotated, an RGBX one or a padded
+/// format's, as the fragment function computes it.
 fn blend_over(c: &ColorAttachmentDescriptor) -> FunctionBlend {
     use metal::PixelFormat as P;
+    let floats = matches!(c.pixel_format, P::RGBX16Float | P::RGBX32Float);
     FunctionBlend {
         equation: ExtendedUnormBlend::of(c),
-        normalized: !matches!(c.pixel_format, P::RGBX16Float | P::RGBX32Float),
+        normalized: !floats && metal::format::ExtendedRange::of(c.pixel_format).is_none(),
     }
 }
 
@@ -1079,10 +1083,14 @@ pub(crate) fn function_blend(
     if !blends_in_function((color, c), attachments, p) {
         return None;
     }
-    let kept = match metal::format::x_channel_renders(c.pixel_format) {
-        true => c.write_mask & (M::RED | M::GREEN | M::BLUE | M::UNSPECIALIZED),
-        false => c.write_mask,
+    let stored = match metal::format::ExtendedRange::of(c.pixel_format) {
+        Some(form) => form.channels() | M::UNSPECIALIZED,
+        None if metal::format::x_channel_renders(c.pixel_format) => {
+            M::RED | M::GREEN | M::BLUE | M::UNSPECIALIZED
+        }
+        None => M::ALL | M::UNSPECIALIZED,
     };
+    let kept = c.write_mask & stored;
     (!kept.is_empty()).then(|| blend_over(c))
 }
 

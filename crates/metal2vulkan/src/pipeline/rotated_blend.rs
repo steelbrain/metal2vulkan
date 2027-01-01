@@ -36,8 +36,9 @@
 //!   factor, the saturated source alpha, the blend color's alpha beside its red, green or blue in
 //!   one color factor pair, and different color and alpha operations: `rotated_blend` names no
 //!   Vulkan state for them (`FormatCause::RotatedBlend`), and the function's own blend is taken on
-//!   every device (`color_writes::blends_in_function`). Metal's own second output beside one the
-//!   rotation needs stays refused by that name. A one minus a value the function would compute is
+//!   every device (`color_writes::blends_in_function`), as is one by Metal's own second output
+//!   beside one the rotation needs, or at an attachment the pipeline gives no second output. A one
+//!   minus a value the function would compute is
 //!   not offered among Vulkan's factors: it would round apart from the blend's own.
 //!
 //! **Rounding.** Apple's blend does not compute every factor pair alike in its color and alpha

@@ -18,11 +18,10 @@
 //! pass's first plane, which the consumer pushes with the element, and the `Layer` past it.
 //!
 //! **Writes over the texel.** The function computes some blends that no Vulkan state gives
-//! (`lower::stage_io::function_blend`, `lower::stage_io::extended_unorm_color`). Two other writes
-//! over a read of the attachment are not built, and refused on every device: a padded
-//! extended-range attachment's blend (`FormatCause::ExtendedRangeBlend`) and a write of some of the
-//! codes one word of such an attachment holds (`FormatCause::ExtendedRangeMask`); so is a private
-//! logic operation the device lacks (`pipeline::private_state`).
+//! (`lower::stage_io::function_blend`, `lower::stage_io::extended_unorm_color`). A write of some of
+//! the codes one word of an extended-range attachment holds, over a read of the attachment, is not
+//! built, and refused on every device (`FormatCause::ExtendedRangeMask`); so is a private logic
+//! operation the device lacks (`pipeline::private_state`).
 //!
 //! **Per sample**. Metal runs a function that reads a color attachment of a multisampled pass once
 //! per covered sample, reading its own sample, in draw order per sample, with `[[position]]`'s x

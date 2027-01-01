@@ -394,17 +394,25 @@ fn alpha_to_one_is_the_functions_where_the_image_does_not_hold_metal_s_alpha() {
     }
 }
 
+/// Metal's pipeline error for a blend of color 0 by a second output the function does not return.
+fn no_second_output() -> Error {
+    Error::InvalidDescriptor(DescriptorError::ColorAttachment {
+        index: 0,
+        metal: MetalAnswer::NilWithError,
+    })
+}
+
 /// A source-only blend needs no fetch, even at four samples; one by the encoder's blend color or
-/// its alpha pushes the color. An unsupported factor, one of a second output of the function's own,
-/// is a typed refusal before a pipeline can blend the nonlinear codes.
+/// its alpha pushes the color. One by a second output that the function does not return is Metal's
+/// pipeline error, before a pipeline can blend the nonlinear codes.
 #[test]
-fn xr_srgb_distinguishes_source_only_blends_and_unsupported_factors() {
+fn xr_srgb_distinguishes_source_only_blends_and_absent_second_outputs() {
     use crate::metal::BlendFactor as F;
     use crate::pipeline::PrecisionNote;
     let bc = fixture();
     let p = venue("lavapipe");
     let mut r = pipeline_of(PixelFormat::BGR10XRSRGB, ColorWriteMask::ALL, true);
-    for (src, dst, supported) in [
+    for (src, dst, returned) in [
         (F::One, F::Zero, true),
         (F::SourceAlpha, F::Zero, true),
         (F::SourceColor, F::OneMinusDestinationAlpha, true),
@@ -419,9 +427,9 @@ fn xr_srgb_distinguishes_source_only_blends_and_unsupported_factors() {
         let mut inputs = fragment_inputs(&r, &p);
         inputs.multisampled = true;
         let compiled = compile_with(&bc, "rt6_fill_rgba32float", &p, &inputs);
-        if !supported {
-            let e = compiled.expect_err("factor needs a second source");
-            assert!(is_format_refusal(&e), "{src:?} {dst:?}: {e:?}");
+        if !returned {
+            let e = compiled.expect_err("the factor reads a second output");
+            assert_eq!(e, no_second_output(), "{src:?} {dst:?}");
             continue;
         }
         let a = compiled.expect("source only");
@@ -2378,7 +2386,8 @@ fn xr_device(dual: bool, feedback: bool, ordered: bool) -> crate::device::Device
 /// Under both ways of reading the destination the BGRA shader blend uses one output,
 /// the current sample and the mask of the stored fields. A masked write reads nothing.
 /// Link cannot reuse a single-sample read at four samples or replace an encoded alpha
-/// with Vulkan's raw one. A second Metal output remains unavailable.
+/// with Vulkan's raw one. A factor of a second output the function does not return is Metal's
+/// pipeline error.
 #[test]
 fn bgra10_xr_shader_blends_observe_the_mask_and_sample_count() {
     use crate::device::VkFeature;
@@ -2468,9 +2477,13 @@ fn bgra10_xr_shader_blends_observe_the_mask_and_sample_count() {
             .as_mut()
             .unwrap()
             .source_alpha_blend_factor = F::Source1Color;
-        let error =
-            compile_with(&bc, "rt6_fill_rgba16float", p, &fragment_inputs(&r, p)).unwrap_err();
-        assert!(is_format_refusal(&error), "{error:?}");
+        let mut inputs = fragment_inputs(&r, p);
+        if !feedback {
+            inputs.input_attachments =
+                crate::pipeline::color_writes::input_attachments(&r.color_attachments, false, p);
+        }
+        let error = compile_with(&bc, "rt6_fill_rgba16float", p, &inputs).unwrap_err();
+        assert_eq!(error, no_second_output());
     }
 }
 

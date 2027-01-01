@@ -989,10 +989,9 @@ pub enum FormatCause {
     /// whose alpha the device's coverage cannot read, and Metal's coverage there is unmeasured.
     ExtendedRangeCoverage,
     /// A blend into such an attachment that neither Vulkan's blend of its codes nor the fragment
-    /// function's own gives: any blend of one held raw (a padded form's, which the function would
-    /// compute over an ordered read of the attachment, and that of an `_sRGB` twin whose `half`
-    /// Metal's tile holds through the pass), and one of `BGR10_XR`, its twin or `BGRA10_XR` that
-    /// needs a second output of the function's own.
+    /// function's own gives: any blend of an `_sRGB` twin held raw, whose `half`
+    /// Metal's tile holds through the pass, and one of `BGR10_XR`, `BGRA10_XR` or a twin by
+    /// a factor of no value yet (`BlendFactor::Unspecialized`).
     ExtendedRangeBlend,
     /// A write mask of some of the channels one component of such an attachment's raw texel holds,
     /// or of some of a bfloat form's: no mask of the raw components keeps one code of a word and
@@ -1019,8 +1018,8 @@ pub enum FormatCause {
     /// draw into one.
     TwoPlaneSamples,
     /// A blend neither a Vulkan state nor the fragment function gives on an attachment whose image
-    /// holds Metal's channels rotated (`ARGB8Unorm`): a factor of the function's own second output
-    /// beside one the rotation needs.
+    /// holds Metal's channels rotated (`ARGB8Unorm`): one by a factor of no value yet
+    /// (`BlendFactor::Unspecialized`).
     RotatedBlend,
     /// Alpha to coverage over such an attachment 0: Vulkan's coverage reads the output's alpha,
     /// which holds Metal's blue.
@@ -1038,8 +1037,8 @@ pub enum FormatCause {
     /// A blend of a 32-bit float attachment without native blending that the fragment function
     /// does not compute: a factor of the blend colour or of a second output.
     FloatBlend,
-    /// A blend of an RGBX attachment by a factor of the function's own second output: Vulkan's
-    /// factors would read it beside the source's alpha, which the X of the image does not hold.
+    /// A blend neither a Vulkan state nor the fragment function gives on an RGBX attachment: one by
+    /// a factor of no value yet (`BlendFactor::Unspecialized`).
     XChannelBlend,
     /// Alpha to coverage over attachment 0 rendered into through an RGBX format
     /// (`metal::format::x_channel_renders`): its fourth output channel holds green, where coverage

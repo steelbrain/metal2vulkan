@@ -1774,6 +1774,19 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let mut planes = Vec::new();
     // The stencil output on a device without stencil export: the returned field.
     let mut stencil = None;
+    // The function's own second outputs, by attachment: the returned field and its AIR type.
+    let own_seconds: std::collections::BTreeMap<u32, (u32, AirTypeId)> = outputs
+        .iter()
+        .zip(&tys)
+        .filter_map(|(o, &ty)| match o.role {
+            OutputRole::RenderTarget {
+                attachment: AbiInt::Const(color),
+                index: 1,
+                ..
+            } => Some((color, (o.field, ty))),
+            _ => None,
+        })
+        .collect();
     for (o, ty) in outputs.iter().zip(tys) {
         if matches!(o.role, OutputRole::PointSize) {
             point_size = true;
@@ -1901,18 +1914,19 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         }
         // A second output of the function's own to an attachment whose blend reads the one the
         // rotation needs (`HeldColor::factors`) is stored nowhere: Metal's blend
-        // there reads no second output.
+        // there reads no second output. So is one to an attachment the function blends itself
+        // (`function_blend::computed`), which takes it as a value.
         if let OutputRole::RenderTarget {
             attachment: AbiInt::Const(color),
             index: 1,
             ..
         } = o.role
         {
-            // So is one to an attachment that holds raw texels or a word, whose write is unblended
-            // and reads none, as Metal's.
+            // And one to an attachment that holds raw texels or a word, whose write by Vulkan is
+            // unblended.
             let held = cx.inputs.held(color);
             let unread = held.factors.is_some()
-                || held.blend.is_some()
+                || super::function_blend::computed(cx, color).is_some()
                 || matches!(held.form, ColorForm::Raw(_) | ColorForm::Word(_));
             if cx.stage == Stage::Fragment && unread {
                 continue;
@@ -2017,6 +2031,11 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 if let Some(b) = held.blend {
                     super::function_blend::plan(cx, attachment, link.form, b)?;
                 }
+                let second = match own_seconds.get(&attachment) {
+                    Some(&(field, ty)) => Some((field, io_form(cx, ty)?)),
+                    None => None,
+                };
+                super::function_blend::plan_second(cx, attachment, second)?;
                 // A second output the rotation or the codes need stands beside the first.
                 if let Some(lanes) = held.factors {
                     seconds.push((attachment, o.field, link.form, lanes));

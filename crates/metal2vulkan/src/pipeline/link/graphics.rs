@@ -542,11 +542,12 @@ pub fn graphics_state(
                         || ((stored || x_channel) && color_writes::replaces(a) && !keeps_zero);
                     // An extended-range attachment no first output writes (every attachment of a
                     // pipeline without a fragment function) is left as it is, as Metal leaves an
-                    // unwritten attachment (the module docs), so its blend changes nothing: it
-                    // takes none, nor the blend usage its raw unsigned format lacks (a padded
-                    // one's too; a bfloat one's blend is refused above).
+                    // unwritten attachment (the module docs), so its blend changes nothing. One the
+                    // function writes is a padded one, whose blend is the function's own
+                    // (`HeldColor::blend`), or its source as it is (a bfloat one's blend is refused
+                    // above, an `_sRGB` two-plane one's at the function's output). So Vulkan blends
+                    // no such attachment, whose raw unsigned format takes no blend.
                     let extended = ExtendedRange::of(a.pixel_format);
-                    let unwritten_extended = !written_here && extended.is_some();
                     // An attachment held with its channels rotated takes the function's rotated
                     // output, the descriptor's mask rotated, and the blend `rotated_blend`
                     // finds Metal's in Vulkan's factors; one holding Metal's alpha in red
@@ -554,7 +555,7 @@ pub fn graphics_state(
                     // alpha, the mask's alpha bit in red, and Metal's alpha blend in red.
                     let alpha_red = metal::format::alpha_in_red(a.pixel_format, p);
                     let rotated = metal::format::rotated_channels(a.pixel_format) || alpha_red;
-                    let mut blended = a.blending_enabled && !replaced && !unwritten_extended;
+                    let mut blended = a.blending_enabled && !replaced && extended.is_none();
                     let descriptor_mask = color_write_mask(a.write_mask)?;
                     let descriptor_mask = match (alpha_red, rotated) {
                         (true, _) => rotated_mask(descriptor_mask) & vk::ColorComponentFlags::R,
@@ -578,7 +579,7 @@ pub fn graphics_state(
                     // Nor does a blend the function computes, which has its destination in it.
                     let in_function =
                         color_writes::blends_in_function((index as u32, a), attachments, p);
-                    let unblended = replaced || unwritten_extended || unwritten_x || in_function;
+                    let unblended = replaced || extended.is_some() || unwritten_x || in_function;
                     if unwritten_x || in_function {
                         blended = false;
                     }

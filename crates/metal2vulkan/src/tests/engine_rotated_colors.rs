@@ -359,3 +359,60 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
     }
     assert!(checked > 0 && in_function > 0);
 }
+
+/// A blend that weighs the color by the alpha of the function's own second output over an image
+/// that holds Metal's channels rotated, an RGBX one or one of extended-range codes is the
+/// function's: the second output is a value of it and no output, so the device needs no
+/// `dualSrcBlend`.
+#[test]
+fn a_blend_by_the_functions_own_second_output_runs_in_the_function() {
+    use crate::pipeline::testing::{description, device};
+    use BlendFactor as F;
+    use BlendOperation as O;
+    let bc = llvm_assemble(&engine_dir().join("xrb_dual.ll"));
+    let lib = Library::from_air(&bc).expect("library");
+    let function = |name| {
+        StageSource::Function(FunctionDescriptor::new(
+            lib.function(name).expect("function"),
+        ))
+    };
+    let mut without = description("lavapipe").expect("description");
+    without.features.remove(&VkFeature::DualSrcBlend);
+    let without = Device::from_queries(without).expect("device derives");
+    let devices = [device("lavapipe"), without];
+    for (dual, dev) in [true, false].into_iter().zip(&devices) {
+        assert_eq!(dev.profile().fragment().dual_src_blend, dual);
+        for pf in [
+            PixelFormat::ARGB8Unorm,
+            PixelFormat::RGBX8Unorm,
+            PixelFormat::RGBX16Float,
+            PixelFormat::BGR10XR,
+            PixelFormat::BGRA10XR,
+            PixelFormat::BGR10XRSRGB,
+            PixelFormat::BGRA10XRSRGB,
+        ] {
+            for fragment in ["xrb_dual_half", "xrb_dual_float"] {
+                let what = format!("{pf:?} {fragment} dual {dual}");
+                let mut c = blended(F::Source1Alpha, F::OneMinusSource1Alpha, O::Add, O::Add);
+                c.pixel_format = pf;
+                let mut d = RenderPipelineDescriptor::new(function("xrb_dual_vertex"));
+                d.fragment = Some(function(fragment));
+                d.color_attachments[0] = Some(c);
+                match dev.compile_render_pipeline(&d, &Budget::standard()) {
+                    Ok(p) => {
+                        let state = p.graphics.color_attachments[0].expect("color 0");
+                        assert!(state.blend.is_none(), "{what}");
+                        assert!(!second_output(&p), "{what}");
+                    }
+                    // Vulkan's own blend of a rotated image is looked for first, by the second
+                    // output it would read.
+                    Err(Error::Unsupported(u)) if !dual => {
+                        assert_eq!(u.feature, Feature::DualSourceBlending, "{what}");
+                        assert_eq!(pf, PixelFormat::ARGB8Unorm, "{what}");
+                    }
+                    Err(e) => panic!("{what}: {e}"),
+                }
+            }
+        }
+    }
+}

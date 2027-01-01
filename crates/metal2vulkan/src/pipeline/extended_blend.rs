@@ -54,9 +54,9 @@
 //!   attachment needs them in another order, the function computes the fade
 //!   ([`ExtendedUnormBlend::by_constants`]).
 //! - **Outside the blend of codes** are reverse subtraction and any other factors. The shader
-//!   covers the single-plane cases above, and every other factor of the blend color there,
-//!   which it reads from the encoder (`PushField::BlendColor`). A blend requiring a factor of
-//!   Metal's own second output stays unsupported.
+//!   covers the single-plane cases above, every other factor of the blend color there,
+//!   which it reads from the encoder (`PushField::BlendColor`), and the factors of
+//!   Metal's own second output, which it takes as a value of the blend and no output.
 //!
 //! `BGR10_XR`'s two alpha bits are padding whose value is 0, as Apple's documentation of the format
 //! (`MTLPixelFormat.bgr10_xr`) gives them; Metal's store on the measured device (below) writes them
@@ -119,9 +119,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::color_writes::{extended_unorm_blend_of, Attachments};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::graphics::BlendState;
-use crate::pipeline::lower_inputs::{
-    ColorForm, ExtendedUnormBlend, FactorLane, FunctionBlend, HeldColor,
-};
+use crate::pipeline::lower_inputs::{ExtendedUnormBlend, FactorLane, FunctionBlend, HeldColor};
 use crate::pipeline::rotated_blend::alpha_in_red_blend;
 use crate::vk;
 
@@ -403,10 +401,11 @@ pub(crate) enum ShaderBlend {
 /// Whether a shader equation reads the destination, of a target with an alpha where `four`. Min
 /// and max ignore both factors. The other operations take any factor built from these two colors.
 /// On a target without alpha, destination alpha is one and the saturated source alpha is zero.
-/// The blend color is the encoder's ([`reads_blend_color`]). A second source is unavailable.
+/// The blend color is the encoder's ([`reads_blend_color`]). A second source is there where
+/// `second`.
 fn equation(
     (src, dst, op): (BlendFactor, BlendFactor, BlendOperation),
-    four: bool,
+    (four, second): (bool, bool),
     alpha: bool,
 ) -> Option<bool> {
     use BlendFactor as F;
@@ -429,6 +428,7 @@ fn equation(
         F::DestinationColor | F::OneMinusDestinationColor => Some(true),
         F::DestinationAlpha | F::OneMinusDestinationAlpha => Some(four),
         F::SourceAlphaSaturated => Some(four && !alpha),
+        f if second && reads_second_output(f) => Some(false),
         _ => None,
     };
     let source_reads = reads(src)?;
@@ -479,8 +479,10 @@ pub(crate) fn reads_alpha_plane(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool
 /// the alpha equation on `BGRA10_XR`. With no such output, which the device (`dual`) or the
 /// pipeline ([`ExtendedUnormBlend::without_second_output`]) lacks, the function fetches
 /// the destination. Other equations outside the blend of codes
-/// run in the function with or without a second output, reading only what they need. The alpha
-/// equation of `RGB10A8_2P_XR10` is its alpha plane's own ([`plane_blend`]).
+/// run in the function with or without a second output, reading only what they need, and those by
+/// the function's own second output, which is then a value of the blend and no output. The alpha
+/// equation of `RGB10A8_2P_XR10` is its alpha plane's own ([`plane_blend`]), and a second output
+/// weighs neither equation of it.
 fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<ShaderBlend> {
     match pf {
         PixelFormat::BGR10XR | PixelFormat::BGRA10XR => {
@@ -493,26 +495,27 @@ fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<S
         pf if ExtendedRange::srgb_codes(pf) && !b.stores_source(pf) => {}
         _ => return None,
     }
-    equations(b, four(pf) || planes(pf), four(pf))
+    equations(b, (four(pf) || planes(pf), !planes(pf)), four(pf))
 }
 
 /// What the function needs to compute both equations of `b`, at an attachment whose colour
-/// weighs by an alpha of the destination's own where `own_alpha`, and that stores one where `four`:
-/// `None` where it computes neither ([`equation`]).
-pub(crate) fn equations(
+/// weighs by an alpha of the destination's own where `own_alpha`, and that stores one where `four`,
+/// with the function's own second output to weigh by where `second`: `None` where it computes
+/// neither ([`equation`]).
+fn equations(
     b: &ExtendedUnormBlend,
-    own_alpha: bool,
+    (own_alpha, second): (bool, bool),
     four: bool,
 ) -> Option<ShaderBlend> {
     let rgb = equation(
         (b.source_rgb, b.destination_rgb, b.rgb_operation),
-        own_alpha,
+        (own_alpha, second),
         false,
     )?;
     let alpha = four
         && equation(
             (b.source_alpha, b.destination_alpha, b.alpha_operation),
-            true,
+            (true, second),
             true,
         )?;
     Some(if rgb || alpha {
@@ -522,23 +525,24 @@ pub(crate) fn equations(
     })
 }
 
-/// What the function needs to compute `b` at an attachment held with its channels rotated, or an
-/// RGBX one where `x_channel`, whose alpha is one and which stores none: `None` for a factor of its
-/// own second output. At an RGBX one of floats the saturated source alpha is no zero, but the
-/// source's alpha where that is negative.
-pub(crate) fn needs(b: &FunctionBlend, x_channel: bool) -> Option<ShaderBlend> {
-    equations(&b.equation, !x_channel || !b.normalized, !x_channel)
+/// What the function needs to compute `b` at an attachment that stores an alpha where `alpha`
+/// (`ColorForm::stores_alpha`); that of one that stores none is one. There the saturated source
+/// alpha of a blend that clamps none is no zero, but the source's alpha where that is negative.
+/// `None` for an operation of no value yet (`BlendOperation::Unspecialized`).
+pub(crate) fn needs(b: &FunctionBlend, alpha: bool) -> Option<ShaderBlend> {
+    equations(&b.equation, (alpha || !b.normalized, true), alpha)
 }
 
 /// Whether the function's own blend at an attachment held as `held` reads the destination: a
 /// 32-bit float one's, an extended-range one's codes ([`takes_shader_blend`]), or that of one whose
-/// channels are rotated or whose X holds green (`HeldColor::blend`).
+/// channels are rotated, whose X holds green or that holds a padded format's words
+/// (`HeldColor::blend`).
 pub(crate) fn reads_destination(held: &HeldColor, p: &DeviceProfile) -> bool {
-    let x_channel = matches!(held.form, ColorForm::XChannel);
+    let alpha = held.form.stores_alpha();
     let codes = held
         .unorm()
         .and_then(|e| takes_shader_blend(e.pixel_format, &e.blend?, p));
-    let computed = held.blend.and_then(|b| needs(&b, x_channel));
+    let computed = held.blend.and_then(|b| needs(&b, alpha));
     held.blends_float() || [codes, computed].contains(&Some(ShaderBlend::Fetch))
 }
 
@@ -686,12 +690,9 @@ pub(crate) fn extended_blend(
     let b = extended_unorm_blend_of((color, a), attachments, p);
     // The fragment stage is checked against this same blend by `color_writes::check`.
     // Its output already contains the encoded result, even on devices without dual source.
-    if ExtendedRange::srgb_codes(pf) && takes_shader_blend(pf, &b, p).is_some() {
+    if takes_shader_blend(pf, &b, p).is_some() || blend_factors(a, p)?.is_none() {
         return Ok(None);
     }
-    let Some(plain) = blend_factors(a, p)? else {
-        return Ok(None);
-    };
     let refused = || {
         let cause = match planes(pf) {
             true => FormatCause::TwoPlaneBlend,
@@ -699,14 +700,6 @@ pub(crate) fn extended_blend(
         };
         Error::from(Unsupported::format_use(cause))
     };
-    // A factor of Metal's own second output, folded or read, is not covered.
-    if plain.reads_second_output() {
-        return Err(refused());
-    }
-    // A shader blend already includes both terms in the encoded output.
-    if takes_shader_blend(pf, &b, p).is_some() {
-        return Ok(None);
-    }
     if plane_multiply(pf, &b) {
         return Ok(Some(ExtendedBlend {
             state: BlendState {
