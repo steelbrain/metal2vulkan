@@ -232,6 +232,125 @@ fn a_record_reads_only_as_its_own_content_s() {
 }
 
 #[test]
+fn observed_forms_round_trip_and_validate() {
+    use crate::cache::{form_bytes, read_forms, FORM_BARE, FORM_LEN, FORM_OWN};
+
+    let content = digest(15);
+    for mask in [FORM_OWN, FORM_BARE, FORM_OWN | FORM_BARE] {
+        let bytes = form_bytes(&content, mask);
+        assert_eq!(bytes.len(), FORM_LEN);
+        assert_eq!(read_forms(&bytes, &content), Some(mask));
+        assert_eq!(read_forms(&bytes, &digest(16)), None, "another digest");
+        for bit in 0..FORM_LEN * 8 {
+            let mut flipped = bytes.clone();
+            flipped[bit / 8] ^= 1 << (bit % 8);
+            assert_eq!(read_forms(&flipped, &content), None, "bit {bit}");
+        }
+    }
+    let mut bad = form_bytes(&content, FORM_OWN);
+    for bad_mask in [0u8, 1 << 2, 0xff] {
+        bad[44] = bad_mask;
+        let sum = checksum(&bad[..FORM_LEN - 8]).to_le_bytes();
+        bad[FORM_LEN - 8..].copy_from_slice(&sum);
+        assert_eq!(
+            read_forms(&bad, &content),
+            None,
+            "mask {bad_mask:#x} refused"
+        );
+    }
+    let valid = form_bytes(&content, FORM_OWN);
+    assert_eq!(
+        read_forms(&valid[..FORM_LEN - 1], &content),
+        None,
+        "truncated"
+    );
+    let mut trailing = valid.clone();
+    trailing.push(0);
+    assert_eq!(read_forms(&trailing, &content), None, "trailing byte");
+    let mut wrong_ver = valid;
+    let ver = u32::from_le_bytes(wrong_ver[8..12].try_into().unwrap()).wrapping_add(1);
+    wrong_ver[8..12].copy_from_slice(&ver.to_le_bytes());
+    let sum = checksum(&wrong_ver[..FORM_LEN - 8]).to_le_bytes();
+    wrong_ver[FORM_LEN - 8..].copy_from_slice(&sum);
+    assert_eq!(
+        read_forms(&wrong_ver, &content),
+        None,
+        "wrong semantics version"
+    );
+
+    let scratch = Scratch::new("store-forms");
+    let store = Store::open(scratch.0.clone(), 4096, Counters::new(), Versions::BUILT);
+    let file = Caches::form_file(&content);
+    let bytes = form_bytes(&content, FORM_OWN | FORM_BARE);
+    assert!(store.put(&file, &bytes));
+    store.list();
+    assert_eq!(
+        store.get(&file, |b| read_forms(b, &content)),
+        Some(FORM_OWN | FORM_BARE)
+    );
+    let missing = Caches::form_file(&digest(97));
+    let before_opens = store.file_opens.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(store.get(&missing, |b| read_forms(b, &digest(97))), None);
+    let after_opens = store.file_opens.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(
+        before_opens, after_opens,
+        "listed store skips absent -form file"
+    );
+
+    // Monotonic OR merge on the cache thread: disjoint single-bit writes combine, a stale subset
+    // write never downgrades an existing fuller mask, and merging into an old-generation marker
+    // survives subsequent tidy() passes without being overwritten by the old file.
+    let merge_scratch = Scratch::new("store-forms-merge");
+    let counters = Counters::new();
+    let caches = Caches::new(Some(&merge_scratch.0), 1000, &counters);
+    let merge_key = digest(17);
+    let merge_file = Caches::form_file(&merge_key);
+    caches.change(
+        crate::cache::Change::Write(merge_file.clone(), form_bytes(&merge_key, FORM_BARE)),
+        &counters,
+    );
+    assert_eq!(caches.forms(&merge_key), FORM_BARE);
+    // Push the single-bit marker into the old generation before merging the second bit.
+    let store = caches.store_for_test().expect("store");
+    let young_before = state(store).young;
+    for n in 0..8 {
+        assert!(store.put(&name(n), &[n as u8; 100]));
+    }
+    assert!(
+        state(store).young > young_before,
+        "generation rolled so -form marker is in old"
+    );
+    // Simulate a concurrent lookup on another thread queuing Left::Move for the old-gen marker
+    // right before the cache thread merges and writes the fuller mask to young.
+    assert_eq!(caches.forms(&merge_key), FORM_BARE);
+    caches.change(
+        crate::cache::Change::Write(merge_file.clone(), form_bytes(&merge_key, FORM_OWN)),
+        &counters,
+    );
+    while store.tidy() {}
+    assert_eq!(
+        caches.forms(&merge_key),
+        FORM_OWN | FORM_BARE,
+        "old-generation merge with OR survives concurrent Left::Move + tidy()"
+    );
+    let written_before = counters.metrics().cache_bytes_written;
+    caches.change(
+        crate::cache::Change::Write(merge_file.clone(), form_bytes(&merge_key, FORM_BARE)),
+        &counters,
+    );
+    assert_eq!(
+        caches.forms(&merge_key),
+        FORM_OWN | FORM_BARE,
+        "stale single-form write must not clear FORM_OWN"
+    );
+    assert_eq!(
+        counters.metrics().cache_bytes_written,
+        written_before,
+        "redundant -form write is skipped"
+    );
+}
+
+#[test]
 fn a_hit_in_old_moves_into_young_and_outlives_the_next_generation() {
     let scratch = Scratch::new("store-old");
     let store = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);

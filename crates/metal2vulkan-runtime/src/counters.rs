@@ -2698,7 +2698,8 @@ counted! {
     /// [`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)),
     /// met by a dispatch or a draw before a make of it had ended: one that waited for a
     /// `finish_pipeline` call still in the driver, or that made the pipeline itself where no call
-    /// had made it, or where the call's make had failed.
+    /// had made it (including the first cold draw of an uncompiled render-pass form when a
+    /// writable cache directory is set), or where the call's make had failed.
     first_use_unfinished_waits: u64 = FirstUseUnfinishedWaits,
     /// The nanoseconds of the [`first_use_unfinished_waits`](Self::first_use_unfinished_waits),
     /// in total.

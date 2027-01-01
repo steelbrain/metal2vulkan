@@ -7451,9 +7451,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   for a new workgroup size, threadgroup memory lengths, imageblock size or tiles), `first_use_line_waits` (a
   render content's line-class pipeline), `first_use_point_waits` (its point-class pipeline),
   `first_use_raster_waits` (its pipeline under the depth clip mode `Clamp` or the triangle fill
-  mode `Lines`), `first_use_unfinished_waits` (a state's main pipeline, compute or render,
-  before its `finish_pipeline` made it, and the pipeline of a render state drawn without the
-  colours its pass lacks, which no `finish_pipeline` makes) and `first_use_own_waits` (a kernel or
+  mode `Lines`), `first_use_unfinished_waits` (a state's main pipeline, compute or render, before
+  its `finish_pipeline` made it, the first cold draw of an uncompiled render-pass form when a
+  writable cache directory is set, and the pipeline of a render state drawn without the colours
+  its pass lacks, which no `finish_pipeline` makes) and `first_use_own_waits` (a kernel or
   a draw of the runtime's own: visibility results summed, a YCbCr attachment loaded or stored, a
   multisample texture copied to or from a buffer).
   `Counters::variant_makes(from)` answers the kept makes of
@@ -7478,7 +7479,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   create of the state's main pipelines is this call's, so a consumer can answer the program first
   and let the driver's compile run beside the program's own work. rt starts no standing thread for
   it: the consumer calls it on a thread of its own once it has answered (a render state's make on a
-  device without the attachment feedback loop uses one helper thread for its span, below). It makes each main pipeline
+  device without the attachment feedback loop that builds both forms uses one helper thread for its
+  span, below). It makes each main pipeline
   through the device's pipeline cache where it is neither made nor being made, so a second call
   makes nothing, and so does a call for a state with no main pipeline or for a kernel past the
   stage bound. One call after the first has something to make: once the device has its first
@@ -7547,12 +7549,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - Each lowering of a state's creation is one translation within its own 500 MiB ceiling, one
   after another, so the width of the consumer's creating threads multiplies the bound:
   creations on 4 threads at once hold at most 2 GiB of translation.
-- A make of a render content's `VkPipeline`s on a device without the attachment feedback loop (a
-  `finish_pipeline` call, or the draw that makes one) uses one more thread for its span: it makes
+- A make of a render content's `VkPipeline`s on a device without the attachment feedback loop that
+  builds both forms (without a writable cache directory, for mesh states, states reading indirect
+  command records, or pass-specific variants, or once prior draws have used both forms) uses one
+  more thread for its span: it makes
   the no inputs form's pipeline on one helper thread that lives only for that make, beside the own
   inputs form's on the calling thread. The helper runs driver creates only, no lowering, so no
   translation ceiling moves; there a consumer's creating threads run up to twice as many driver
-  creates at once. A device with the loop makes one form, on the calling thread alone.
+  creates at once. A device with the loop, or a single-form make, runs on the calling thread alone.
 - That ceiling is on the bytes a translation holds live, and the high-water of what it freed can
   stay resident under the process's allocator once it returns, which is the consumer's to return:
   on glibc 2.44, resident memory stayed within about 10 MiB of the live bytes while an attempt ran,
@@ -7673,7 +7677,10 @@ the lowerings from one device to the next:
   version or another content is a miss and is removed. A record naming a lowering the directory no
   longer holds is a miss too, counted (`Metrics::render_records_stale`): the state decodes,
   specializes and lowers as with no record, and keeps the record again. Records are written and
-  counted as lowerings are, within the cap below.
+  counted as lowerings are, within the cap below. A render content on a device without the
+  attachment feedback loop also keeps a 53-byte `<hex>-form` marker there once a draw uses its
+  non-default render-pass form, recording which form(s) it drew in so later sessions pre-warm only
+  those forms.
 - `ahead`: the names of the lowerings and records the last device used, in the order it first used
   them, at most 4,096, under a line of the translator's versions and a checksum. A list whose first
   line does not match, another version's or one cut short, is dropped whole (**Reading ahead**,
@@ -10471,13 +10478,21 @@ cache is answered compile-required on both.
   `floor::DriverBug::LayeredInputReads`: at Mesa 26.2.4 the fragments of every layer read layer 0
   of one. A fragment
   function that needs an `RGB10A8_2P_XR10` alpha input has only the own inputs form.
-  Every other render pipeline content makes its `VkPipeline`s against both forms of its
-  attachment formats and samples, each make of one form's making the other form's of the same
-  class and raster state, so `finish_pipeline` makes both forms' main pipelines and no draw makes
-  one a draw of the other form would not, and a draw takes the one of its pass's form: one
-  `VkPipeline` of each form serves every pass of those formats, as Vulkan's render pass
-  compatibility compares the subpass's attachment references by format and samples and ignores
-  their layouts, the load and store operations and, of one subpass, the resolves. A depth or
+  Every other render pipeline content can make its `VkPipeline`s against both forms of its
+  attachment formats and samples, and a draw takes the one of its pass's form: one `VkPipeline` of
+  each form serves every pass of those formats, as Vulkan's render pass compatibility compares the
+  subpass's attachment references by format and samples and ignores their layouts, the load and
+  store operations and, of one subpass, the resolves. Without a writable on-disk cache directory
+  (and for mesh states, states reading indirect command records, or pass-specific variants), each
+  make of one form makes the other form's of the same class and raster state, so `finish_pipeline`
+  makes both forms' main pipelines and no draw makes one a draw of the other form would not. With a
+  writable on-disk cache directory (`DeviceOptions::pipeline_cache_dir`), `finish_pipeline`
+  compiles only the device's default form (own inputs, or no inputs where
+  `DriverBug::InputAttachmentReads` separates stores on a pass with an in-place colour, no second
+  planes, no indirect command buffer support, and no colour fetches) until a draw uses the other
+  form, and each draw makes only its pass's form; once a draw uses the non-default form, the
+  observed form(s) are persisted under `renders/` so later runs pre-warm only those forms. A depth
+  or
   stencil format's aspect the pass does not attach is loaded, and stored with
   `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the last 256 render pass
   objects its passes began, each command buffer those its passes began until it retires, and the
@@ -10712,14 +10727,18 @@ cache is answered compile-required on both.
   loads its target, sets its state and draws once): a pass took 20,112 to 20,211 instructions
   against 15,874 to 15,880 (+27%). Most of it is the driver's render pass begin and end, 1,957
   and 1,132 instructions against dynamic rendering's 262 and 175. Lavapipe emulates render passes on dynamic rendering, so a driver
-  that implements them may cost otherwise; the UHD 630's figure is unmeasured. Each render
-  pipeline content makes every `VkPipeline` twice, one against each form's render pass object,
-  and a content whose fragment function reads a colour in place is translated twice, the second
-  time for the no inputs form: the second make and translation are compile time at each first
-  boot (both kept in the device's caches, so a later boot reads them), and the second pipeline's
-  memory lasts as long as the content. A make makes a state's two `VkPipeline`s at once, the no
-  inputs form's on one helper thread that lives only for the make (the creating threads, Compute
-  pipeline states), so a wait for it is the longer create's rather than the two creates' sum. On
+  that implements them may cost otherwise; the UHD 630's figure is unmeasured. Without a writable
+  cache directory (or once a content has drawn in both forms), a render pipeline content makes its
+  `VkPipeline` twice, one against each form's render pass object; with a writable cache directory,
+  a cold `finish_pipeline` compiles only the default form, so the first cold draw of an uncompiled
+  form pays one `first_use_unfinished_waits` compile before persisting the observed form(s) for
+  later runs. A content whose fragment function reads a colour in place is translated twice, the
+  second time for the no inputs form: that extra translation (and any second form's make) is
+  compile time at first boot (both kept in the device's caches, so a later boot reads them), and a
+  compiled pipeline's memory lasts as long as the content. When a make builds both forms, it builds
+  the two `VkPipeline`s at once, the no inputs form's on one helper thread that lives only for the
+  make (the creating threads, Compute pipeline states), so a wait for it is the longer create's
+  rather than the two creates' sum. On
   lavapipe through a driver shim that hides the loop, in states-only plays of a recorded stream
   with every cache empty and each state made on one thread, alternated, the longest state make
   (its creation and its `finish_pipeline`) took 445 and 454 ms against 555 and 539 ms with the
