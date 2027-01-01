@@ -459,20 +459,19 @@ const NATIVE: [&str; 4] = [
 ];
 
 /// Pulled decodes (every attribute fixed function takes pulled, `vertex_fetch_projection_for`)
-/// note the device's product: a normalized format's decode is the code times its maximum's reciprocal, and the
-/// function records `PrecisionNote::DeviceVertexConversion` wherever that misses Metal's fetch at
-/// some code, on `moltenvk-m3` too, whose fixed-function conversion is measured to be Metal's: read
-/// as a
-/// `float4`, 17 of the 19 normalized formats (all but `Int1010102Normalized`, whose 10-bit fields
-/// Metal computes as the product, and `UInt1010102Normalized`, whose decode is Metal's quotient),
-/// and read as a `half4`, the eight 16-bit ones. No other format records it.
+/// note the device's product where it can miss Metal's fetch: a normalized format's decode is one
+/// product that is Metal's value at every code but some of an unsigned 16-bit field, and the
+/// function records `PrecisionNote::DeviceVertexConversion` for those, on `moltenvk-m3` too, whose
+/// fixed-function conversion is measured to be Metal's: read as a `float4`, the four unsigned
+/// 16-bit formats of the 19 normalized ones, and read as a `half4`, the eight 16-bit ones. No other
+/// format records it.
 #[test]
 fn a_pulled_normalized_decode_notes_the_device_s_product() {
     let bc = fixture();
     let p = prof();
     let formats = float_readable();
     let stride = SLOT * formats.len() as u32;
-    for (entry, want) in [(TO_FLOAT4, 17), (TO_HALF4, 8)] {
+    for (entry, want) in [(TO_FLOAT4, 4), (TO_HALF4, 8)] {
         let mut noted = Vec::new();
         for (at, &format) in formats.iter().enumerate() {
             let step = VertexStepFunction::PerVertex;
@@ -493,6 +492,9 @@ fn a_pulled_normalized_decode_notes_the_device_s_product() {
         };
         assert!(noted.iter().all(normalized), "{entry}: {noted:?}");
         for exact in [
+            VertexFormat::UChar4Normalized,
+            VertexFormat::Char4Normalized,
+            VertexFormat::UChar4NormalizedBGRA,
             VertexFormat::Int1010102Normalized,
             VertexFormat::UInt1010102Normalized,
         ] {

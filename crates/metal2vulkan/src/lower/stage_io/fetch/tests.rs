@@ -588,9 +588,9 @@ fn normalized_encodings() -> Vec<(VertexFormat, Encoding)> {
         .collect()
 }
 
-/// A normalized decode is the device's product of the code and its maximum's reciprocal, an
-/// unsigned 10-bit field's of 1025 times its code: one `OpFMul` a component, with neither an
-/// integer division sequence (`OpUDiv`) nor an `OpFDiv`, a `Fma` or an `OpFAdd`.
+/// A normalized decode is the device's product of a multiple of the code ([`multiplier`]) and the
+/// reciprocal of that multiple of its maximum: one `OpFMul` a component, with neither an integer
+/// division sequence (`OpUDiv`) nor an `OpFDiv`, a `Fma` or an `OpFAdd`.
 #[test]
 fn a_normalized_decode_is_a_product_by_the_reciprocal() {
     let formats = normalized_encodings();
@@ -619,22 +619,95 @@ fn exact_quotient(c: i64, d: u32) -> f64 {
     f64::from(((c as f64 / f64::from(d)).max(-1.0)) as f32)
 }
 
-/// The decode's `f32` of code `c` over `d`: `float(c) · float(1 / d)`, rounded once, clamped to
-/// `-1`.
+/// The `f32` product of code `c` and the reciprocal of `d`, `float(c) · float(1 / d)`, rounded once,
+/// clamped to `-1`.
 fn product(c: i64, d: u32) -> f64 {
     f64::from(((c as f32) * (1.0 / d as f32)).max(-1.0))
 }
 
-/// The decode's one product gives every 10-bit code its correctly rounded quotient, the constant and
-/// the converted `1025 · c` exact, whether a device answers it as a product or as a multiply-add of
-/// zero. The sum of the code's products with two parts of `1 / 1023`, the first of 14 significant
-/// bits so that its product is exact, is that value too where the device keeps the two products,
-/// fused with the sum or not; where it joins them into one, by the parts' sum, the 24 codes the
-/// reciprocal product misses are missed, code 17 as Intel's Windows driver for the UHD Graphics 630
-/// (101.2140) answered it, under `NoContraction` on both.
+/// Every code of a normalized field of `bits` bits, and its largest.
+fn codes(bits: u8, signed: bool) -> (std::ops::RangeInclusive<i64>, u32) {
+    match signed {
+        true => {
+            let d = (1u32 << (bits - 1)) - 1;
+            (-i64::from(d) - 1..=i64::from(d), d)
+        }
+        false => {
+            let d = (1u32 << bits) - 1;
+            (0..=i64::from(d), d)
+        }
+    }
+}
+
+/// The decode's `f32` of code `c` of a field of `bits` bits: [`product`] of `m · c` and `m · d`, `m` the
+/// field's [`multiplier`].
+fn decoded(c: i64, bits: u8, signed: bool) -> f64 {
+    let m = multiplier(bits, signed);
+    product(i64::from(m) * c, m * codes(bits, signed).1)
+}
+
+/// The one product of each field that has a [`multiplier`] is the correctly rounded quotient at
+/// every code, whether a device answers it as a product or as a multiply-add of zero, where the
+/// product by the maximum's reciprocal misses some codes. The converted `m · c` is exact, and the
+/// constant lies nearer to `1 / (m · d)`, relatively, than any quotient lies to a midpoint between two
+/// `f32`s: the table of [`multiplier`]'s doc, whose bounds these are.
 #[test]
-fn one_product_gives_every_ten_bit_code_its_quotient_where_two_joined_do_not() {
-    let r = RECIPROCAL_OF_1023_TIMES_1025;
+fn one_product_gives_every_code_of_a_field_with_a_multiplier_its_quotient() {
+    for (bits, signed, missed, error, midpoint) in [
+        (8, false, 126, -40, -32),
+        (8, true, 16, -35, -32),
+        (10, false, 24, -40, -35),
+        (16, true, 1536, -45, -41),
+    ] {
+        let what = format!("{bits} bits, signed {signed}");
+        let (all, d) = codes(bits, signed);
+        let m = multiplier(bits, signed);
+        assert!(m > 1 && m * (d + 1) < 1 << 24, "{what}");
+        let r = 1.0 / (m * d) as f32;
+        // `r` and `m · d` have 24 bits each, so their product is exact in an `f64`.
+        let off = (f64::from(r) * f64::from(m * d) - 1.0).abs();
+        assert!(off < 1.01 * 2f64.powi(error), "{what}: off by {off:e}");
+        let mut misses = 0;
+        for c in all {
+            let want = exact_quotient(c, d);
+            let n = i64::from(m) * c;
+            assert_eq!(n as f32 as i64, n, "{what}: {c}");
+            assert_eq!(decoded(c, bits, signed), want, "{what}: {c}");
+            let fused = (n as f32).mul_add(r, 0.0).max(-1.0);
+            assert_eq!(f64::from(fused), want, "{what}: {c}");
+            misses += usize::from(product(c, d) != want);
+            // How far the quotient lies from the nearer midpoint beside its `f32`, which an `f64`
+            // tells: its error is within `2^-53`.
+            let q = c.unsigned_abs() as f64 / f64::from(d);
+            if c == 0 || q >= 1.0 {
+                continue;
+            }
+            let q32 = q as f32;
+            let below = f64::from(f32::from_bits(q32.to_bits() - 1));
+            let above = f64::from(f32::from_bits(q32.to_bits() + 1));
+            let q32 = f64::from(q32);
+            let nearest = (q - (q32 + below) / 2.0)
+                .abs()
+                .min((q - (q32 + above) / 2.0).abs());
+            assert!(
+                nearest / q > 0.99 * 2f64.powi(midpoint),
+                "{what}: {c} lies {:e} from a midpoint",
+                nearest / q
+            );
+        }
+        assert_eq!(misses, missed, "{what}");
+    }
+}
+
+/// The unsigned 10-bit field's constant is `2^-20 + 2^-40`. The sum of a code's products with two
+/// parts of `1 / 1023`, the first of 14 significant bits so that its product is exact, is the
+/// quotient too where the device keeps the two products, fused with the sum or not; where it joins
+/// them into one, by the parts' sum, the 24 codes the reciprocal product misses are missed, code 17
+/// as Intel's Windows driver for the UHD Graphics 630 (101.2140) answered it, under `NoContraction`
+/// on both.
+#[test]
+fn two_products_joined_miss_the_codes_one_product_gives_their_quotient() {
+    let r = 1.0f32 / (multiplier(10, false) * 1023) as f32;
     assert_eq!(f64::from(r), 2f64.powi(-20) + 2f64.powi(-40));
     let reciprocal = 1.0 / 1023.0f64;
     let hi = f32::from_bits((reciprocal as f32).to_bits() & !0x3FF);
@@ -642,10 +715,6 @@ fn one_product_gives_every_ten_bit_code_its_quotient_where_two_joined_do_not() {
     let mut missed = Vec::new();
     for c in 0..=1023u16 {
         let want = exact_quotient(i64::from(c), 1023);
-        let n = (1025 * u32::from(c)) as f32;
-        assert_eq!(f64::from(n), f64::from(1025 * u32::from(c)), "{c}");
-        assert_eq!(f64::from(n * r), want, "{c}");
-        assert_eq!(f64::from(n.mul_add(r, 0.0)), want, "{c}");
         let n = f32::from(c);
         assert_eq!(f64::from(n * hi + n * lo), want, "{c}");
         assert_eq!(f64::from(n.mul_add(hi, n * lo)), want, "{c}");
@@ -663,40 +732,84 @@ fn one_product_gives_every_ten_bit_code_its_quotient_where_two_joined_do_not() {
     assert_eq!((17.0 * (hi + lo)).to_bits(), 1_015_554_568);
 }
 
-/// Every byte decodes as UNORM8 / SNORM8 (and BGRA8's reordered UNORM8) to the reciprocal
-/// product, which is Metal's correctly rounded quotient but at 126 unsigned codes (one ulp high)
-/// and 16 signed ones (one ulp toward zero).
+/// Every byte decodes as UNORM8 / SNORM8 (and BGRA8's reordered UNORM8) to Metal's correctly rounded
+/// quotient, and so does every 16-bit signed code the reciprocal product misses, with the four
+/// at the ends of the range. An unsigned 16-bit code decodes to the reciprocal product, one ulp low
+/// at 512 codes, all of them here.
 #[test]
-fn every_normalized_byte_is_the_reciprocal_product() {
-    let data: Vec<u8> = (0..=255u8).collect();
-    for (format, signed, order) in [
-        (VertexFormat::UChar4Normalized, false, [0, 1, 2, 3]),
-        (VertexFormat::Char4Normalized, true, [0, 1, 2, 3]),
-        (VertexFormat::UChar4NormalizedBGRA, false, [2, 1, 0, 3]),
+fn every_byte_and_the_hard_16_bit_codes_decode_to_their_quotients() {
+    let bytes: Vec<i64> = (0..=255).collect();
+    // The codes the reciprocal product misses, and the range's ends, in whole elements.
+    let hard = |signed: bool| -> Vec<i64> {
+        let (all, d) = codes(16, signed);
+        let (first, last) = (*all.start(), *all.end());
+        let mut v: Vec<i64> = all
+            .filter(|&c| product(c, d) != exact_quotient(c, d))
+            .chain([first, first + 1, last - 1, last])
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v.resize(v.len().next_multiple_of(4), 0);
+        v
+    };
+    let (shorts, ushorts) = (hard(true), hard(false));
+    assert_eq!((shorts.len(), ushorts.len()), (1540, 516));
+    for (format, bits, signed, order, all) in [
+        (
+            VertexFormat::UChar4Normalized,
+            8u8,
+            false,
+            [0, 1, 2, 3],
+            &bytes,
+        ),
+        (VertexFormat::Char4Normalized, 8, true, [0, 1, 2, 3], &bytes),
+        (
+            VertexFormat::UChar4NormalizedBGRA,
+            8,
+            false,
+            [2, 1, 0, 3],
+            &bytes,
+        ),
+        (
+            VertexFormat::Short4Normalized,
+            16,
+            true,
+            [0, 1, 2, 3],
+            &shorts,
+        ),
+        (
+            VertexFormat::UShort4Normalized,
+            16,
+            false,
+            [0, 1, 2, 3],
+            &ushorts,
+        ),
     ] {
         let e = encoding(format).expect("encoding");
+        let width = usize::from(bits / 8);
+        let data: Vec<u8> = all
+            .iter()
+            .flat_map(|c| c.to_le_bytes()[..width].to_vec())
+            .collect();
         let m = module(e, float(4), Elem::Direct, 0);
-        for i in 0..64u32 {
-            let got = run(&m, &data, [i, 0, 4, 0], 4);
-            let want = order.map(|k| {
-                let b = data[4 * i as usize + k];
-                let c = if signed {
-                    i64::from(b as i8)
-                } else {
-                    i64::from(b)
+        for (i, element) in all.chunks(4).enumerate() {
+            let stride = 4 * width;
+            let got = run(&m, &data, [i as u32, 0, stride as u32, 0], 4);
+            let want = order.map(|k: usize| {
+                let c = match (bits, signed) {
+                    (8, true) => i64::from(element[k] as u8 as i8),
+                    _ => element[k],
                 };
-                product(c, if signed { 127 } else { 255 })
+                let d = codes(bits, signed).1;
+                match (bits, signed) {
+                    (16, false) => product(c, d),
+                    _ => exact_quotient(c, d),
+                }
             });
-            assert_eq!(want, reference(e, &data[4 * i as usize..]), "{format:?}");
+            assert_eq!(want, reference(e, &data[stride * i..]), "{format:?}");
             check_lanes(&format!("{format:?} element {i}"), float(4), &got, want);
         }
     }
-    let off = |codes: std::ops::RangeInclusive<i64>, d: u32| {
-        codes
-            .filter(|&c| product(c, d) != exact_quotient(c, d))
-            .count()
-    };
-    assert_eq!((off(0..=255, 255), off(-128..=127, 127)), (126, 16));
 }
 
 /// Every 10-bit and 2-bit code of the packed 10:10:10:2 formats decodes to Metal's value: a signed
@@ -753,14 +866,14 @@ fn every_ten_and_two_bit_code_decodes_as_metal_s() {
 
 /// `decode_notes` records `DeviceVertexConversion` for exactly the reads whose product misses
 /// Metal's fetch at some code, over every code of every normalized format's fields: into a
-/// `float`, every format but `Int1010102Normalized` (whose 10-bit fields Metal computes as the
-/// product) and `UInt1010102Normalized` (whose 10-bit fields decode to the quotient); into a `half`, the 16-bit formats alone, at codes 65455 and 65519 unsigned and
-/// -32759 and 32759 signed (Metal rounds the quotient once to `half`).
+/// `float`, the four unsigned 16-bit formats, at 512 codes; into a `half`, the eight 16-bit ones, at
+/// codes 65455 and 65519 unsigned and -32759 and 32759 signed (Metal rounds the quotient once to
+/// `half`).
 #[test]
 fn the_conversion_note_marks_the_reads_whose_product_misses_metal_s() {
-    let fields = |e: Encoding| -> Vec<(u32, bool)> {
+    let fields = |e: Encoding| -> Vec<(u8, bool)> {
         match e {
-            Encoding::Int { bits, signed, .. } => vec![(u32::from(bits), signed)],
+            Encoding::Int { bits, signed, .. } => vec![(bits, signed)],
             Encoding::Bgra8Unorm => vec![(8, false)],
             Encoding::Rgb10A2 { signed } => vec![(10, signed), (2, signed)],
             _ => unreachable!("{e:?} is not normalized"),
@@ -771,16 +884,9 @@ fn the_conversion_note_marks_the_reads_whose_product_misses_metal_s() {
     for (format, e) in normalized_encodings() {
         let mut misses = [Vec::new(), Vec::new()];
         for (bits, signed) in fields(e) {
-            let (lo, d) = match signed {
-                true => (-(1i64 << (bits - 1)), (1u32 << (bits - 1)) - 1),
-                false => (0, (1u32 << bits) - 1),
-            };
-            for c in lo..=i64::from(d) {
-                // An unsigned 10-bit field's decode is no product.
-                let ours = match (bits, signed) {
-                    (10, false) => exact_quotient(c, d),
-                    _ => product(c, d),
-                };
+            let (all, d) = codes(bits, signed);
+            for c in all {
+                let ours = decoded(c, bits, signed);
                 // Metal's `float`: the quotient, but a signed 10-bit field's product.
                 let metal = match e == (Encoding::Rgb10A2 { signed: true }) && bits == 10 {
                     true => product(c, d),
@@ -804,14 +910,15 @@ fn the_conversion_note_marks_the_reads_whose_product_misses_metal_s() {
             bits: 16, signed, ..
         } = e
         {
-            let codes = match signed {
+            let half_codes = match signed {
                 true => vec![-32759, 32759],
                 false => vec![65455, 65519],
             };
-            assert_eq!(misses[1], codes, "{format:?}");
+            assert_eq!(misses[1], half_codes, "{format:?}");
+            assert_eq!(misses[0].len(), if signed { 0 } else { 512 }, "{format:?}");
         }
     }
-    assert_eq!(noted, [17, 8]);
+    assert_eq!(noted, [4, 8]);
 }
 
 /// A `half` field's widening to a `float` or `half` parameter, and a `FloatRG11B10` field's (a

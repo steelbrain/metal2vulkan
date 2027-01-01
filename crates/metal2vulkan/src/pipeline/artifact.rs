@@ -627,10 +627,10 @@ pub enum PrecisionNote {
     /// channel, or 0.015 a 10-bit one, by replicating its bits. A float texel's NaN is the device's
     /// encoding, and a gathered or sampled denormal may be a zero.
     DeviceTexelConversion,
-    /// A vertex attribute of a normalized format, by fixed-function vertex input or by the shader's
-    /// product of the code and its maximum's reciprocal: within one `f32` ulp of Metal's correctly
-    /// rounded quotient, or one `half` ulp of a 16-bit format read as `half`. lavapipe's
-    /// per-instance fetch reads the most negative signed code unclamped, where Metal reads -1.
+    /// A vertex attribute of a normalized format by fixed-function vertex input, or of a 16-bit one
+    /// by the shader's product: within one `f32` ulp of Metal's correctly rounded quotient, or one
+    /// `half` ulp of a 16-bit format read as `half`. lavapipe's per-instance fetch reads the most
+    /// negative signed code unclamped, where Metal reads -1.
     DeviceVertexConversion,
     /// A `half` value rounded, widened or narrowed by the device's 16-bit conversion, or computed
     /// by its 16-bit instructions. Vulkan leaves the rounding's direction and 16-bit denormals to a
