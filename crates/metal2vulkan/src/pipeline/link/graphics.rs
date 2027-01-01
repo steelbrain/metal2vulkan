@@ -218,7 +218,7 @@ fn output_format(pf: metal::PixelFormat) -> metal::PixelFormat {
 /// identity domains' form), each such attachment
 /// checked as an input attachment of it is: the pipeline has it, its view holds Metal's channels
 /// or the codes the stage decodes: the UNORM codes of a `BGR10_XR`, `BGRA10_XR` or
-/// `RGB10A8_2P_XR10` attachment's bits, or a padded 10-bit format's raw words. A rotated format, a
+/// `RGB10A8_2P_XR10` attachment's bits, or a padded 10-bit format's raw words. A
 /// two-plane YCbCr format, a packed 10-bit code stream or another extended-range format held raw has
 /// no such view. Check too that its format's
 /// numeric class is the one the stage reads, else Metal's pipeline error.
@@ -243,20 +243,11 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
             let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
-        // The function reads a rotated attachment for its own blend alone (`HeldColor::blend`).
-        let blends = fs.is_some_and(|fs| fs.io.held(color).blend.is_some());
-        let cause = if metal::format::rotated_channels(pf) && !blends {
-            Some(FormatCause::RotatedRead)
-        } else if metal::format::ycbcr_renders(pf)
+        if metal::format::ycbcr_renders(pf)
             || metal::format::ycbcr_pass_refused(pf)
             || metal::format::packed_codes(pf)
         {
-            Some(FormatCause::VideoRead)
-        } else {
-            None
-        };
-        if let Some(cause) = cause {
-            let refused = Unsupported::format_use(cause);
+            let refused = Unsupported::format_use(FormatCause::VideoRead);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
         let own = match raw {

@@ -20,8 +20,9 @@
 //! attached is a shape that has been refused before, so what colour 1 holds afterwards is part of
 //! the recorded answer rather than a detail.
 //!
-//! Six cases: each format under each mask, three draw counts a case, and the `BGRA8Unorm` target
-//! under a mask of every channel made twice more, for shader writes as well and of an unknown
+//! Eight cases: each format under each mask, three draw counts a case; an `ARGB8Unorm` target, whose
+//! texel holds alpha, red, green and blue in that order, under both masks too; and the `BGRA8Unorm`
+//! target under a mask of every channel made twice more, for shader writes as well and of an unknown
 //! usage (usage 0, which Metal takes as every usage). Metal fetches a render target of any usage;
 //! a device that stores the format gives those two a storage view, which is another image to the
 //! driver (Vulkan's general layout its home), so they ask whether a fetch through such a target
@@ -138,7 +139,7 @@ fn red_alpha() -> ColorWriteMask {
     ColorWriteMask::RED.union(ColorWriteMask::ALPHA)
 }
 
-/// The suite's six cases: each of the two formats under each of the two masks, and the
+/// The suite's eight cases: each of the three formats under each of the two masks, and the
 /// `BGRA8Unorm` target under a mask of every channel made for shader writes and of an unknown
 /// usage.
 pub fn all() -> Vec<FetchOrdered> {
@@ -178,6 +179,20 @@ pub fn all() -> Vec<FetchOrdered> {
             format: PixelFormat::BGRA8Unorm,
             mask: ColorWriteMask::ALL,
             usage: Usage::Unknown,
+        },
+        // Row: none, core Metal
+        FetchOrdered {
+            name: "fetch-ordered-argb8unorm",
+            format: PixelFormat::ARGB8Unorm,
+            mask: ColorWriteMask::ALL,
+            usage: Usage::Read,
+        },
+        FetchOrdered {
+            // Row: none, core Metal
+            name: "fetch-ordered-argb8unorm-red-alpha",
+            format: PixelFormat::ARGB8Unorm,
+            mask: red_alpha(),
+            usage: Usage::Read,
         },
     ]
 }
@@ -473,6 +488,7 @@ mod tests {
         .map(|channel| mask.contains(channel));
         match format {
             PixelFormat::BGRA8Unorm => [b, g, r, a],
+            PixelFormat::ARGB8Unorm => [a, r, g, b],
             _ => [r, g, b, a],
         }
     }
@@ -547,6 +563,10 @@ mod tests {
             written(PixelFormat::RGBA8Unorm, mask),
             [true, false, false, true]
         );
+        assert_eq!(
+            written(PixelFormat::ARGB8Unorm, mask),
+            [true, true, false, false]
+        );
         let bgra = expected(PixelFormat::BGRA8Unorm, mask, 1);
         let rgba = expected(PixelFormat::RGBA8Unorm, mask, 1);
         assert_ne!(bgra, rgba);
@@ -574,20 +594,20 @@ mod tests {
         }
     }
 
-    /// The case's bookkeeping holds: six rows of distinct names whose targets fingerprint apart
-    /// where their usage does, the four read targets as they always have; each layout covers its
+    /// The case's bookkeeping holds: eight rows of distinct names whose targets fingerprint apart
+    /// where their usage does, the six read targets as they always have; each layout covers its
     /// target exactly, and colour 1's clear is the `half` codes the recording compares.
     #[test]
     fn the_cases_bookkeeping_holds() {
         let rows = all();
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 8);
         let names: BTreeSet<&str> = rows.iter().map(|row| row.name).collect();
         assert_eq!(names.len(), rows.len());
         let targets: BTreeSet<Vec<u8>> = rows.iter().map(|row| row.target_spec().words()).collect();
         assert_eq!(
             targets.len(),
-            4,
-            "two formats read, and BGRA8Unorm written and unknown"
+            5,
+            "three formats read, and BGRA8Unorm written and unknown"
         );
         for row in rows.iter().filter(|row| matches!(row.usage, Usage::Read)) {
             let plain = TargetSpec::read(row.format, [SIDE, SIDE]).shared();

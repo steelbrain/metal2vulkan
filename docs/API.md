@@ -1469,9 +1469,10 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   pixel, with the same note: the consumer reads the attachment's texture there and orders each
   fetching draw after the earlier draws of its pass. Linking refuses an attachment the read
   cannot take: none attached, or one of another numeric class than the read's
-  (`InvalidDescriptor` at the color attachment), or one of a rotated or Y'CbCr format, or a
-  bfloat or two-plane `_sRGB` one held raw (`Unsupported{Format}` naming `FormatCause::RotatedRead`,
-  `VideoRead` or `ExtendedRangeRead`). A read of a padded 10-bit attachment (`R10Unorm_X6`,
+  (`InvalidDescriptor` at the color attachment), or one of a Y'CbCr format, or a
+  bfloat or two-plane `_sRGB` one held raw (`Unsupported{Format}` naming `FormatCause::VideoRead`
+  or `ExtendedRangeRead`). A read of an `ARGB8Unorm` attachment gives Metal's channels, by the
+  element's view or, in place, by the function's own shuffle. A read of a padded 10-bit attachment (`R10Unorm_X6`,
   `RG10Unorm_X12`, their `_sRGB` twins and `RGB10A2Unorm_sRGB`) takes the raw words of its unsigned
   image, through an element or an input of `uint` texels, and decodes them, a missing channel `0` and
   a missing alpha `1`; it records `PrecisionNote::ExtendedRangeFetch` too. Metal's tile holds an attachment of

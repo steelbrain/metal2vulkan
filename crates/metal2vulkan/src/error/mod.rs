@@ -1024,9 +1024,6 @@ pub enum FormatCause {
     /// Alpha to coverage over such an attachment 0: Vulkan's coverage reads the output's alpha,
     /// which holds Metal's blue.
     RotatedCoverage,
-    /// A fragment function reads (`[[color(n)]]`) such an attachment, whose texels its view gives
-    /// in the image's order.
-    RotatedRead,
     /// A fragment function reads (`[[color(n)]]`) an attachment of a YCbCr format or of a packed
     /// 10-bit one (`R10Unorm_PACKED`, `RG10Unorm_PACKED`).
     VideoRead,

@@ -233,19 +233,6 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         cx.families.arith.converts(e.form);
         cx.families.stage_io.interface.hold(color).form = ColorForm::Raw(e);
     }
-    // The element of an image holding Metal's channels rotated (`ARGB8Unorm` in
-    // `R8G8B8A8_UNORM`) reads them in the image's order: a color input of one is not modelled.
-    // One holding Metal's alpha in red is read as Metal's alpha through its view.
-    if matches!(
-        held.form,
-        ColorForm::Rotated {
-            alpha_in_red: false,
-            ..
-        }
-    ) {
-        let refused = Unsupported::format_use(FormatCause::RotatedRead);
-        return Err(refused.at_attachment(Attachment::Color(color)).into());
-    }
     // Two reads of one attachment must agree on its numeric class (one element class).
     let known = &cx.families.fragment.colors;
     if known

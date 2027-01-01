@@ -2,10 +2,9 @@
 //! CoreAnimation composite of the x86 macOS guest (the owned fixture `engine/fbl_fetch_blend8`,
 //! under fast math): color 0 blended with one over one minus the source alpha for color and alpha,
 //! color 1 `RGBA16Float` of mask none, the function reading color 0. On every profile, a color
-//! input of an `ARGB8Unorm` attachment, whose input attachment would read its image's rotated
-//! channels, is refused `NotImplemented(Format)` at color 0. No GPU is used.
+//! input of an `ARGB8Unorm` attachment takes Metal's channels of its image's rotated ones. No GPU
+//! is used.
 
-use crate::error::{Attachment, Cause, Error, Feature, FormatCause};
 use crate::metal::{BlendFactor, ColorWriteMask, PixelFormat};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::link::RenderLinkInputs;
@@ -36,30 +35,36 @@ fn attachments(pf: PixelFormat) -> RenderLinkInputs {
     r
 }
 
-/// A color input of an `ARGB8Unorm` attachment, whose image holds Metal's channels rotated, on
-/// every committed profile: the input attachment would read the image's order, so the function's
-/// lowering refuses it `NotImplemented(Format)` at the attachment.
+/// A color input of an `ARGB8Unorm` attachment, whose image holds Metal's channels rotated, takes
+/// Metal's on every committed profile: through its element, whose view gives them, by the words of
+/// a read of an attachment that holds its channels in Metal's order, and in place by a shuffle of
+/// the input attachment's texel.
 #[test]
-fn a_color_input_of_a_rotated_attachment_is_refused() {
+fn a_color_input_of_a_rotated_attachment_takes_metals_channels() {
     let fast = assembled("fbl_fetch_blend8");
     let profiles = committed_profiles().expect("profiles");
+    let turned = |words: &[u32]| {
+        (crate::pipeline::testing::spirv_insts(words).into_iter())
+            .filter(|i| i[0] & 0xffff == crate::spv::Op::VectorShuffle as u32)
+            .any(|i| i.get(5..) == Some(&[1, 2, 3, 0]))
+    };
+    let mut in_place = 0;
     for (stem, p) in &profiles {
-        let inputs = fragment_inputs(&attachments(PixelFormat::ARGB8Unorm), p);
-        match compile_with(&fast, "fbl8_over_loaded", p, &inputs) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(
-                    (u.feature, u.cause),
-                    (
-                        Feature::Format,
-                        Some(Cause::Format(FormatCause::RotatedRead))
-                    ),
-                    "{stem}"
-                );
-                let at = u.location.as_ref().and_then(|l| l.attachment());
-                assert_eq!(at, Some(Attachment::Color(0)), "{stem}");
-            }
-            other => panic!("{stem}: {:?}", other.map(|_| ())),
+        let mut r = attachments(PixelFormat::ARGB8Unorm);
+        // Unblended: the read is the color input's alone.
+        (r.color_attachments[0].as_mut().expect("color 0")).blending_enabled = false;
+        let mut inputs = fragment_inputs(&r, p);
+        for placed in [false, true] {
+            inputs.input_attachments = match placed {
+                true => [(0, crate::pipeline::sym::SampledType::Float)].into(),
+                false => Default::default(),
+            };
+            let f = compile_with(&fast, "fbl8_over_loaded", p, &inputs)
+                .unwrap_or_else(|e| panic!("{stem}, in place {placed}: {e}"));
+            let reads = f.interface.in_place_colors.contains(&0);
+            assert_eq!(turned(&f.module.words), reads, "{stem}, in place {placed}");
+            in_place += usize::from(reads);
         }
     }
-    assert!(!profiles.is_empty());
+    assert!(!profiles.is_empty() && in_place > 0);
 }
