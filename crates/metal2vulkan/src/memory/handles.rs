@@ -559,6 +559,16 @@ pub(crate) fn null_or_undef(e: &Entry, v: Value) -> bool {
     )
 }
 
+/// Whether `v` is an undefined constant (`undef` or `poison`).
+pub(crate) fn undefined(e: &Entry, v: Value) -> bool {
+    use crate::air::ir::Const;
+    let Value::Const(c) = v else { return false };
+    matches!(
+        e.module.consts().get(c).map(|k| &k.value),
+        Some(Const::Undef | Const::Poison)
+    )
+}
+
 /// Whether `v` is a null handle: a null, `undef`, or `poison` pointer constant, or a handle whose
 /// only root is null (`get_null_texture`).
 pub(crate) fn is_null_handle(e: &Entry, mp: &MemoryPlan, v: Value) -> bool {
