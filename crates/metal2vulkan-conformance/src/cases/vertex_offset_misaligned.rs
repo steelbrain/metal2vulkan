@@ -1,5 +1,7 @@
 //! `vertex-offset-misaligned`: a vertex buffer bound at an offset that is no multiple of its
-//! attribute's alignment.
+//! attribute's alignment; and `vertex-offset-misaligned-indirect-state`, the same draws with states
+//! made for indirect command buffers (`supportIndirectCommandBuffers`), whose vertex function
+//! fetches its attributes itself on the runtime.
 //!
 //! One attribute at offset 0 of a layout of stride 4, of each format of `FETCHES`: components of
 //! 4, 2 and 1 bytes. `setVertexBuffer:offset:atIndex:` binds its buffer at 0 (the control), 1, 2 and
@@ -71,11 +73,12 @@ const ATTRIBUTES: [[VertexAttribute; 1]; FETCHES.len()] =
 const LAYOUTS: [VertexBufferLayout; 1] = [VertexBufferLayout::per_vertex(ATTRIBUTES_INDEX, 4)];
 
 /// The pipeline of fetch `at` of [`FETCHES`]: the fixture's vertex function, rasterization
-/// disabled.
-fn pipeline_spec(at: usize) -> RenderPipelineSpec<'static> {
+/// disabled, made for indirect command buffers where `indirect`.
+fn pipeline_spec(at: usize, indirect: bool) -> RenderPipelineSpec<'static> {
     let mut spec = RenderPipelineSpec::of(StageFunction::named(FIXTURE), None, &[]);
     spec.rasterization = false;
     spec.vertex_layout = Some(VertexLayout::new(&ATTRIBUTES[at], &LAYOUTS));
+    spec.support_indirect_command_buffers = indirect;
     spec
 }
 
@@ -114,12 +117,26 @@ fn pass(pipelines: [Handle; FETCHES.len()], out: Handle, attributes: Handle) -> 
     RenderPass::sized([1, 1]).drawing(steps)
 }
 
-/// The case.
-pub struct VertexOffsetMisaligned;
+/// The two cases.
+pub fn all() -> Vec<Box<dyn Case>> {
+    vec![
+        Box::new(VertexOffsetMisaligned { indirect: false }),
+        Box::new(VertexOffsetMisaligned { indirect: true }),
+    ]
+}
+
+/// The case of states made for indirect command buffers, or of plain ones.
+struct VertexOffsetMisaligned {
+    indirect: bool,
+}
 
 impl Case for VertexOffsetMisaligned {
     fn name(&self) -> &'static str {
-        "vertex-offset-misaligned"
+        match self.indirect {
+            false => "vertex-offset-misaligned",
+            // Row: Indirect command buffers (rendering), from Apple3
+            true => "vertex-offset-misaligned-indirect-state",
+        }
     }
 
     fn metal_source(&self) -> MetalSource {
@@ -135,7 +152,7 @@ impl Case for VertexOffsetMisaligned {
         for (at, (name, ..)) in FETCHES.iter().enumerate() {
             inputs.push(Input::bytes(
                 format!("render-pipeline:{name}"),
-                &pipeline_spec(at).words(),
+                &pipeline_spec(at, self.indirect).words(),
             ));
         }
         inputs.push(Input::bytes("buffer:attributes", &attribute_bytes()));
@@ -158,7 +175,7 @@ impl Case for VertexOffsetMisaligned {
             *pipeline = made(
                 sites,
                 &format!("pipeline/{}", FETCHES[at].0),
-                side.render_pipeline(library, &pipeline_spec(at)),
+                side.render_pipeline(library, &pipeline_spec(at, self.indirect)),
             )?;
         }
         let attributes = made(sites, "buffer:attributes", side.buffer(&attribute_bytes()))?;

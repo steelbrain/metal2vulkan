@@ -9088,9 +9088,9 @@ cache is answered compile-required on both.
     documents are silent, is rounded down to one, as an M3 Max rounds it for each attribute
     (`vertex-offset-misaligned`: components of 4, 2 and 1 bytes at a stride of 4); a layout of
     several component sizes is rounded to its largest. The offset of a buffer whose attributes the
-    shader fetches is rounded alike, but for a buffer the vertex function also takes as its
-    argument, one an indirect command binds and a patch's: a fetch there reads the bytes at the
-    offset itself.
+    shader fetches is rounded alike (`vertex-offset-misaligned-indirect-state`), but for a buffer
+    the vertex function also takes as its argument, one an indirect command binds and a patch's: a
+    fetch there reads the bytes at the offset itself.
 - The translator refuses these at creation, with `Error::Translation` naming what it needs. The
   first three are limits of the device's vertex input, so a state made for indirect command
   buffers (`supportIndirectCommandBuffers`), which fetches every attribute in the shader, is

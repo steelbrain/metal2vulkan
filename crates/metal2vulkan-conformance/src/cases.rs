@@ -790,7 +790,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         attribute_strides::all(),
         vertex_attribute_strides::all(),
         vertex_stride_binds::all(),
-        boxed([vertex_offset_misaligned::VertexOffsetMisaligned]),
+        vertex_offset_misaligned::all(),
         vertex_fetch_reach::all(),
         vertex_constant_step::all(),
         vertex_step_rate::all(),
