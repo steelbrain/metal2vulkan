@@ -3851,6 +3851,120 @@ fn a_module_of_opengl_s_front_end_names_its_language() {
     expect_abi(stated(&[gl, ("Metal", 1)]), AbiError::BadValue);
 }
 
+/// Apple's OpenGL renderer links functions of its own, in Metal 2.3 and with framebuffer fetch enabled,
+/// into a fragment function that takes a derivative, and the lists then state both compilers' answers.
+/// The module's one entry point is the program's, and so are the language and the option, in whatever
+/// order. That holds for such a module alone: without the data the renderer's code generator returns,
+/// without a stage function or with two, beside a kernel or a function called by pointer, or where
+/// OpenGL's languages or Metal's versions contradict each other, the lists are refused as elsewhere.
+#[test]
+fn a_program_the_opengl_renderer_linked_its_functions_into_is_opengl_s() {
+    struct Linked {
+        languages: &'static [(&'static str, u64)],
+        options: &'static [&'static str],
+        returned: usize,
+        stages: &'static [&'static str],
+    }
+    const GL: (&str, u64) = ("OpenGL GLSL", 1);
+    const PROGRAM: (&str, u64) = ("OpenGL Program", 1);
+    const METAL: (&str, u64) = ("Metal", 2);
+    const ON: &str = "air.compile.framebuffer_fetch_enable";
+    const OFF: &str = "air.compile.framebuffer_fetch_disable";
+    let of = |l: &Linked| {
+        module_with(|b| {
+            let languages: Vec<MdId> = (l.languages.iter())
+                .map(|&(name, major)| node(b, &[S(name), I(major), I(0), I(0)]))
+                .collect();
+            b.named_md("air.language_version", &languages);
+            let options: Vec<MdId> = l.options.iter().map(|&o| node(b, &[S(o)])).collect();
+            b.named_md("air.compile_options", &options);
+            let returned: Vec<MdId> = (0..l.returned)
+                .map(|_| node(b, &[S("gld.plugin_return_data"), S("")]))
+                .collect();
+            b.named_md("gld.plugin_info", &returned);
+            for (k, &stage) in l.stages.iter().enumerate() {
+                let void = b.void();
+                let f = entry_fn(b, &format!("entry{k}"), void, &[]);
+                let empty = node(b, &[]);
+                let n = node(b, &[F(f), N(empty), N(empty)]);
+                b.named_md(stage, &[n]);
+            }
+        })
+    };
+    let one = Version {
+        major: 1,
+        minor: 0,
+        patch: 0,
+    };
+    let linked = Linked {
+        languages: &[GL, METAL, METAL, METAL],
+        options: &[OFF, ON],
+        returned: 1,
+        stages: &["air.fragment"],
+    };
+    let accepted = |l: &Linked, language| {
+        let abi = of(l).unwrap();
+        assert_eq!(abi.language, Some(language));
+        assert_eq!(abi.compile.framebuffer_fetch, Some(false));
+    };
+    accepted(&linked, LanguageVersion::OpenGl(one));
+    let turned = Linked {
+        languages: &[METAL, GL, GL],
+        options: &[ON, OFF, ON],
+        stages: &["air.vertex"],
+        ..linked
+    };
+    accepted(&turned, LanguageVersion::OpenGl(one));
+    let assembled = Linked {
+        languages: &[PROGRAM, METAL],
+        ..linked
+    };
+    accepted(&assembled, LanguageVersion::OpenGlProgram(one));
+    let refused = [
+        Linked {
+            returned: 0,
+            ..linked
+        },
+        Linked {
+            stages: &[],
+            ..linked
+        },
+        Linked {
+            stages: &["air.vertex", "air.fragment"],
+            ..linked
+        },
+        Linked {
+            stages: &["air.fragment", "air.kernel"],
+            ..linked
+        },
+        Linked {
+            stages: &["air.kernel"],
+            ..linked
+        },
+        Linked {
+            languages: &[GL, METAL, ("Metal", 3)],
+            ..linked
+        },
+        Linked {
+            languages: &[GL, PROGRAM, METAL],
+            ..linked
+        },
+    ];
+    for l in &refused {
+        expect_abi(of(l), AbiError::BadValue);
+    }
+    // One compiler's answers are not two's: its option is still refused where it contradicts itself.
+    for languages in [&[GL, GL] as &'static [_], &[METAL]] {
+        expect_abi(
+            of(&Linked {
+                languages,
+                ..linked
+            }),
+            AbiError::BadValue,
+        );
+    }
+}
+
 /// The versions a module Metal links at run time merges from its modules repeat like its compile
 /// options, and so does a signature: a repeat states nothing new. A list of two values, or of
 /// none, is refused naming the list.
