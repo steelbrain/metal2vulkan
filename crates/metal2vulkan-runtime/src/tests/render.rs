@@ -680,12 +680,13 @@ mod on_device {
                 drop(made);
                 if let Some(names) = recorded {
                     // As the device keys its render contents: without the loop, under the input
-                    // attachments' variant.
+                    // attachments' variant, and under tile images where it reads colours by them.
                     let mut variant = VariantKey::new();
                     let capabilities = &device.core().capabilities;
                     if !capabilities.feedback_loop {
                         variant.input_attachments = capabilities.in_place_colors as u8;
                     }
+                    variant.tile_image_attachments = capabilities.tile_image_color_read;
                     let keys = (device.core().translator).render_variant_key(
                         &d,
                         &variant,
