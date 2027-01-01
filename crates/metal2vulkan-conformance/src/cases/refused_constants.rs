@@ -83,7 +83,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("threadgroup-pointers-that-may-be-null", nulls)
             .announcing(&[Degradation::ThreadPointerBits]),
         Scene::new("places-of-one-table-compared", places),
-        Scene::new("structs-of-many-numbers-returned", returned),
+        Scene::new("structs-of-many-numbers-returned", returned).costing(65),
     ]
 }
 

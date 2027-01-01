@@ -3408,14 +3408,22 @@ fn the_report_counts_the_verdicts_and_lays_out_the_matrix() {
 #[test]
 fn the_parts_of_a_selection_hold_each_case_once() {
     use crate::run::{part_named, part_of};
+    let alike = |_: &u32| 1;
+    let costs = |case: &u32| [1, 1, 9, 1, 1, 4, 1, 4, 1, 1, 1][*case as usize];
     for of in 1..=5 {
-        let mut all: Vec<u32> = (1..=of)
-            .flat_map(|part| part_of((0..11).collect(), (part, of)))
-            .collect();
-        all.sort_unstable();
-        assert_eq!(all, (0..11).collect::<Vec<_>>(), "{of} parts");
+        for cost in [&alike as &dyn Fn(&u32) -> u32, &costs] {
+            let mut all: Vec<u32> = (1..=of)
+                .flat_map(|part| part_of((0..11).collect(), (part, of), cost))
+                .collect();
+            all.sort_unstable();
+            assert_eq!(all, (0..11).collect::<Vec<_>>(), "{of} parts");
+        }
     }
-    assert_eq!(part_of(vec!['a', 'b', 'c'], (2, 2)), ['b']);
+    assert_eq!(part_of((0..11).collect(), (2, 3), alike), [1, 4, 7, 10]);
+    // 25 in all: 9, 8 and 8.
+    let part = |part| part_of((0..11).collect(), (part, 3), costs);
+    let parts = [vec![2], vec![0, 3, 5, 6, 9], vec![1, 4, 7, 8, 10]];
+    assert_eq!([part(1), part(2), part(3)], parts);
     assert_eq!(part_named("2/4"), Ok((2, 4)));
     for wrong in ["0/4", "5/4", "4", "", "/", "1/0", "a/b", "-1/2"] {
         assert!(part_named(wrong).is_err(), "{wrong}");
@@ -3426,14 +3434,15 @@ fn the_parts_of_a_selection_hold_each_case_once() {
 #[test]
 fn a_selection_goes_on_from_one_of_its_cases() {
     use crate::run::{from_on, part_of};
-    let part = || part_of(crate::cases::all(), (2, 3));
+    let of_3 = |part| part_of(crate::cases::all(), (part, 3), |case| case.cost());
+    let part = || of_3(2);
     let names = |cases: &[Box<dyn Case>]| -> Vec<String> {
         cases.iter().map(|case| case.name().to_owned()).collect()
     };
     let whole = names(&part());
     let rest = from_on(part(), &whole[4]).expect("a case of the part");
     assert_eq!(names(&rest), whole[4..]);
-    let other = crate::cases::all()[0].name().to_owned();
+    let other = of_3(1)[0].name().to_owned();
     let why = from_on(part(), &other).err().expect("a case of part 1");
     assert!(why.contains("no case of the selection"), "{why}");
 }

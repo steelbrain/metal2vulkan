@@ -22,6 +22,8 @@
 //! does not declare as an argument is stated past Metal's tables, a buffer from 31 on and a texture
 //! from 128 on, and is made resident and not bound.
 //!
+//! `cost`, on a case's first row, is what a run in parts deals the case out by ([`Case::cost`]).
+//!
 //! `why` says what a row's inputs are there to show, where the fixture's own comment does not. A
 //! case is one fixture, so a crash or a refusal names the shader; **to rerun a row that differs**,
 //! run its case alone, `conformance replay fixture-NAME`. The shader's source is the fixture's
@@ -215,6 +217,9 @@ struct Named {
     fixture: &'static str,
     entry: &'static str,
     row: &'static str,
+    /// How many common cases' time the case takes ([`Case::cost`]), stated on its first row where it
+    /// is many.
+    cost: Option<u32>,
 }
 
 /// One line of the list.
@@ -249,7 +254,7 @@ impl Row {
     fn stated(&self) -> Result<Value, String> {
         let mut row: Map<String, Value> =
             serde_json::from_str(self.line).map_err(|error| error.to_string())?;
-        for name in ["case", "fixture", "row", "why"] {
+        for name in ["case", "fixture", "row", "why", "cost"] {
             row.remove(name);
         }
         let mut dispatch = Map::new();
@@ -507,6 +512,10 @@ impl Case for FixturePrograms {
             .filter(|(_, cases)| cases.contains(&self.name()))
             .map(|(kind, _)| notice_allowance(kind.code()))
             .collect()
+    }
+
+    fn cost(&self) -> u32 {
+        self.rows[0].named.cost.unwrap_or(1)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

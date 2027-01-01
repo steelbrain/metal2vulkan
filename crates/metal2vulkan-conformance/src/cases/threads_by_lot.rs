@@ -47,12 +47,12 @@ pub fn all() -> Vec<ShaderPrograms> {
         },
         ShaderPrograms {
             name: "simd-groups-part-and-meet",
-            rows: || parted("shader_programs/simd_flow"),
+            rows: || parted("shader_programs/simd_flow", 11),
             allowances: noticed,
         },
         ShaderPrograms {
             name: "simd-groups-part-and-meet-without-optimization",
-            rows: || parted("shader_programs/simd_flow_o0"),
+            rows: || parted("shader_programs/simd_flow_o0", 4),
             allowances: noticed,
         },
     ]
@@ -151,12 +151,13 @@ const SHAPES: [(u32, u32); 6] = [(64, 32), (128, 64), (96, 64), (80, 40), (64, 6
 const LANES: u32 = 32;
 const KEPT: u32 = 4;
 
-fn parted(fixture: &'static str) -> Vec<Row> {
+fn parted(fixture: &'static str, cost: u32) -> Vec<Row> {
     let row = |(entries, (threads, group)): (&&'static [&'static str; 1], &(u32, u32))| {
         let lanes = threads.div_ceil(*group) * group.div_ceil(LANES) * LANES;
         Row::new(entries[0], fixture, *entries, *threads)
             .over([*threads, 1, 1], [*group, 1, 1])
             .buffers([answer(0, (lanes * KEPT) as usize, U32), given(1, GIVEN)])
+            .costing(cost)
     };
     (PARTED.iter().zip(SHAPES.iter().cycle()))
         .map(row)

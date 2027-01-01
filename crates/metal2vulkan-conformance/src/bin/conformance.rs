@@ -191,7 +191,7 @@ fn command() -> Result<bool, String> {
         println!("{} case(s) have a build there", cases.len());
     }
     if let Some(part) = part {
-        cases = run::part_of(cases, part);
+        cases = run::part_of(cases, part, |case| case.cost());
     }
     // Of the part, so that a run of one goes on with its own cases.
     if let Some(from) = from {

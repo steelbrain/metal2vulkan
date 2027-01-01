@@ -77,7 +77,7 @@ use metal2vulkan::metal::{
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
     vec![
-        Scene::new("passes-drawn-by-lot", |b| passes(b, false)),
+        Scene::new("passes-drawn-by-lot", |b| passes(b, false)).costing(45),
         // Row: Tessellation, from Apple3
         // Row: Indirect tessellation arguments, from Apple5
         Scene::new("passes-with-patches-drawn-by-lot", |b| passes(b, true)).announcing(&[

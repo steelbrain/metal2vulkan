@@ -82,6 +82,7 @@ fn rows() -> Vec<Row> {
                 Buffer::argument(args).at(3, 0),
             ])
             .threadgroup_memory(4 * WORDS * THREADS)
+            .costing(7)
     };
     HANDED.iter().map(row).collect()
 }

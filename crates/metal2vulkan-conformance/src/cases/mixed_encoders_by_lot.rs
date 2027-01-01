@@ -151,11 +151,13 @@ pub fn all() -> Vec<Scene> {
         Scene::new("mixed-encoders-over-three-queues-by-lot", |b| {
             commands(b, QUEUES)
         })
+        .costing(60)
         .announcing(FETCHES),
         // Row: none, core Metal
         Scene::new("mixed-encoders-in-places-behind-fences-by-lot", |b| {
             commands(b, PLACES)
         })
+        .costing(60)
         .announcing(FETCHES),
         // Row: none, core Metal
         Scene::new("mixed-encoders-of-tables-drawn-by-lot", |b| {

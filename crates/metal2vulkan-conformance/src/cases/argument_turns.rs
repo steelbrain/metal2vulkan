@@ -88,7 +88,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new(
             "argument-buffers-of-a-texture-over-a-heap-s-buffer",
             over_a_buffer,
-        ),
+        )
+        .costing(60),
         Scene::new("argument-buffers-that-write-a-texture-over-a-buffer", |b| {
             written_over_a_buffer(b, false, false)
         }),

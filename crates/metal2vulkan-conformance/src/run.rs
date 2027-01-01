@@ -48,10 +48,25 @@ pub fn part_named(text: &str) -> Result<(usize, usize), String> {
         .ok_or_else(|| format!("--part {text}: not K/N with K from 1 to N"))
 }
 
-/// The `part`-th of `of` parts of `cases`, the first being 1: every `of`-th case from that one on, so
-/// each case is in one part, and neighbours, often one family and as long as each other, are apart.
-pub fn part_of<T>(cases: Vec<T>, (part, of): (usize, usize)) -> Vec<T> {
-    cases.into_iter().skip(part - 1).step_by(of).collect()
+/// The `part`-th of `of` parts of `cases`, the first being 1, in the order of `cases`. Each case is in
+/// one part, and the parts cost about the same: the costliest case by `cost` ([`Case::cost`]) is dealt
+/// first, each to the part whose cases cost the least so far, the first of those. So of cases that
+/// cost alike every `of`-th goes to a part, and neighbours, often one family and as long as each
+/// other, are apart.
+pub fn part_of<T>(cases: Vec<T>, (part, of): (usize, usize), cost: impl Fn(&T) -> u32) -> Vec<T> {
+    let costs = Vec::from_iter(cases.iter().map(cost));
+    let mut dealt = Vec::from_iter(0..costs.len());
+    dealt.sort_by_key(|&at| std::cmp::Reverse(costs[at]));
+    let mut sums = vec![0; of];
+    let mut parts = vec![0; costs.len()];
+    for at in dealt {
+        let least = (0..of).min_by_key(|&part| sums[part]).unwrap_or(0);
+        sums[least] += u64::from(costs[at]);
+        parts[at] = least + 1;
+    }
+    (cases.into_iter().zip(parts))
+        .filter_map(|(case, own)| (own == part).then_some(case))
+        .collect()
 }
 
 /// The case named `from` and those behind it in `cases`.

@@ -268,7 +268,7 @@ impl Moves {
     }
 }
 
-/// Replays every [`PARTS`]th case from `part` on with its blocks moved.
+/// Replays the cases of the part `part` with their blocks moved.
 fn replayed_moved(part: usize) {
     let device = RtDevice::open(VENUE).unwrap_or_else(|why| panic!("{why}"));
     let lacks = match device.device().dma_buf_granule() {
@@ -336,5 +336,13 @@ parts!(
     part_4 = 4,
     part_5 = 5,
     part_6 = 6,
-    part_7 = 7
+    part_7 = 7,
+    part_8 = 8,
+    part_9 = 9,
+    part_10 = 10,
+    part_11 = 11,
+    part_12 = 12,
+    part_13 = 13,
+    part_14 = 14,
+    part_15 = 15
 );

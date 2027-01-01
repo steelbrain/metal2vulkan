@@ -4096,6 +4096,14 @@ pub trait Case {
         crate::run::RECORD_RUNS
     }
 
+    /// How many times a common case's time the case takes on a CPU device: what the runs that replay
+    /// the cases in parts deal them out by ([`crate::run::part_of`]). A common case takes a fifth of a
+    /// second on lavapipe with one thread, its shaders compiled. 1 is the default, and near enough for
+    /// a case of less than eight seconds there; one that takes longer states its cost.
+    fn cost(&self) -> u32 {
+        1
+    }
+
     /// Whether an `Err` of Metal's is an answer the case asks for, as where it asks which pipelines
     /// Metal makes. Everywhere else record mode takes one for a fault of the case's own Metal leg
     /// and writes no recording ([`crate::record::record`]).

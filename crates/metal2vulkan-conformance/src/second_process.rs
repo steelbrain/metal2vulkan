@@ -18,7 +18,7 @@ use std::path::Path;
 /// Names the directory to a test's second process.
 const DIRECTORY: &str = "M2V_CONFORMANCE_SECOND_PROCESS";
 
-/// Replays every [`PARTS`]th case from `part` on, on a device over `directory`: how many lowerings
+/// Replays the cases of the part `part` on a device over `directory`: how many lowerings
 /// it took from there, and what the replays came to.
 fn replayed_over(directory: &Path, part: usize, ledger: &[KnownGap]) -> (u64, Part) {
     let device = RtDevice::open_over(VENUE, Some(directory)).unwrap_or_else(|why| panic!("{why}"));
@@ -88,5 +88,13 @@ parts!(
     each_case_answers_as_metal_from_the_cache_of_another_process_4 = 4,
     each_case_answers_as_metal_from_the_cache_of_another_process_5 = 5,
     each_case_answers_as_metal_from_the_cache_of_another_process_6 = 6,
-    each_case_answers_as_metal_from_the_cache_of_another_process_7 = 7
+    each_case_answers_as_metal_from_the_cache_of_another_process_7 = 7,
+    each_case_answers_as_metal_from_the_cache_of_another_process_8 = 8,
+    each_case_answers_as_metal_from_the_cache_of_another_process_9 = 9,
+    each_case_answers_as_metal_from_the_cache_of_another_process_10 = 10,
+    each_case_answers_as_metal_from_the_cache_of_another_process_11 = 11,
+    each_case_answers_as_metal_from_the_cache_of_another_process_12 = 12,
+    each_case_answers_as_metal_from_the_cache_of_another_process_13 = 13,
+    each_case_answers_as_metal_from_the_cache_of_another_process_14 = 14,
+    each_case_answers_as_metal_from_the_cache_of_another_process_15 = 15
 );

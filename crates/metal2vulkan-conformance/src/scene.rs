@@ -46,6 +46,8 @@ pub struct Scene {
     pub notices: &'static [Degradation],
     /// The values another device may answer beside Metal's, each with what justifies it.
     pub alternatives: fn() -> Vec<Allowance>,
+    /// What a run in parts deals the scene out by ([`Case::cost`]).
+    pub cost: u32,
 }
 
 impl Scene {
@@ -56,7 +58,15 @@ impl Scene {
             build,
             notices: &[],
             alternatives: Vec::new,
+            cost: 1,
         }
+    }
+
+    /// The scene that takes as long as `cost` common cases ([`Case::cost`]).
+    #[must_use]
+    pub const fn costing(mut self, cost: u32) -> Self {
+        self.cost = cost;
+        self
     }
 
     /// The scene whose work announces `notices`.
@@ -121,6 +131,10 @@ impl Case for Scene {
             .map(|kind| crate::replay::notice_allowance(kind.code()))
             .chain((self.alternatives)())
             .collect()
+    }
+
+    fn cost(&self) -> u32 {
+        self.cost
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

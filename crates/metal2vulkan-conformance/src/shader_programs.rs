@@ -90,6 +90,8 @@ pub struct Row {
     threads: [u32; 3],
     /// The passes of a row that has several, in order; none for one whose kernels one pass runs.
     turns: Vec<Turn>,
+    /// How many common cases' time the row takes, where it takes more than one's ([`Case::cost`]).
+    cost: u32,
 }
 
 /// The stage whose function a turn runs.
@@ -215,6 +217,7 @@ impl Row {
             grid: [threads, 1, 1],
             threads: [threads, 1, 1],
             turns: Vec::new(),
+            cost: 0,
         }
     }
 
@@ -295,6 +298,12 @@ impl Row {
     /// The row over `grid` threads, in threadgroups of `threads`.
     pub fn over(mut self, grid: [u32; 3], threads: [u32; 3]) -> Self {
         (self.grid, self.threads) = (grid, threads);
+        self
+    }
+
+    /// The row that takes as long as `cost` common cases ([`Case::cost`]).
+    pub fn costing(mut self, cost: u32) -> Self {
+        self.cost = cost;
         self
     }
 
@@ -1288,6 +1297,10 @@ impl Case for ShaderPrograms {
             ));
         }
         Ok(inputs)
+    }
+
+    fn cost(&self) -> u32 {
+        (self.rows)().iter().map(|row| row.cost).sum::<u32>().max(1)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

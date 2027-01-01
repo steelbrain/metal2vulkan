@@ -43,10 +43,12 @@ pub fn all() -> Vec<Scene> {
         Scene::new("views-drawn-then-read-through-others", |b| {
             formats(b, Way::Draw)
         })
-        .announcing(&[Degradation::SnormMinimumKept]),
+        .announcing(&[Degradation::SnormMinimumKept])
+        .costing(45),
         Scene::new("views-written-then-read-through-others", |b| {
             formats(b, Way::Kernel)
-        }),
+        })
+        .costing(45),
         Scene::new("views-copied-into-then-read-through-others", |b| {
             formats(b, Way::Copy)
         }),

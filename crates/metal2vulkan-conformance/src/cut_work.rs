@@ -25,9 +25,10 @@
 //! A probe that writes its program out call by call has its passes cut and its encoders left as they
 //! are: what it asks is which of its own command buffers did what.
 //!
-//! The cases are spread over [`PARTS`] tests a way, each with a device of its own. A test names, on
-//! its output, each case it cut with how often, and each it kept whole with why. Where [`CASES`]
-//! names cases, these tests, `moved_blocks`' and `second_process`' replay those alone.
+//! The cases are spread over [`PARTS`] tests a way, which cost about the same ([`Case::cost`]), each
+//! with a device of its own. A test names, on its output, each case it cut with how often, and each it
+//! kept whole with why. Where [`CASES`] names cases, these tests, `moved_blocks`' and
+//! `second_process`' replay those alone.
 
 use crate::case::{Answer, Case, Failure};
 use crate::device::Venues;
@@ -36,6 +37,7 @@ use crate::part::Part;
 use crate::render::RenderStep;
 use crate::replay::{replay, ReplayError, Replayed};
 use crate::rt_side::{waited_for, RtDevice, RtSide, WAIT};
+use crate::run::part_of;
 use metal2vulkan_devtools::waits::{brought, process_cpu, HANGS};
 use metal2vulkan_runtime as rt;
 use std::cell::RefCell;
@@ -346,7 +348,7 @@ fn draws(step: &RenderStep) -> bool {
 }
 
 /// How many tests a way the cases are spread over.
-pub(crate) const PARTS: usize = 8;
+pub(crate) const PARTS: usize = 16;
 
 /// Names, comma-separated, the cases these tests replay alone: new ones, ahead of a run of them all.
 const CASES: &str = "M2V_CONFORMANCE_CASES";
@@ -363,9 +365,15 @@ pub(crate) fn named() -> Option<Vec<String>> {
     Some(named)
 }
 
-/// Every [`PARTS`]th case from the place `part` on, with its place of all, of those that [`CASES`]
-/// names where it does, but for each that `ledger` keeps off `device`, whose driver ends the process
-/// in it ([`known_gaps::ending`]).
+/// The cases of the part `part` of [`PARTS`], each with its place of all.
+fn of_part(part: usize) -> Vec<(usize, Box<dyn Case>)> {
+    let cases = Vec::from_iter(crate::cases::all().into_iter().enumerate());
+    part_of(cases, (part + 1, PARTS), |(_, case)| case.cost())
+}
+
+/// The cases of the part `part` of [`PARTS`], each with its place of all ([`of_part`]), of those that
+/// [`CASES`] names where it does, but for each that `ledger` keeps off `device`, whose driver ends the
+/// process in it ([`known_gaps::ending`]).
 pub(crate) fn cases_of<'a>(
     part: usize,
     ledger: &'a [KnownGap],
@@ -388,10 +396,7 @@ pub(crate) fn cases_of<'a>(
             asked
         })
     };
-    let cases = crate::cases::all().into_iter().enumerate();
-    cases
-        .skip(part)
-        .step_by(PARTS)
+    (of_part(part).into_iter())
         .filter(move |(_, case)| asked(case.as_ref()) && !kept_off(case.as_ref()))
 }
 
@@ -435,7 +440,7 @@ pub(crate) fn goes_on() {
     });
 }
 
-/// Replays every [`PARTS`]th case of the part `part` from place `from` on, cut `ahead` of what that
+/// Replays the cases of the part `part` from place `from` on, cut `ahead` of what that
 /// names, on a device of its own.
 fn replays(ahead: Ahead, part: usize, from: usize, tell: &mpsc::Sender<Told>) {
     TELLS.set(Some(tell.clone()));
@@ -561,7 +566,15 @@ parts!(
     part_4 = 4,
     part_5 = 5,
     part_6 = 6,
-    part_7 = 7
+    part_7 = 7,
+    part_8 = 8,
+    part_9 = 9,
+    part_10 = 10,
+    part_11 = 11,
+    part_12 = 12,
+    part_13 = 13,
+    part_14 = 14,
+    part_15 = 15
 );
 parts!(
     each_case_answers_as_metal_with_its_passes_cut_ahead_of_each_step,
@@ -573,7 +586,15 @@ parts!(
     part_4 = 4,
     part_5 = 5,
     part_6 = 6,
-    part_7 = 7
+    part_7 = 7,
+    part_8 = 8,
+    part_9 = 9,
+    part_10 = 10,
+    part_11 = 11,
+    part_12 = 12,
+    part_13 = 13,
+    part_14 = 14,
+    part_15 = 15
 );
 parts!(
     each_case_answers_as_metal_with_each_encoder_in_a_command_buffer_of_its_own,
@@ -585,7 +606,15 @@ parts!(
     part_4 = 4,
     part_5 = 5,
     part_6 = 6,
-    part_7 = 7
+    part_7 = 7,
+    part_8 = 8,
+    part_9 = 9,
+    part_10 = 10,
+    part_11 = 11,
+    part_12 = 12,
+    part_13 = 13,
+    part_14 = 14,
+    part_15 = 15
 );
 parts!(
     each_case_answers_as_metal_with_its_work_encoded_on_another_thread,
@@ -597,7 +626,15 @@ parts!(
     part_4 = 4,
     part_5 = 5,
     part_6 = 6,
-    part_7 = 7
+    part_7 = 7,
+    part_8 = 8,
+    part_9 = 9,
+    part_10 = 10,
+    part_11 = 11,
+    part_12 = 12,
+    part_13 = 13,
+    part_14 = 14,
+    part_15 = 15
 );
 
 #[cfg(test)]
@@ -610,6 +647,22 @@ mod tests {
     use crate::scene::{on_side, Bench};
     use crate::transcript::Sites;
     use metal2vulkan::metal::{IndirectCommandType, PixelFormat};
+
+    /// Each case is in one part, and no part costs more than another by more than a common case: one
+    /// that did would hold a case that costs more than a part should, and there are too few.
+    #[test]
+    fn the_parts_hold_each_case_once_and_cost_alike() {
+        let (mut places, mut costs) = (Vec::new(), Vec::new());
+        for part in 0..PARTS {
+            let cases = of_part(part);
+            costs.push(cases.iter().map(|(_, case)| case.cost()).sum::<u32>());
+            places.extend(cases.into_iter().map(|(at, _)| at));
+        }
+        places.sort_unstable();
+        assert_eq!(places, Vec::from_iter(0..crate::cases::all().len()));
+        let (least, most) = (costs.iter().min(), costs.iter().max());
+        assert!(most.unwrap() - least.unwrap() <= 1, "{costs:?}");
+    }
 
     /// A list of two executions around a pass that draws. Behind them it encodes what they run: a
     /// dispatch of `size` threads a threadgroup and one of one more, past what any device takes,
