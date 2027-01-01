@@ -1130,8 +1130,12 @@ fn unpack(fb: &mut FunctionBuilder<'_>, words: V, of: Place) -> BResult<()> {
             let other = infill.of(fb, 1)?;
             Ok(ArmEnd::FallThrough(vec![other.0]))
         });
-        let same: ArmFn<'_, ()> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![first.0])));
-        let merged = fb.if_(&mut (), two.0, other, Some(same))?;
+        // No channel of a block of one plane takes the second plane's weight: `second` holds
+        // nowhere there. The arm gives 0 and not `first`, which the choice below ends in too, as a
+        // driver compiles `a ? (b ? y : x) : x` into a wrong value.
+        let none = put(fb, 0)?;
+        let none: ArmFn<'_, ()> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![none.0])));
+        let merged = fb.if_(&mut (), two.0, other, Some(none))?;
         let other = merged.0.into_iter().next().map_or(first, V);
         let weight = put(fb, pick(second, four(other), four(first)))?;
         let part = parts.at(fb, [s, t])?;
