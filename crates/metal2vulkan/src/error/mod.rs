@@ -1018,10 +1018,9 @@ pub enum FormatCause {
     /// makes the pipeline, but no texture of the format with more than one sample, so none could
     /// draw into one.
     TwoPlaneSamples,
-    /// A blend no Vulkan state gives on an attachment whose image holds Metal's channels rotated
-    /// (`ARGB8Unorm`): Metal's destination alpha in a color factor, the saturated source alpha, the
-    /// blend color's red, green or blue, different color and alpha operations, or a factor of the
-    /// function's own second output beside one the rotation needs.
+    /// A blend neither a Vulkan state nor the fragment function gives on an attachment whose image
+    /// holds Metal's channels rotated (`ARGB8Unorm`): a factor of the function's own second output
+    /// beside one the rotation needs.
     RotatedBlend,
     /// Alpha to coverage over such an attachment 0: Vulkan's coverage reads the output's alpha,
     /// which holds Metal's blue.
@@ -1039,7 +1038,8 @@ pub enum FormatCause {
     /// A blend of a 32-bit float attachment without native blending that the fragment function
     /// does not compute: a factor of the blend colour or of a second output.
     FloatBlend,
-    /// The RGBX blend factors cannot preserve both source alpha and the copy of green in X.
+    /// A blend of an RGBX attachment by a factor of the function's own second output: Vulkan's
+    /// factors would read it beside the source's alpha, which the X of the image does not hold.
     XChannelBlend,
     /// Alpha to coverage over attachment 0 rendered into through an RGBX format
     /// (`metal::format::x_channel_renders`): its fourth output channel holds green, where coverage

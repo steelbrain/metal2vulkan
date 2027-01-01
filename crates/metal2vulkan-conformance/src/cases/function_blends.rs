@@ -14,6 +14,11 @@
 //!   addition of the source times its alpha and that alone, and `ARGB8Unorm` under a destination
 //!   weighed by the blend color's alpha: at the same places.
 //!
+//! - `blends-no-vulkan-state-gives`: the same three formats under equations no Vulkan factor reads
+//!   of their images: by the target's alpha, by one minus it and by the saturated source alpha, by
+//!   another operation of the alpha than of the color, and by the encoder's blend color, alone and
+//!   beside another target that reads it.
+//!
 //! - `two-plane-blends-in-the-function`: `RGB10A8_2P_XR10`, whose alpha lies in an image of its
 //!   own, under equations of the color that weigh by the destination alpha, by the source's color,
 //!   by the destination's either way about, by the encoder's blend color and that subtract the
@@ -23,7 +28,8 @@
 //! Each row draws twice over a cleared target, so the second draw blends what the first stored.
 //! Each texel has a source of its own a draw, whose channels are thirds, or numbers of whole codes,
 //! of which one draw of the two takes only 0 and 1 where they are factors. So every answer, the
-//! first draw's among them, is a whole code, and nothing rests on how a GPU or Metal's tile rounds.
+//! first draw's among them, is a whole code but for the device's own `float`: a Radeon stores two
+//! bytes of `ARGB8Unorm/under` a code below Metal's.
 //! No row draws two fragments of one draw over each other: a device that reads the attachment
 //! without an order among them blends the later over what stood before the earlier (the runtime's
 //! known gaps).
@@ -59,6 +65,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Degradation::RotatedBlendRounding,
         Degradation::UnorderedFetchWithinDraw,
     ];
+    // Row: none, core Metal
+    let equations = Scene::new("blends-no-vulkan-state-gives", equations);
     let planes = Scene::new("two-plane-blends-in-the-function", planes);
     const PLANES: &[Degradation] = &[
         Degradation::ExtendedRangeBlend,
@@ -68,6 +76,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     vec![
         Box::new(beside.announcing(EXTENDED)),
         Box::new(alphas.announcing(ALPHAS)),
+        Box::new(equations.announcing(ALPHAS)),
         Box::new(planes.announcing(PLANES)),
     ]
 }
@@ -89,8 +98,11 @@ const HALF_UNDER: [f64; 4] = [0.5, 1.25, 0.25, 0.5];
 /// The clear of an `RGB10A8_2P_XR10` target: [`UNDER`]'s colors, opaque.
 const OPAQUE_UNDER: [f64; 4] = [UNDER[0], UNDER[1], UNDER[2], 1.0];
 
-/// The encoder's blend color of a draw into an `RGB10A8_2P_XR10` target.
+/// The encoder's blend color of a draw into any target but an `RGBX16Float` one.
 const BLEND_COLOR: [f32; 4] = [1.0 / 3.0, 2.0 / 3.0, 1.0 / 3.0, 1.0];
+
+/// The encoder's blend color of a draw into an `RGBX16Float` target, whose products a `half` holds.
+const FOURTHS_COLOR: [f32; 4] = [0.25, 0.5, 0.75, 0.5];
 
 /// A blend of the family: a name, the color's equation and the alpha's, which adds, and its
 /// sources.
@@ -250,10 +262,12 @@ fn row(
         });
         let spec = RenderPipelineSpec::new(vertex, fragment, &colors);
         let mut steps = vec![RenderStep::Pipeline(b.pipeline(fixture, &spec)?)];
-        let by_constant = |&(format, _): &(PixelFormat, Mixing)| {
-            matches!(format, PixelFormat::RGB10A82PXR10 | PixelFormat::ARGB8Unorm)
-        };
-        if targets.iter().flatten().any(by_constant) {
+        let of = |wanted| (targets.iter().flatten()).any(|&(format, _)| format == wanted);
+        let by_constant = [PixelFormat::RGB10A82PXR10, PixelFormat::ARGB8Unorm];
+        if of(PixelFormat::RGBX16Float) {
+            let color = BlendColorChannels::new(FOURTHS_COLOR);
+            steps.push(RenderStep::BlendColor(color));
+        } else if by_constant.into_iter().any(of) || of(PixelFormat::RGBX8Unorm) {
             steps.push(RenderStep::BlendColor(BlendColorChannels::new(BLEND_COLOR)));
         }
         // The width of a row of colors, and the one sample of a pixel.
@@ -385,6 +399,49 @@ fn alphas(b: &mut Bench<'_>) {
         let two = [of(STRAIGHT), of(OVER)];
         row(OVER, "both-of-its-format", WRITES_BOTH, two);
     }
+}
+
+/// Equations of the color that weigh by what no Vulkan factor reads of these images.
+fn equations(b: &mut Bench<'_>) {
+    use BlendFactor as F;
+    use PixelFormat::{ARGB8Unorm, RGBA8Unorm, RGBX16Float, RGBX8Unorm};
+    let ninths = Colors::Ninths;
+    let mixing = |name, seed, factors, colors| Mixing {
+        name,
+        factors: [factors; 2],
+        operation: BlendOperation::Add,
+        sources: Sources { seed, colors },
+    };
+    let saturated = (F::SourceAlphaSaturated, F::One);
+    let fade = (F::BlendColor, F::OneMinusBlendColor);
+    let largest = Mixing {
+        operation: BlendOperation::Max,
+        ..mixing("largest-of-colors", 811, (F::One, F::One), ninths)
+    };
+    let faded = mixing("faded", 58, fade, ninths);
+    for mixing in [
+        mixing("by-its-alpha", 19, (F::DestinationAlpha, F::Zero), ninths),
+        mixing("under", 233, (F::OneMinusDestinationAlpha, F::One), ninths),
+        mixing("saturated", 377, saturated, ninths),
+        largest,
+    ] {
+        let name = format!("ARGB8Unorm/{}", mixing.name);
+        row(b, &name, WRITES_0, [Some((ARGB8Unorm, mixing)), None]);
+    }
+    let two = [ARGB8Unorm, RGBA8Unorm].map(|format| Some((format, faded)));
+    row(b, "ARGB8Unorm/faded/beside-a-fade", WRITES_BOTH, two);
+    for (format, colors) in [(RGBX8Unorm, ninths), (RGBX16Float, Colors::Fourths)] {
+        let faded = Some((format, from("faded", faded, colors)));
+        for (place, writes, targets) in [
+            ("first-alone", WRITES_0, [faded, None]),
+            ("second-of-two", WRITES_BOTH, [None, faded]),
+        ] {
+            row(b, &format!("{format:?}/faded/{place}"), writes, targets);
+        }
+    }
+    let floats = mixing("saturated", 377, saturated, Colors::Fourths);
+    let into = [Some((RGBX16Float, floats)), None];
+    row(b, "RGBX16Float/saturated", WRITES_0, into);
 }
 
 /// Emit at `name` what a kernel reads of each texel of `target`, whose color and alpha lie in two

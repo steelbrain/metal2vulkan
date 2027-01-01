@@ -1508,12 +1508,12 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   texel no draw covers stays: the runtime README's known gaps of textures); a mask of
   alpha alone writes nothing. A blend reads destination alpha as one. Where it needs source
   alpha, a second output supplies it (`dualSrcBlend`) at color 0 of a function that writes no other
-  attachment, and elsewhere the function blends in its place (`HeldColor::blend`). An output of fewer
-  than four components is the descriptor's error, as Metal makes no pipeline of it. A read of the
-  attachment gives alpha one: the element's view holds one there, and a read in place puts one over
-  X. The translator refuses a blend by the blend color's channels,
-  by a second output of the function's own or, on the two float formats, by the saturated source
-  alpha (`FormatCause::XChannelBlend`), alpha to coverage over color 0
+  attachment, and elsewhere the function blends in its place (`HeldColor::blend`), as it does by the
+  blend color's channels and, on the two float formats, by the saturated source alpha. An output of
+  fewer than four components is the descriptor's error, as Metal makes no pipeline of it. A read of
+  the attachment gives alpha one: the element's view holds one there, and a read in place puts one
+  over X. The translator refuses a blend by a second output of the function's own
+  (`FormatCause::XChannelBlend`), alpha to coverage over color 0
   (`FormatCause::XChannelCoverage`) and a logic operation (`PrivateRenderState(LogicOperation)`).
   `alphaToOneEnabled` over a color attachment 0 whose image does not hold Metal's alpha as its own
   alpha (an extended-range format, a word attachment with an alpha field, `ARGB8Unorm`, `A8Unorm`

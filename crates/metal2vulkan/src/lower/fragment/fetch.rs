@@ -17,12 +17,12 @@
 //! depth planes of a 3D texture it holds a 3D view (`LoweringInputs::volume_fetches`), read at the
 //! pass's first plane, which the consumer pushes with the element, and the `Layer` past it.
 //!
-//! **Writes over the texel.** A write no Vulkan blend or write mask gives would be computed by the
-//! function over an ordered read of the attachment, which is not built: a padded extended-range
-//! attachment's blend (`FormatCause::ExtendedRangeBlend`), a write of some of the codes one word of
-//! such an attachment holds (`FormatCause::ExtendedRangeMask`), and a blend no Vulkan state gives on
-//! an attachment held with its channels rotated (`FormatCause::RotatedBlend`) are refused on every
-//! device; so is a private logic operation the device lacks (`pipeline::private_state`).
+//! **Writes over the texel.** The function computes some blends that no Vulkan state gives
+//! (`lower::stage_io::function_blend`, `lower::stage_io::extended_unorm_color`). Two other writes
+//! over a read of the attachment are not built, and refused on every device: a padded
+//! extended-range attachment's blend (`FormatCause::ExtendedRangeBlend`) and a write of some of the
+//! codes one word of such an attachment holds (`FormatCause::ExtendedRangeMask`); so is a private
+//! logic operation the device lacks (`pipeline::private_state`).
 //!
 //! **Per sample**. Metal runs a function that reads a color attachment of a multisampled pass once
 //! per covered sample, reading its own sample, in draw order per sample, with `[[position]]`'s x

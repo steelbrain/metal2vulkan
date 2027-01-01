@@ -370,6 +370,15 @@ impl RotatedTarget {
                         .all(|f| matches!(f, F::Zero | F::One))
             })
     }
+
+    /// Whether the state's color blend weighs by the destination's alpha, which the rotated target
+    /// holds where no Vulkan factor of the color reads it.
+    fn weighs_destination_alpha(&self) -> bool {
+        use BlendFactor as F;
+        let of = |f| matches!(f, F::DestinationAlpha | F::OneMinusDestinationAlpha);
+        (self.state.blend)
+            .is_some_and(|[(source, destination, _), _]| of(source) || of(destination))
+    }
 }
 
 /// The buffers and library every format's leg shares, made once before either leg runs.
@@ -509,11 +518,14 @@ impl Case for RotatedTarget {
 
     fn allowances(&self) -> Vec<Allowance> {
         // A blend not exact by construction announces its rounding on the `ARGB8Unorm` target
-        // (`rotated-blend-rounding`). A declaration of the notices site alone: every texel
-        // compares exactly.
-        (self.rounds())
-            .then(|| crate::replay::notice_allowance(Degradation::RotatedBlendRounding.code()))
-            .into_iter()
+        // (`rotated-blend-rounding`), and one of the color by the destination's alpha is the
+        // fragment function's, over a read ordered between draws alone. A declaration of the
+        // notices site alone: every texel compares exactly.
+        let rounding = self.rounds().then_some(Degradation::RotatedBlendRounding);
+        let read =
+            (self.weighs_destination_alpha()).then_some(Degradation::UnorderedFetchWithinDraw);
+        (rounding.into_iter().chain(read))
+            .map(|kind| crate::replay::notice_allowance(kind.code()))
             .collect()
     }
 

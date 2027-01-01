@@ -876,9 +876,9 @@ pub struct HeldColor {
     pub factors: Option<[FactorLane; 4]>,
     /// The blend the function computes itself at a [`ColorForm::Rotated`] or
     /// [`ColorForm::XChannel`] attachment whose Vulkan blend would read
-    /// [`factors`](Self::factors) where the pipeline has no room for a second output: past color 0,
-    /// or beside another attachment the function writes (`lower::stage_io::function_blend`). Vulkan
-    /// then blends nothing there.
+    /// [`factors`](Self::factors) where the pipeline has no room for a second output, past color 0
+    /// or beside another attachment the function writes, and one whose equation no Vulkan state
+    /// gives over the image (`lower::stage_io::function_blend`). Vulkan then blends nothing there.
     #[cfg_attr(feature = "serde", serde(default))]
     pub blend: Option<FunctionBlend>,
 }

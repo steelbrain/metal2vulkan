@@ -4476,7 +4476,12 @@ same colour with the larger mantissas.
   through the attachment feedback loop, where overlapping fragments of one draw have no order, else
   in rasterization order; a device with neither refuses the state, naming `FramebufferFetch`. It is
   computed in the device's `float`, so a channel may lie a code from Metal's
-  (`PrecisionNote::DeviceArithmetic`, `PrecisionNote::RotatedBlendRounding`).
+  (`PrecisionNote::DeviceArithmetic`, `PrecisionNote::RotatedBlendRounding`). So is, at every
+  attachment, a blend no Vulkan state gives over such an image: into `ARGB8Unorm` by the
+  destination's alpha in a colour factor, by the saturated source alpha, by another operation of the
+  alpha than of the colour, and by the blend colour beside an attachment that reads it in its own
+  order; into the RGBX formats by the blend colour's channels, and into the two float ones by the
+  saturated source alpha.
 - On `BGRA10_XR` a blend that would take a second output for a destination factor (the
   source's colour or alpha, or one minus either) also runs in the fragment function without
   `dualSrcBlend`, and on every device at an attachment other than 0 or beside another written one,
@@ -11018,23 +11023,21 @@ cache is answered compile-required on both.
   reaches a fetching draw as translated: each colour input their fragment functions declare is gated
   off by the function constants their pipeline states set. A write the fragment function would
   compute over its own read of the attachment, where no Vulkan blend, write mask or logic operation
-  gives Metal's, is not built: the translator refuses each such state at creation on every device,
-  an `Error::Translation` (the conformance ledger's 22 such rows). Each is built on the runtime's
-  own fetch form, the attachment's pushed texture (`PushField::FetchedColor`), if a guest meets it:
+  gives Metal's, is built for the blends named above alone: the translator refuses each other such
+  state at creation on every device, an `Error::Translation`, with a row in the conformance ledger
+  where a case meets it. Each is built on the runtime's own fetch form, the attachment's pushed
+  texture (`PushField::FetchedColor`), if a guest meets it:
   - a padded extended-range attachment's blend (`R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB`
     twins and `RGB10A2Unorm_sRGB`), refused naming `FormatCause::ExtendedRangeBlend`, not
     implemented;
   - a write of some of the codes one word of an extended-range attachment holds (the `_sRGB`
     twins', the two-plane one's colour word among them, under a mask of some of those codes), refused
     naming `FormatCause::ExtendedRangeMask`, not implemented;
-  - a blend no Vulkan state gives on an attachment whose image holds its channels rotated
-    (`ARGB8Unorm` reading destination alpha, or the blend color's channels beside an attachment that reads them in
-    their own order), refused naming `FormatCause::RotatedBlend`, not
-    implemented;
-  - on `RGBX8Unorm`, `RGBX16Float` or `RGBX32Float`, whose image holds the bits of green where
-    Metal's alpha would lie: a blend by the blend color's channels, by a second output of the
-    function's own or, on the two float ones, by the saturated source alpha, refused naming
-    `FormatCause::XChannelBlend`; alpha to coverage at attachment 0, refused naming
+  - a blend by the function's own second output over `ARGB8Unorm`, whose image holds its channels
+    rotated, in the forms its factors do not reach, refused naming `FormatCause::RotatedBlend`, and
+    over `RGBX8Unorm`, `RGBX16Float` or `RGBX32Float`, whose image holds the bits of green where
+    Metal's alpha would lie, refused naming `FormatCause::XChannelBlend`;
+  - on the three RGBX formats alpha to coverage at attachment 0, refused naming
     `FormatCause::XChannelCoverage`; and a logic operation, refused naming
     `PrivateRenderState(LogicOperation)`; none implemented;
   - a word attachment written under a mask of some of its channels, which takes its format's own

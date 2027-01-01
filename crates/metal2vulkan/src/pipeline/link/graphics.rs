@@ -576,8 +576,8 @@ pub fn graphics_state(
                     // An alpha-only mask writes nothing to RGBX and needs no second output.
                     let unwritten_x = x_channel && write_mask.is_empty();
                     // Nor does a blend the function computes, which has its destination in it.
-                    let in_function = written_here
-                        && color_writes::lacks_second_output((index as u32, a), attachments, p);
+                    let in_function =
+                        color_writes::blends_in_function((index as u32, a), attachments, p);
                     let unblended = replaced || unwritten_extended || unwritten_x || in_function;
                     if unwritten_x || in_function {
                         blended = false;
@@ -1099,7 +1099,8 @@ fn reads_alpha_to_coverage(
 /// attachment reads them otherwise (`color_writes::extended_unorm_blend_of`).
 ///
 /// Err: `NotImplemented(Format)` naming `FormatCause::RotatedBlend`, at the attachment that rotates
-/// them, where another's blend reads them unrotated.
+/// them, where another's blend reads them unrotated: the function computes that of the first in a
+/// pipeline of both (`color_writes::blends_in_function`), so link meets none.
 pub(super) fn blend_color_order(
     r: &RenderLinkInputs,
     states: &[Option<ColorAttachmentState>],

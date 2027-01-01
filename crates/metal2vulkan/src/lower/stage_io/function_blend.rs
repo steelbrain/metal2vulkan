@@ -7,7 +7,10 @@
 //! (`pipeline::rotated_blend`), which Vulkan allows at color 0 of a function that writes no other
 //! attachment, by a `maxFragmentDualSrcAttachments` of 1. At any other attachment, and beside
 //! another written one, the function computes Metal's equation itself, on every device
-//! (`color_writes::Attachments::second_output`).
+//! (`color_writes::Attachments::second_output`); and at every attachment one that no Vulkan state
+//! gives over such an image: by the destination's alpha in a color factor, by the saturated source
+//! alpha, by the blend color where the constants cannot hold it for the image, and by another
+//! operation of the alpha than of the color (`color_writes::blends_in_function`).
 //!
 //! It reads the destination as the extended-range blends do (`extended_unorm_color::blend_read`):
 //! through the attachment feedback loop where the profile enables it, ordered between draws alone
@@ -27,7 +30,7 @@ use crate::lower::arith::Form;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::extended_blend::{equations, weighs_blend_color, ShaderBlend};
+use crate::pipeline::extended_blend::{needs, weighs_blend_color, ShaderBlend};
 use crate::pipeline::lower_inputs::{ColorForm, FunctionBlend};
 use crate::pipeline::sym::PushField;
 use crate::spirv::builder::FunctionBuilder;
@@ -56,7 +59,7 @@ pub(super) fn plan(
 ) -> Result<(), Error> {
     let alpha = !matches!(cx.inputs.held(color).form, ColorForm::XChannel);
     let b = &blend.equation;
-    let Some(needs) = equations(b, alpha, alpha) else {
+    let Some(needs) = needs(&blend, !alpha) else {
         let cause = match alpha {
             true => FormatCause::RotatedBlend,
             false => FormatCause::XChannelBlend,

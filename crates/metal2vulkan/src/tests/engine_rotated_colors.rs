@@ -12,9 +12,8 @@
 //!   last shuffle fills) through Vulkan's `SRC1` factors where the device blends dual-source, else
 //!   names the feature; beside another attachment the function writes, the function blends itself
 //!   (`HeldColor::blend`), whatever the dual-source limit, or the refusal names the reads of an
-//!   attachment the device lacks; one no Vulkan factor gives is refused on every device
-//!   (`FormatCause::RotatedBlend`: the function takes none of these); alpha to coverage over the
-//!   image is refused at the attachment
+//!   attachment the device lacks; so does it one that no Vulkan factor gives, wherever it lies;
+//!   alpha to coverage over the image is refused at the attachment
 //!   (`FormatCause::RotatedCoverage`);
 //! - a blend not exact by construction records `PrecisionNote::RotatedBlendRounding`.
 //!
@@ -302,29 +301,35 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
             BlendColorOrder::Metal,
             "{stem}"
         );
-        // Blends no Vulkan factor gives on the image, which the function does not take either:
-        // refused on every device.
+        // Blends no Vulkan factor gives on the image: the function's own.
+        let reads = |f| dev.profile().fields().enabled.features.contains(&f);
+        let looped = reads(VkFeature::AttachmentFeedbackLoopLayout);
+        let ordered = reads(VkFeature::RasterizationOrderColorAttachmentAccess);
         for c in [
             blended(F::DestinationAlpha, F::Zero, O::Add, O::Add),
+            blended(F::SourceAlphaSaturated, F::One, O::Add, O::Add),
             blended(F::One, F::One, O::Add, O::Subtract),
             blended(F::One, F::One, O::Min, O::Max),
         ] {
-            let d = descriptor(&bc, c, true);
-            match dev.compile_render_pipeline(&d, &Budget::standard()) {
+            match compile(c, true) {
+                Ok(p) => {
+                    assert!(looped, "{stem}: {c:?}");
+                    let state = p.graphics.color_attachments[0].expect("color 0");
+                    assert!(state.blend.is_none(), "{stem}: {c:?}");
+                    assert!(!second_output(&p) && rotates(&p), "{stem}: {c:?}");
+                    assert!(notes(&p, PrecisionNote::DeviceArithmetic), "{stem}: {c:?}");
+                    in_function += 1;
+                }
+                Err(Error::NeedsInput(RuntimeInput::OrderedColorInput)) => {
+                    assert!(ordered && !looped, "{stem}: {c:?}");
+                }
                 Err(Error::Unsupported(u)) => {
-                    assert_eq!(
-                        (u.feature, &u.needs, u.cause),
-                        (
-                            Feature::Format,
-                            &Needs::NotImplemented,
-                            Some(Cause::Format(FormatCause::RotatedBlend))
-                        ),
-                        "{stem}: {c:?}"
-                    );
+                    assert_eq!(u.feature, Feature::FramebufferFetch, "{stem}: {c:?}");
+                    assert!(!ordered && !looped, "{stem}: {c:?}");
                     let at = u.location.as_ref().and_then(|l| l.attachment());
                     assert_eq!(at, Some(Attachment::Color(0)), "{stem}: {c:?}");
                 }
-                other => panic!("{stem}: {c:?}: {:?}", other.map(|_| ())),
+                Err(e) => panic!("{stem}: {c:?}: {e}"),
             }
         }
         // Alpha to coverage over the image.

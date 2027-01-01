@@ -119,7 +119,9 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::color_writes::{extended_unorm_blend_of, Attachments};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::graphics::BlendState;
-use crate::pipeline::lower_inputs::{ColorForm, ExtendedUnormBlend, FactorLane, HeldColor};
+use crate::pipeline::lower_inputs::{
+    ColorForm, ExtendedUnormBlend, FactorLane, FunctionBlend, HeldColor,
+};
 use crate::pipeline::rotated_blend::alpha_in_red_blend;
 use crate::vk;
 
@@ -520,17 +522,23 @@ pub(crate) fn equations(
     })
 }
 
+/// What the function needs to compute `b` at an attachment held with its channels rotated, or an
+/// RGBX one where `x_channel`, whose alpha is one and which stores none: `None` for a factor of its
+/// own second output. At an RGBX one of floats the saturated source alpha is no zero, but the
+/// source's alpha where that is negative.
+pub(crate) fn needs(b: &FunctionBlend, x_channel: bool) -> Option<ShaderBlend> {
+    equations(&b.equation, !x_channel || !b.normalized, !x_channel)
+}
+
 /// Whether the function's own blend at an attachment held as `held` reads the destination: a
 /// 32-bit float one's, an extended-range one's codes ([`takes_shader_blend`]), or that of one whose
 /// channels are rotated or whose X holds green (`HeldColor::blend`).
 pub(crate) fn reads_destination(held: &HeldColor, p: &DeviceProfile) -> bool {
-    let own_alpha = !matches!(held.form, ColorForm::XChannel);
+    let x_channel = matches!(held.form, ColorForm::XChannel);
     let codes = held
         .unorm()
         .and_then(|e| takes_shader_blend(e.pixel_format, &e.blend?, p));
-    let computed = held
-        .blend
-        .and_then(|b| equations(&b.equation, own_alpha, own_alpha));
+    let computed = held.blend.and_then(|b| needs(&b, x_channel));
     held.blends_float() || [codes, computed].contains(&Some(ShaderBlend::Fetch))
 }
 
