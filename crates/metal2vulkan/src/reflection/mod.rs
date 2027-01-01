@@ -674,15 +674,16 @@ impl BufferBinding {
     /// A read-only device pointer still belongs to the device address space. The implicit
     /// buffers in vertex and stage input descriptors return false.
     ///
-    /// On an M4, an OpenCL value's pointer reports `isConstantBuffer` as false on the original
-    /// function and true on the pipeline. This method reports AIR's address space in both cases.
+    /// On an M4, an OpenCL value's pointer reports `isConstantBuffer` (Apple SPI) as false on the
+    /// original function and true on the pipeline. This method reports AIR's address space in both
+    /// cases.
     pub fn is_constant(&self) -> bool {
         self.constant
     }
 
-    /// Whether the kernel takes this argument by value. Apple's OpenCL compiler describes a
-    /// scalar, vector or structure parameter with the `air.constant` role. A Metal kernel's
-    /// `constant T &` parameter refers to a buffer and returns false here.
+    /// No Metal counterpart: whether the kernel takes this argument by value. Apple's OpenCL
+    /// compiler describes a scalar, vector or structure parameter with the `air.constant` role. A
+    /// Metal kernel's `constant T &` parameter refers to a buffer and returns false here.
     pub fn is_by_value(&self) -> bool {
         self.by_value
     }
