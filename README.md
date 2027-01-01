@@ -22,6 +22,9 @@ of a Vulkan device.
 The three published crates share one version and are released together; `metal2vulkan` pins
 `metal2vulkan-air` exactly, and `metal2vulkan-runtime` pins `metal2vulkan` exactly.
 
+[Kernel reflection](docs/API.md) tells an OpenCL caller which arguments to pass by value
+and which pointers use the constant address space.
+
 What the translator promises:
 
 - **Typed refusals.** Input the device cannot run exactly fails with an error that names the Metal

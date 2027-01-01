@@ -108,6 +108,19 @@ pub fn decode(
     Ok(abi)
 }
 
+/// The LLVM parameter indices of the arguments kernel `func` of `module` takes by value: those whose
+/// role is `air.constant`, which Apple's OpenCL compiler writes for a scalar, vector or structure
+/// parameter. [`decode`] states one as the read-only constant buffer it is read as
+/// ([`ParamRole::Buffer`]), like a `constant T &` argument, and what tells the two apart is in the
+/// metadata alone. In declaration order; none for a function that is no kernel.
+pub fn by_value_arguments(
+    module: &Module,
+    func: FuncId,
+    meter: &mut Meter,
+) -> Result<Vec<u32>, Error> {
+    module::by_value_arguments(module, func, meter)
+}
+
 /// The first AIR whose compiler writes `air.arg_unused` (macOS 12's).
 const MARKS_UNUSED: Version = Version {
     major: 2,

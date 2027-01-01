@@ -73,6 +73,7 @@ abi VisibleParam struct(E)
 abi VisibleParamKind enum(E)
 abi VisibleSymbol struct(E)
 abi VisibleTarget enum(E)
+abi by_value_arguments fn
 abi data_type_is use(check::data_type_is)
 abi decode fn
 bitcode AttrList use(attrs::AttrList)

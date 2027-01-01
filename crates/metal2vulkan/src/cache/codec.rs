@@ -1193,7 +1193,7 @@ codec_struct! {
     ConstantData { bytes, addresses }
     StageReflection { bindings, attributes }
     ReflectionBinding { name, binding_type, access, index, used, argument, kind }
-    BufferBinding { alignment, data_size, data_type, pointer, structs }
+    BufferBinding { alignment, data_size, constant, by_value, data_type, pointer, structs }
     ThreadgroupBinding { alignment, data_size }
     ObjectPayloadBinding { alignment, data_size }
     TextureBinding { texture_type, data_type, depth, array_length }

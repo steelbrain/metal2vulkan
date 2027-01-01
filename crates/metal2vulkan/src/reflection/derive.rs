@@ -60,17 +60,21 @@ pub(crate) enum Channel {
 /// visible-function-table parameters, which devirtualization states as read-only device buffers of
 /// words. A binding of one is the table it was, as Metal answers it; an unspecialized entry states
 /// the role itself and passes an empty set.
+///
+/// `by_value` is the entry's arguments passed by value ([`by_value`]).
 pub(crate) fn bindings(
     ep: &EntryPoint,
     structs: &[StructInfo],
     channel: Channel,
     tables: &BTreeSet<u32>,
+    by_value: &BTreeSet<u32>,
 ) -> Result<Vec<Binding>, Error> {
     let cx = Cx {
         ep,
         structs,
         channel,
         tables,
+        by_value,
     };
     let mut out = Vec::new();
     for p in &ep.params {
@@ -123,28 +127,55 @@ pub(crate) fn specialization_decides_reads(abi: &AirAbi) -> bool {
     !abi.function_constants.is_empty()
 }
 
+/// The arguments entry `ep` of `decoded` takes by value, by parameter index
+/// ([`crate::air::abi::by_value_arguments`]). Specializing an entry drops parameters and renumbers
+/// none, so the answer holds for the entry its constants specialize too. `decoded` has to be a
+/// whole decode: a copy to specialize from ([`crate::air::Decoded::code`]) has no metadata.
+pub(crate) fn by_value(
+    decoded: &crate::air::Decoded,
+    ep: &EntryPoint,
+    m: &mut Meter,
+) -> Result<BTreeSet<u32>, Error> {
+    let list = crate::air::abi::by_value_arguments(&decoded.module, ep.func, m)?;
+    Ok(list.into_iter().collect())
+}
+
 /// What an entry reads before its constants specialize it, which [`specialized_reads`] compares
 /// the specialized code with: the parameters its body's instructions name, and its control-point
 /// inputs, which specialization drops where the constants leave them unread, both empty where its
-/// module declares no function constant; and what it reads of the program's own bindings.
+/// module declares no function constant; what it reads of the program's own bindings; and its
+/// arguments passed by value, which the specialized code no longer states.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct UnspecializedReads {
     read: BTreeSet<u32>,
     control_points: Vec<ParamBinding>,
     program_scope: Vec<ParamBinding>,
+    pub(crate) by_value: BTreeSet<u32>,
 }
 
 impl UnspecializedReads {
-    /// What entry `ep` of `decoded` reads before specialization.
+    /// [`UnspecializedReads::of`] for a module that declares no function constant and binds nothing
+    /// at program scope.
+    pub(crate) fn of_plain(by_value: BTreeSet<u32>) -> UnspecializedReads {
+        UnspecializedReads {
+            by_value,
+            ..UnspecializedReads::default()
+        }
+    }
+
+    /// What entry `ep` of `decoded` reads before specialization, whose arguments `by_value` are
+    /// passed by value ([`by_value`]).
     pub(crate) fn of(
         decoded: &crate::air::Decoded,
         ep: &EntryPoint,
+        by_value: BTreeSet<u32>,
         m: &mut Meter,
     ) -> Result<UnspecializedReads, Error> {
         let program_scope = program_scope(ep, &decoded.module, &decoded.abi, m)?;
         if !specialization_decides_reads(&decoded.abi) {
             return Ok(UnspecializedReads {
                 program_scope,
+                by_value,
                 ..UnspecializedReads::default()
             });
         }
@@ -163,6 +194,7 @@ impl UnspecializedReads {
             read: args_read(&decoded.module, ep.func),
             control_points,
             program_scope,
+            by_value,
         })
     }
 }
@@ -344,6 +376,8 @@ struct Cx<'a> {
     channel: Channel,
     /// The Metal buffer indices devirtualization rewrote from visible-function tables.
     tables: &'a BTreeSet<u32>,
+    /// The parameters passed by value.
+    by_value: &'a BTreeSet<u32>,
 }
 
 impl Cx<'_> {
@@ -577,7 +611,15 @@ impl Cx<'_> {
         while let Some(&(r, argument_buffer)) = reached.list.get(structs.len()) {
             structs.push(self.struct_body(arg, r, argument_buffer, &mut reached)?);
         }
-        Ok(BufferBinding::new(align, size, data_type, pointer, structs))
+        Ok(BufferBinding::new(
+            align,
+            size,
+            b.space == AddrSpace::Constant,
+            self.by_value.contains(&arg),
+            data_type,
+            pointer,
+            structs,
+        ))
     }
 
     fn layout(&self, arg: u32, r: StructRef) -> Result<&StructInfo, Error> {

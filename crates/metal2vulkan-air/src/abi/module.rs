@@ -1,6 +1,7 @@
 //! Module-level named metadata and entry-point nodes.
 
 use super::args::Cx;
+use super::keys::Key;
 use super::md::{
     abi_error, diag, kept_bytes, kept_diag, node_ops, saw, saw_str, tok, EntryHead, Ops, Site, Tok,
 };
@@ -347,6 +348,44 @@ pub(super) fn decode(
     }
     abi.structs = cx.structs.list;
     Ok(abi)
+}
+
+/// [`super::by_value_arguments`]'s work.
+pub(super) fn by_value_arguments(
+    m: &Module,
+    func: FuncId,
+    meter: &mut Meter,
+) -> Result<Vec<u32>, Error> {
+    let mut out = Vec::new();
+    for named in m.named_md() {
+        meter.tick(1)?;
+        if m.symbols().get(named.name) != Some(b"air.kernel".as_slice()) {
+            continue;
+        }
+        for &id in &named.ops {
+            let head = EntryHead::read(m, id, (Some("air.kernel"), None), meter)?;
+            if head.func != func {
+                continue;
+            }
+            for &op in head.inputs {
+                meter.tick(1)?;
+                let op = op.ok_or_else(|| head.site.err(AbiError::BadValue, None))?;
+                let mut n = Ops::node(m, op, head.site.clone())?;
+                let param = n.u32(None)?;
+                let mut role = n.string(None)?;
+                // A gated argument states its predicate before its role.
+                if role == Key::FunctionConstant.name().as_bytes() {
+                    n.child(Some(Key::FunctionConstant.name()))?;
+                    role = n.string(None)?;
+                }
+                if role == Key::Constant.name().as_bytes() {
+                    meter.reserve(&mut out, 1)?;
+                    out.push(param);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// A list of single-string nodes, which carry nothing the translation reads.

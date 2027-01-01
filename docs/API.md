@@ -1170,6 +1170,12 @@ through buffer arguments it reads at any index.
     answers (64 for `(64, 1, 1)`). A dispatch in smaller threadgroups runs, as it does there.
     OpenCL C's hints (`work_group_size_hint(x, y, z)`, `air.work_group_size_hint`, and
     `vec_type_hint(type)`, `air.vec_type_hint`) are read and change nothing, as there.
+  - Argument passing. `BufferBinding::is_by_value()` identifies a scalar, vector or structure
+    passed by value. `BufferBinding::is_constant()` reports the AIR address space. A value and a
+    `__constant` pointer both use constant storage, but only the value returns true for
+    `is_by_value()`. A read-only `__global` pointer returns false for both.
+    For a decoded AIR module, `metal2vulkan_air::abi::by_value_arguments` returns the LLVM
+    parameter indices before OpenCL assigns pipeline slots.
   - OpenCL mode. Metal makes a pipeline of such a kernel only with
     `ComputePipelineDescriptor::open_cl_mode_enabled` (`openCLModeEnabled`, Apple SPI), and the
     crate compiles the kernel as Metal links it then (`LoweringInputs::open_cl_mode`, part of the
