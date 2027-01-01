@@ -25,6 +25,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   buffers run on a Vulkan device through `ash`. Textures over buffers check large sets of prior
   writes by binary search in the ranges already sorted during recording. A heap texture's first
   layout transition waits for earlier draws that read overlapping bytes, even within a render pass.
+  Textures over a dma-buf can use an explicit linear layout when the driver's chosen row pitch
+  or alignment would otherwise require a copy.
   Consecutive render passes reading a mipmapped attachment through a shadow can keep unchanged
   levels across views of part or all of the mip chain. A draw may read one level or slice of a
   colour image that its pass renders at several, as

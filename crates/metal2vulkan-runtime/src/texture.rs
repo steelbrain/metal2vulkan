@@ -3852,7 +3852,7 @@ impl Device {
         }
         let (shape, mut plan, usage) = self.prepare(d)?;
         let core = self.core();
-        let laid = match check_over(core, d, &shape, &mut plan, ground, rows)? {
+        let laid = match check_over(core, d, &shape, (&mut plan, usage), ground, rows)? {
             Ok(laid) => laid,
             Err(cause) => return Ok(Some(cause)),
         };
@@ -4004,7 +4004,8 @@ impl Device {
                     }
                     Unplaced::Copy | Unplaced::Plane | Unplaced::Refuse => {
                         let (ground, rows) = (Ground::of(core, buffer), (*offset, *bytes_per_row));
-                        let checked = check_over(core, &d, &shape, &mut plan, &ground, rows)?;
+                        let checked =
+                            check_over(core, &d, &shape, (&mut plan, usage), &ground, rows)?;
                         if let (Err(cause), Unplaced::Refuse) = (checked, unplaced) {
                             return Err(Error::Refused(Refusal::TextureNotInPlace { cause }));
                         }
@@ -5145,7 +5146,7 @@ fn check_over(
     core: &Core,
     d: &TextureDescriptor,
     shape: &Shape,
-    plan: &mut Plan,
+    (plan, usage): (&mut Plan, TextureUsage),
     ground: &Ground,
     rows: (u64, u64),
 ) -> Result<Result<Laid, OverCause>, Error> {
@@ -5177,34 +5178,62 @@ fn check_over(
     // the dma-buf, where the device lists that modifier for each format with one plane and the
     // features, and its external image query offers that modifier's image for the dma-buf. The
     // same question the linear image's, asked of the one other in-place image a dma-buf takes
-    // before the copy, for the plan and for its plain form alike.
-    let route = |plan: &Plan| {
-        let (extent, features) = held(plan, base);
-        if let Laid::DmaBuf { explicit: false } = base {
-            let explicit = Laid::DmaBuf { explicit: true };
-            let modifiers = core.exports.modifiers;
-            if !(extent && features) && modifiers && held(plan, explicit) == (true, true) {
-                return (explicit, true, true);
-            }
+    // before the copy, for the plan and for its plain form alike. So too where the device makes the
+    // linear image but lays its rows at a pitch of its own, or needs it at another alignment, and
+    // the explicit image, asked at the texture's place and pitch, lies there ([`misfit`]). Err: a
+    // Vulkan failure of either question, which is no answer about the place.
+    let misfit = |plan: &Plan, laid: Laid| -> Result<Option<OverCause>, Error> {
+        let over = over_bind(d, usage, plan, ground, rows, laid);
+        // SAFETY: the device is live, and `plan` was checked against its image format query; no
+        // image is bound.
+        match unsafe { in_place_fit(core, d, shape, plan, over.bind) } {
+            Ok(()) => Ok(None),
+            Err(Unmade::Unfit(cause)) => Ok(Some(cause)),
+            Err(Unmade::Failed(error)) => Err(error),
         }
-        (base, extent, features)
+    };
+    let importable = matches!(base, Laid::DmaBuf { explicit: false }) && core.exports.modifiers;
+    let route = |plan: &Plan| -> Result<(Laid, bool, bool), Error> {
+        let explicit = Laid::DmaBuf { explicit: true };
+        let (extent, features) = held(plan, base);
+        let linear = (base, extent, features);
+        if !importable {
+            return Ok(linear);
+        }
+        if !(extent && features) {
+            return Ok(match held(plan, explicit) {
+                (true, true) => (explicit, true, true),
+                _ => linear,
+            });
+        }
+        // No image is asked for a texture that is copied anyway, nor where no fd is left for the
+        // explicit one's own import.
+        if spilled || ground.dma_buf.is_none() || held(plan, explicit) != (true, true) {
+            return Ok(linear);
+        }
+        Ok(match misfit(plan, base)? {
+            Some(OverCause::Pitch | OverCause::Alignment) if misfit(plan, explicit)?.is_none() => {
+                (explicit, true, true)
+            }
+            _ => linear,
+        })
     };
     // The explicit image's own import takes a duplicate of the fd of the dma-buf that the import
     // beneath the block holds (`memory::Block::dma_buf`), none where no fd was to spare for it
     // ([`OverCause::Allocations`]).
     let spent =
         |laid: Laid| matches!(laid, Laid::DmaBuf { explicit: true }) && ground.dma_buf.is_none();
-    let (laid, extent, features) = route(plan);
+    let (laid, extent, features) = route(plan)?;
     let (linear, _) = tiling_features(core, laid, plan.format);
     // An extended plan whose in-place image the device makes plain but not extended (its linear
     // image, or over a dma-buf the explicit one) is the counted copy, whose optimal image the
     // plan's query made extended (`plan`), so that a write through the view it is extended for
     // lands; plain, in place, that view would have no storage element.
-    let plain = |plan: &Plan| {
-        let (laid, extent, features) = route(plan);
-        extent && features && !spent(laid)
+    let plain = |plan: &Plan| -> Result<bool, Error> {
+        let (laid, extent, features) = route(plan)?;
+        Ok(extent && features && !spent(laid))
     };
-    if plan.extended && !(extent && features) && plain(&plan.unextended()) {
+    if plan.extended && !(extent && features) && plain(&plan.unextended())? {
         return Ok(Err(match spilled {
             true => OverCause::Spilled,
             false => OverCause::ViewStorage,
@@ -5681,8 +5710,9 @@ enum Laid {
     /// dma-buf, undefined, and its move home acquires the bytes from the foreign queue family, from the general layout ([`Image::homing`]). `explicit`: the image is an
     /// explicit `DRM_FORMAT_MOD_LINEAR` one, its one plane at the texture's place in the dma-buf
     /// at its pitch, bound at the start of the texture's own import of the dma-buf, where the
-    /// device makes no linear image for the dma-buf that binds in its import
-    /// ([`check_over`]); else a linear image bound in the import.
+    /// device makes no linear image for the dma-buf that binds in its import, or lays that image's
+    /// rows at another pitch or alignment ([`check_over`]); else a linear image bound in the
+    /// import.
     DmaBuf { explicit: bool },
     /// Host memory's import (`Device::import_host_memory`): the image is made for host memory's
     /// handle, undefined, and its move home comes between a save of the bytes
@@ -7746,7 +7776,16 @@ unsafe fn in_place_fit(
         return Ok(());
     };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    core.stands.fit_images.fetch_add(1, Ordering::Relaxed);
+    {
+        core.stands.fit_images.fetch_add(1, Ordering::Relaxed);
+        let failing = &core.stands.fail_fit_image;
+        let left = failing.load(Ordering::Relaxed);
+        failing.store(left.saturating_sub(1), Ordering::Relaxed);
+        if left == 1 {
+            let lost = vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
+            return Err(Error::vulkan("vkCreateImage")(lost).into());
+        }
+    }
     let mut trial = Parts::default();
     // SAFETY: the caller's contract.
     let made = unsafe { trial.image(core, d, shape, plan, bind) };

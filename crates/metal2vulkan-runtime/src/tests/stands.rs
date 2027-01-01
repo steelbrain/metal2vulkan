@@ -142,6 +142,10 @@ pub(crate) struct Stands {
     /// The linear images `Buffer::texture_copy_cause` and `Device::texture_copy_cause` made to read
     /// the device's layout (`crate::texture`).
     pub(crate) fit_images: AtomicU64,
+    /// Where not 0, that many more such images from now, one's making fails as out of device memory,
+    /// once: a Vulkan failure of the question, which answers nothing of the image's place. Read in
+    /// `texture::in_place_fit`.
+    pub(crate) fail_fit_image: AtomicU64,
     /// The linear tiling of `R32_UINT` and `R32_SINT` lacks
     /// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`, as a device's may where its optimal tiling
     /// has it. Read in `Core::format_features`.
