@@ -417,6 +417,8 @@ pub(crate) struct Core {
     pub(crate) zero_source: Made<OwnBuffer>,
     pub(crate) recorders: Recorders,
     pub(crate) work: Work,
+    /// What the last `getBytes` of an image read, and ahead of the program (`crate::rows_ahead`).
+    pub(crate) rows_ahead: Mutex<crate::rows_ahead::RowsAhead>,
     pub(crate) done: Done,
     pub(crate) reaper: Reaper,
     pub(crate) cache_thread: CacheThread,
@@ -1179,6 +1181,7 @@ impl Device {
             zero_source: Made::default(),
             recorders: Recorders::new(family),
             work,
+            rows_ahead: Mutex::default(),
             done,
             reaper,
             cache_thread: CacheThread::default(),

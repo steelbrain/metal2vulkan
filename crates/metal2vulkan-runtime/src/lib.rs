@@ -99,6 +99,7 @@ mod replaces;
 mod replay;
 mod restart;
 mod ring;
+mod rows_ahead;
 mod sampler;
 mod settle;
 mod shadow;

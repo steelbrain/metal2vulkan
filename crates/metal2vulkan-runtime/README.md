@@ -604,7 +604,8 @@ in its memory.
   frame. Once the device is quiet, with no command buffer in flight and no event for a second,
   the thread frees everything idle at once, the staging regions past the first, the ring's idle
   blocks past the first, the idle preprocess regions and the idle recorders' command buffers over
-  their bound (above) included, and makes nothing ahead of need
+  their bound (above) included, and the texels `get_bytes` read ahead (at most 4 MiB a device between
+  calls, of host memory the Vulkan device is not asked for), and makes nothing ahead of need
   until the next event. While the device holds a block of the pool (a block the consumer took, a
   texture block, or one of the runtime's own) it keeps each class's reserve (below) and the first
   staging region: at most 16 MiB a class and 16 MiB of staging, 48 MiB a
@@ -3331,7 +3332,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   after it, as the upload may go ahead of it in one submission.
   `get_bytes` records the copy out into the upload, submits it at once, waits for it and copies
   the bytes out, a read past 4 MiB band by band (the staging regions, below); as in Metal, the
-  program has waited for the work that writes the texture.
+  program has waited for the work that writes the texture. Programs read a picture a row a call, as
+  WebKit does for `gl.readPixels`, so a call beside the last one copies more than it asks for, four
+  times the last call's rows and at most 4 MiB, and keeps it for the calls that follow
+  (`src/rows_ahead.rs`): they take it while the device was given nothing since, no submission and no
+  upload, and only of an image no heap, buffer or other API names. A picture of 600 rows takes 6
+  copies in place of 600. A device keeps one such box between calls, in an allocation of at most
+  4 MiB; calls made at the same time hold one each while they run, and the last to return leaves
+  its own.
 - A heap is a range of a Private or Shared block the consumer took at the heap's creation
   (`HeapRange`: block, offset, length), of the heap's storage mode. An exported block holds no
   heap texture's image (`Gap::HeapTexture`, Exported blocks).

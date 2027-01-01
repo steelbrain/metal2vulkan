@@ -334,6 +334,7 @@ mod restore_batch;
 mod restore_over_imports;
 mod restore_waits;
 mod ring;
+mod rows_ahead;
 mod rows_attend;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod sample_interpolation;
