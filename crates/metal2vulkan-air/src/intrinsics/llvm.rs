@@ -536,6 +536,60 @@ const WORDS: [&str; 11] = [
 /// A name may hold anything, the `.` between two overloads and the spelling of another type
 /// included, so what follows the first `s_` is held to nothing but the ends of what is open.
 fn spells_type(text: &str) -> bool {
+    match spelled(text) {
+        Some(Spelled::Whole) => true,
+        Some(Spelled::Named { name, close }) => closes(name, name.find('s'), close),
+        None => false,
+    }
+}
+
+/// What the types at the start of an overload suffix come to.
+enum Spelled<'t> {
+    /// One type and nothing after it.
+    Whole,
+    /// A named struct: the text past its `s_`, and the letter that ends the outermost literal
+    /// struct or function around it, where there is one.
+    Named { name: &'t str, close: Option<char> },
+}
+
+/// Whether `name`, the text past a named struct's `s_`, ends that struct and around it what `close`
+/// ends. `first` is where the first `s` is in `name`, or in a longer text `name` starts.
+fn closes(name: &str, first: Option<usize>, close: Option<char>) -> bool {
+    match close {
+        None => name.ends_with('s'),
+        Some(end) => name
+            .strip_suffix(end)
+            .is_some_and(|name| first.is_some_and(|at| at < name.len())),
+    }
+}
+
+/// Whether `text` is a pointer into `to`, a `.` and one into `from`, as an overload suffix spells
+/// them. A named pointee may hold a `.`, so each `.` past the start of the first pointer's name may be
+/// the one between the two. What stands before that name is read once, and each try of a second
+/// pointer ends at the next `.` or at a name, so the work is linear in `text`.
+fn spells_two(text: &str, to: AddrSpace, from: AddrSpace) -> bool {
+    let Some((word, rest)) = text.split_once('.') else {
+        return false;
+    };
+    let Some((_, pointee)) = ty::pointer(word).filter(|&(space, _)| space == to) else {
+        return false;
+    };
+    let (start, close) = match spelled(pointee) {
+        Some(Spelled::Named { name, close }) => (word.len() - name.len(), close),
+        None if !pointee.is_empty() => return false,
+        _ => return spells_pointer(rest, from),
+    };
+    let named = text.get(start..).unwrap_or_default();
+    let first = named.find('s');
+    named.match_indices('.').any(|(at, dot)| {
+        let (name, second) = named.split_at(at);
+        closes(name, first, close)
+            && (second.strip_prefix(dot)).is_some_and(|second| spells_pointer(second, from))
+    })
+}
+
+/// What `text` spells, or `None` where it spells no type.
+fn spelled(text: &str) -> Option<Spelled<'_>> {
     let after_digits = |s: &'_ str| {
         let digits = s.bytes().take_while(u8::is_ascii_digit).count();
         s.get(digits..).filter(|_| digits > 0).map(str::len)
@@ -553,12 +607,8 @@ fn spells_type(text: &str) -> bool {
             continue;
         }
         if let Some(name) = rest.strip_prefix("s_") {
-            return match open.first() {
-                None => name.ends_with('s'),
-                Some(&end) => name
-                    .strip_suffix(end)
-                    .is_some_and(|name| name.contains('s')),
-            };
+            let close = open.first().copied();
+            return Some(Spelled::Named { name, close });
         }
         let group = [("sl_", 's'), ("f_", 'f')];
         if let Some((left, end)) =
@@ -577,16 +627,13 @@ fn spells_type(text: &str) -> bool {
         } else if let (false, Some(end)) = (wanted, open.pop()) {
             // A function that takes more ends in a word of its own.
             let last = rest.strip_prefix("vararg").filter(|_| end == 'f');
-            let Some(left) = last.unwrap_or(rest).strip_prefix(end) else {
-                return false;
-            };
-            rest = left;
+            rest = last.unwrap_or(rest).strip_prefix(end)?;
         } else {
-            return false;
+            return None;
         }
         wanted = false;
     }
-    rest.is_empty()
+    rest.is_empty().then_some(Spelled::Whole)
 }
 
 /// Parse `rest` (the name after `llvm.`) against its declaration type.
@@ -720,12 +767,7 @@ pub(super) fn parse(
         Base::Memcpy { overlaps } => {
             let (dst, src) = (space(param(0)?)?, space(param(1)?)?);
             let len = len_elem(types, param(2)?)?;
-            // A named pointee may hold a `.`, so any of them may be the one between the two.
-            let pointers = length(len)?;
-            check(pointers.match_indices('.').any(|(at, _)| {
-                let (first, second) = (&pointers[..at], &pointers[at + 1..]);
-                spells_pointer(first, dst) && spells_pointer(second, src)
-            }))?;
+            check(spells_two(length(len)?, dst, src))?;
             LlvmIntrinsic::Memcpy {
                 dst,
                 src,

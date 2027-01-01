@@ -1144,6 +1144,26 @@ fn a_dotted_pointee_does_not_hide_a_suffix_that_disagrees() {
     ));
 }
 
+/// A name of a million bytes is read once, however many of its dots may be the one between the two
+/// pointers: to read what stands before the struct's name again at each dot takes minutes.
+#[test]
+fn the_two_pointers_of_a_long_name_are_found_in_one_pass() {
+    let i64s = Operand::Num(NumTy::scalar(Elem::I64));
+    let flag = Operand::Imm(ImmKind::Bool);
+    let (p0, p1) = (
+        Operand::Ptr(AddrSpace::Thread),
+        Operand::Ptr(AddrSpace::Device),
+    );
+    let (around, within) = ("a1".repeat(1 << 18), "s.p1i".repeat(1 << 18));
+    for (last, decodes) in [("s.p1i8", true), ("s.p3i8", false), ("s.p1i", false)] {
+        let name = format!("llvm.memcpy.p0{around}s_{within}{last}.i64");
+        let class = llvm(&name, Operand::Void, &[p0, p1, i64s, flag]);
+        let copy = matches!(class, DeclClass::Llvm(LlvmIntrinsic::Memcpy { .. }));
+        assert_eq!(copy, decodes, "{last}");
+        assert!(copy || class == DeclClass::Mismatch, "{last}");
+    }
+}
+
 #[test]
 fn llvm_bases_decode_against_their_declarations() {
     let f32s = Operand::Num(NumTy::scalar(Elem::F32));
