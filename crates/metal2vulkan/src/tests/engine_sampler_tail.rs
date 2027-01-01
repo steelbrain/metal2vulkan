@@ -203,6 +203,92 @@ fn other_uses_of_the_read_sampler_stay_refused_in_any_block() {
     }
 }
 
+/// A kernel over eight threads: each writes texel `(gid, 0)` to `out[8 + gid]`, and a thread below
+/// 4 writes a sample of the same texture through `smp` to `out[gid]`.
+fn sample_beside_a_read(smp: &str) -> String {
+    let store = |value: &str, at: &str, n: u32| {
+        format!(
+            "%i{n} = add i32 %gid, {at}
+  %p{n} = getelementptr <4 x float>, ptr addrspace(1) %out, i32 %i{n}
+  store <4 x float> {value}, ptr addrspace(1) %p{n}, align 16"
+        )
+    };
+    let sample = format!(
+        "%r = call {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) {smp}, <2 x float> splat (float 5.0e-01), i1 true, <2 x i32> zeroinitializer, i1 false, float 0.0, float 0.0, i32 0)
+  %v = extractvalue {{ <4 x float>, i8 }} %r, 0
+  {}",
+        store("%v", "0", 0)
+    );
+    let read = format!(
+        "%h = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0
+  %q = call {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %rs, <2 x i32> %h, <2 x i32> zeroinitializer, i32 0, i32 0)
+  %w = extractvalue {{ <4 x float>, i8 }} %q, 0
+  {}",
+        store("%w", "8", 1)
+    );
+    other_block_kernel(&sample, &read)
+}
+
+/// Apple's compiler leaves `undef` in a sample where a function constant removed its sampler
+/// argument. Like the sample through a sampler this crate removes, it is an absent read: it takes
+/// zero, and the rest of the function keeps its meaning, here the texels read beside it. A sample
+/// through a `null` sampler, which no such removal writes, stays refused.
+#[test]
+fn a_sample_through_the_sampler_apples_compiler_removed_is_an_absent_read() {
+    for smp in ["undef", "poison"] {
+        let bc = assemble(&sample_beside_a_read(smp));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let (_, a) = final_words(&bc, "k", &p);
+            assert_eq!(uses(&a, "texture.absent_argument"), 1, "{smp} {stem}");
+            let (plan, m): (Plan, TypedModule) =
+                typed_module(&bc, "k", &p).unwrap_or_else(|e| panic!("{smp} {stem}: {e}"));
+            let mut t = Image::new(identity_harness::texture_slot(&plan, 0), [8, 1, 1], 1, 1, 1);
+            let texel = |x: u32| [fl(x as f32 + 1.0), fl(2.0), fl(3.0), fl(4.0)];
+            for x in 0..8 {
+                let i = t.index(0, 0, 0, [x, 0, 0]).expect("texel");
+                t.texels[i] = texel(x);
+            }
+            let before = fl(9.0);
+            let init: Vec<u8> = (before.to_le_bytes().iter().copied())
+                .cycle()
+                .take(16 * 16)
+                .collect();
+            let ids = BTreeMap::from([(
+                SlotRef {
+                    stage: Stage::Kernel,
+                    class: SlotClass::Texture,
+                    index: 0,
+                },
+                identity_harness::resource_id(0, identity_harness::word(PixelFormat::RGBA32Float)),
+            )]);
+            let res = identity_harness::bind(&m, resources(&plan, &[init]), &ids);
+            let cfg = Config {
+                workgroups: [8, 1, 1],
+                ..Config::default()
+            };
+            let (o, _) = run_with_images(&m, &cfg, res, vec![t])
+                .unwrap_or_else(|e| panic!("{smp} {stem}: {e:?}"));
+            let out = le_words(&o.buffers[0]);
+            for x in 0..8u32 {
+                let at = 4 * x as usize;
+                let sampled = if x < 4 { [0; 4] } else { [before; 4] };
+                assert_eq!(out[at..at + 4], sampled, "{smp} {stem} sample {x}");
+                assert_eq!(out[at + 32..at + 36], texel(x), "{smp} {stem} read {x}");
+            }
+        }
+    }
+    match compile(&assemble(&sample_beside_a_read("null")), "k", &moltenvk()) {
+        Err(Error::Unsupported(u)) => assert_eq!(
+            (u.feature, u.needs),
+            (
+                Feature::Lowering(LowerFamily::Sampler),
+                Needs::NotImplemented
+            )
+        ),
+        other => panic!("null: {:?}", other.map(|_| ())),
+    }
+}
+
 fn fl(x: f32) -> u32 {
     x.to_bits()
 }

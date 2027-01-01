@@ -1776,8 +1776,8 @@ pub enum HandleTarget {
         handle: ValueId,
         cands: Vec<Candidate>,
     },
-    /// The constant null handle (a `null`, `undef`, or `poison` operand; an absent sampler
-    /// argument read only beside its texture reads as `null`): the operation is its null arm.
+    /// The constant null handle. For a sampler only a literal `null` takes this arm.
+    /// A sampler left as `undef` or `poison` takes the absent argument path.
     Null,
 }
 
@@ -1800,6 +1800,11 @@ fn target(
     if handles::null_or_undef(cx.entry, v) {
         if !lowered_class(class) {
             return Err(refuse(AccessCause::HandleClass));
+        }
+        // Apple's compiler writes `undef` where a function constant removed the sampler argument
+        // while it specialized: the absent handle, as the argument this crate removes.
+        if class == HandleClass::Sampler && handles::undefined(cx.entry, v) {
+            return Ok(HandleTarget::One(Candidate::Absent));
         }
         return Ok(HandleTarget::Null);
     }
