@@ -5,7 +5,9 @@
 A full rewrite: nothing of 0.1.0's API or command line remains.
 
 - **Reflection**: A kernel's buffer bindings say which are OpenCL arguments passed by value
-  and which lie in the constant address space.
+  and which lie in the constant address space. A buffer or threadgroup memory whose size or
+  alignment AIR leaves out answers 0 for it, as Metal does; of a named type its reflection was
+  refused.
 - **AIR** accepts LLVM memory intrinsics whose typed pointers name structures such as
   `struct.Corner`. A dot in a structure name could make the reader reject the declaration.
 - **Compute**: Emulated SIMD groups exchange values through a kernel's own static threadgroup

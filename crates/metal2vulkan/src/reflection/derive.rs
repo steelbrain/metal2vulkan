@@ -43,9 +43,9 @@ fn pointer_align(space: AddrSpace, natural: u64) -> u64 {
 }
 
 /// The size and alignment the metadata states of the memory an argument points to, 0 for each it
-/// leaves out: Metal's answer for `device`, `constant` and threadgroup memory alike, of a named
-/// type, an unnamed one and `void` (measured on an M4). 0 says that nothing states it, and asks no
-/// length of the buffer bound. Compilers that leave them out: Apple's OpenGL front end, of an
+/// leaves out: Metal's answer for `device`, `constant` and threadgroup memory alike (the
+/// conformance case `reflection-unstated-sizes`, of named types). 0 says that nothing states it,
+/// and asks no length of the buffer bound. Compilers that leave them out: Apple's OpenGL front end, of an
 /// unnamed buffer and of a uniform block, which it names `uchar` and whose length stands in
 /// `air.buffer_size`; and Metal's, of a structure the program only declares, a rate map's data and
 /// a function table.

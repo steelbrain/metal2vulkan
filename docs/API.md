@@ -737,13 +737,16 @@ for info in sampling.functions() {
   `Unsupported(Feature::Reflection)`.
 - A buffer whose type AIR does not name, as Apple's OpenGL front end leaves them, answers
   everything else that is stated of it: place, access, use, size, alignment and, where it has them,
-  a structure's members. Its data type is then `DataType::None`, as it is for `void`. A size or an
-  alignment it does not state is 0, as `void`'s are (4 is the least alignment of a `constant`
-  buffer): nothing says how long the buffer has to be, so 0 is no length to bind it by. Metal gives
-  no answer for such a function. A buffer that names a number's type or describes a structure and
-  states no size, threadgroup memory that states none, and a texture or an attribute whose type is
-  not named, are `Unsupported(Feature::Reflection)`; the function translates, and a pipeline is made
-  of it, all the same.
+  a structure's members. Its data type is then `DataType::None`, as it is for `void`. Metal gives no
+  answer for such a function.
+- A size or an alignment that AIR does not state of a buffer or of threadgroup memory is 0, each
+  without the other, whether or not its type is named (4 is the least alignment of a `constant`
+  buffer). Apple's OpenGL front end states neither of a uniform block, which it names `uchar`; its
+  length stands elsewhere in the metadata. Metal answers the same. Nothing says how long such a
+  buffer has to be, so 0 is no length to bind it by.
+- A buffer that describes a structure and states no size or no alignment, and a texture or an
+  attribute whose type is not named, are `Unsupported(Feature::Reflection)`; the function
+  translates, and a pipeline is made of it, all the same.
 - A buffer whose elements are handles themselves (`constant texture2d<float> (&)[]`), a rate map's
   data (`constant rasterization_rate_map_data &`) and a structure the program only declares answer
   `DataType::None`, and a function table its own type, with the size and the alignment AIR states: 8

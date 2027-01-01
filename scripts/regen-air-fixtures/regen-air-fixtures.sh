@@ -203,8 +203,9 @@ metal_toolchain() {
 # Sets `flags` to the compile flags the source $1's directives select, `renames` to its
 # `air-rename` pairs (declared, intrinsic, ...), `by_value` to its `air-by-value-buffer` argument
 # names, `unstated` to its `air-unstated` pairs (argument, what its node leaves out, ...), `language`
-# to its `air-language` node, `options` to its `air-compile-option` names, and `macos_min` to the deployment target it compiles for (`macos_min_from` saying what selected it),
-# and `code` to the file it compiles, or fails naming a bad directive.
+# to its `air-language` node, `options` to its `air-compile-option` names, and `macos_min` to the
+# deployment target it compiles for (`macos_min_from` saying what selected it), and `code` to the
+# file it compiles, or fails naming a bad directive.
 directive_flags() {
   local source="$1" name std fast_math optimize debug_info toolchain sdk from to rest arg other
   local language_line='^(.*[^ ]) ([0-9]+)\.([0-9]+)\.([0-9]+)$'

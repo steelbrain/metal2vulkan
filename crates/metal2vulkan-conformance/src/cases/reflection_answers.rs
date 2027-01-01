@@ -603,6 +603,7 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 held
             },
             ..of_functions(
+                // Row: none, core Metal
                 "reflection-unstated-sizes",
                 "reflection/unstated_sizes",
                 &[

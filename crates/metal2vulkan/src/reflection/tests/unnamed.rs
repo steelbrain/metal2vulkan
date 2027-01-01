@@ -137,9 +137,9 @@ fn a_function_translates_without_its_types_names_and_sizes() {
 }
 
 /// A buffer and threadgroup memory answer 0 for the size and for the alignment their node leaves
-/// out, each without the other, whatever their type's name: Metal's answers on an M4. A `constant`
-/// buffer's least alignment is 4. The length `air.buffer_size` states, as Apple's OpenGL front end
-/// states a uniform block's, is not the size.
+/// out, each without the other, whatever their type's name, as Metal answers in the conformance case
+/// `reflection-unstated-sizes`. A `constant` buffer's least alignment is 4. The length
+/// `air.buffer_size` states, as Apple's OpenGL front end states a uniform block's, is not the size.
 #[test]
 fn a_size_and_an_alignment_nothing_states_are_0() {
     let size = "!\"air.arg_type_size\", i32 16, ";

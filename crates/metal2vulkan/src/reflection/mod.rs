@@ -731,12 +731,13 @@ impl ThreadgroupBinding {
         }
     }
 
-    /// `threadgroupMemoryAlignment`: the element's alignment.
+    /// `threadgroupMemoryAlignment`: the element's alignment, 0 where AIR states none.
     pub fn threadgroup_memory_alignment(&self) -> u64 {
         self.alignment
     }
 
-    /// `threadgroupMemoryDataSize`: the element's size.
+    /// `threadgroupMemoryDataSize`: the element's size, 0 where AIR states none: no length to set the
+    /// memory to.
     pub fn threadgroup_memory_data_size(&self) -> u64 {
         self.data_size
     }
