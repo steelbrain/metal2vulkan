@@ -318,6 +318,88 @@ mod on_device {
         });
     }
 
+    /// A burst leaves four extra units besides the reserve. The next burst reuses them.
+    /// Continuous work cannot renew their idle times, and a shortage takes them at once.
+    #[test]
+    fn a_busy_buffer_store_reuses_and_releases_its_spare_units() {
+        use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
+        use crate::tests::command::on_device::{pass_events, stocked, within};
+
+        each_device_with(of_the_row, |name, _, device| {
+            let core = device.core();
+            if core.buffer_memory.is_none() {
+                skipped(name, "no separate store for buffers");
+                return;
+            }
+            let stock = stocked(core);
+            let clock = &stock.clock;
+            let unit = MemoryClass::Private.block_len();
+            let counters = device.counters();
+            let burst = |n| {
+                (0..n)
+                    .map(|_| take(name, &device, true, MemoryClass::Private, unit))
+                    .collect::<Vec<_>>()
+            };
+            let give = |blocks: Vec<Block>| {
+                let ids = blocks.iter().map(|b| b.id).collect::<Vec<_>>();
+                drop(blocks);
+                within("the buffer blocks given back", || {
+                    ids.iter().all(|&id| core.pool.holds(id))
+                });
+            };
+            let passed = || counters.metrics().idle_frees_by_cause.passed_over;
+            let age = || {
+                let before = passed();
+                pass_events(&device, IDLE_EVENTS - 1);
+                clock.advance(IDLE_AGE_NANOS);
+                assert_eq!(passed(), before, "{name}: freed before the last event");
+                pass_events(&device, 1);
+                clock.advance(0);
+            };
+            let blocks = burst(6);
+            if blocks.iter().any(|b| !b.device_local) {
+                skipped(name, "buffer units spilled");
+                return;
+            }
+            give(blocks);
+            let before = passed();
+            age();
+            assert_eq!(passed(), before + 1, "{name}: only the excess unit goes");
+            let made = counters.metrics().blocks_made;
+            give(burst(5));
+            assert_eq!(counters.metrics().blocks_made, made, "{name}: missed reuse");
+            age();
+            let step = 25_000_000;
+            for _ in 0..(1_000_000_000 - IDLE_AGE_NANOS) / step {
+                assert_eq!(passed(), before + 1, "{name}: freed during the burst");
+                pass_events(&device, 1);
+                clock.advance(step);
+            }
+            assert_eq!(passed(), before + 2, "{name}: first free due");
+            clock.advance(IDLE_AGE_NANOS - 1);
+            assert_eq!(passed(), before + 2, "{name}: two frees together");
+            clock.advance(1);
+            assert_eq!(passed(), before + 3, "{name}: second free due");
+            let short = || counters.metrics().idle_frees_by_cause.short_of_memory;
+            let was = short();
+            assert!(core.pool.free_idle_now(Instant::now() + PATIENCE));
+            assert_eq!(
+                short(),
+                was + 2,
+                "{name}: shortage frees all but the reserve"
+            );
+            give(burst(1));
+            assert_eq!(counters.metrics().blocks_made, made, "{name}: lost reserve");
+            // No activity after the last event. The first pause ends the deferral.
+            give(burst(2));
+            age();
+            clock.advance(50_000_000 - 1);
+            assert_eq!(passed(), before + 3, "{name}: short pause");
+            clock.advance(1);
+            assert_eq!(passed(), before + 4, "{name}: missed pause");
+        });
+    }
+
     /// A capture carries the word: the block taken again from it refuses heaps as the first did.
     /// One kept as the numbers a build before the word kept, which hold none, reads as a block
     /// for anything: it is taken again at its address and takes a heap. Under the row and without

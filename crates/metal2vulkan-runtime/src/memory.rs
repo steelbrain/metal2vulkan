@@ -134,6 +134,11 @@ pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 /// sixteen units.
 pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
 
+/// The store for buffers alone can defer an ordinary free of up to four spare units
+/// until a 50 ms pause in device activity. The reserve counts separately.
+const BUFFER_SPARES: u64 = 4;
+const BUFFER_PAUSE_NANOS: u64 = 50_000_000;
+
 /// How soon the block-maker thread reads again a sparse bind that an imported block given back
 /// waits for ([`bound`]), or the submission that settles an import of host memory given back
 /// ([`crate::settle`]): either completes with no retirement round to wake the thread where no
@@ -1712,7 +1717,7 @@ pub(crate) enum MakerTest {
 enum Rule {
     /// No idle allocation that the rule weighs.
     Keep,
-    /// Idle allocations none of which is due: the oldest is due at this wake ([`idle_due`]).
+    /// The next wake of the idle rule, including a deferred free of a buffer unit.
     KeepUntil(Wake),
     /// The allocation to free next, and why: a retiring one, else the oldest idle one that is due.
     Free(vk::DeviceMemory, Cause),
@@ -1868,6 +1873,8 @@ struct State {
     enough: [Option<u64>; STORES],
     /// Per store, the idle allocations of it freed last ([`Freed`]).
     freed: [Freed; STORES],
+    /// End of the last unit freed by ordinary expiry in the store for buffers alone.
+    buffer_freed: Option<u64>,
     /// The frees of the pool's in flight, on any thread ([`Freeing`]), by number, and the next
     /// number: an allocation that failed for want of memory waits for those in flight before its
     /// retry ([`Pool::await_frees`]). At most one a thread.
@@ -2142,6 +2149,7 @@ impl Pool {
                 unmade: [None; STORES],
                 enough: [None; STORES],
                 freed: Default::default(),
+                buffer_freed: None,
                 freeing: Vec::new(),
                 taken: Vec::new(),
                 free_next: 0,
@@ -3197,7 +3205,8 @@ impl Pool {
         if let Some(retiring) = (allocations.iter()).find(|allocation| allocation.retiring) {
             return Rule::Free(retiring.memory, Cause::Spilled);
         }
-        let Some((since, memory)) = state.aging(store, pass).0 else {
+        let (oldest, reserve) = state.aging(store, pass);
+        let Some((since, memory)) = oldest else {
             return Rule::Keep;
         };
         match pass {
@@ -3205,10 +3214,56 @@ impl Pool {
             Pass::Quiet => Rule::Free(memory, Cause::Quiet),
             Pass::At(now) => match (state.over_bound(store), idle_due(since, now)) {
                 (Some(long), _) => Rule::Free(long, Cause::OverBound),
-                (None, Due::Now) => Rule::Free(memory, Cause::PassedOver),
+                (None, Due::Now) => self
+                    .buffer_wake(state, store, reserve, since.at, now)
+                    .map_or(Rule::Free(memory, Cause::PassedOver), Rule::KeepUntil),
                 (None, due) => Rule::KeepUntil(Wake::of(due)),
             },
         }
+    }
+
+    /// A free can hold a submission inside the driver. Leave whole units available for
+    /// the next burst until a pause, unless the pool has a reason to give memory back.
+    /// Only the ordinary pass, after both idle bounds, looks here.
+    fn buffer_wake(
+        &self,
+        state: &State,
+        store: Store,
+        reserve: u64,
+        since: u64,
+        now: Stamp,
+    ) -> Option<Wake> {
+        if store != Store::Buffers || reserve != ALLOCATION_LEN || state.replaying(now.events) {
+            return None;
+        }
+        let spare = state.shares[store.index()].idle.saturating_sub(reserve);
+        if spare > BUFFER_SPARES * ALLOCATION_LEN
+            || state.awaited != [0; STORES]
+            || state.unmade.iter().any(Option::is_some)
+            || state.owned.len() + state.loose.len() > MOMENT_PIECES
+            || self.counters.live(Gauge::UnfreedBytes) > MOMENT_BYTES
+            || state.allocations[store.index()].iter().any(|a| {
+                a.live == 0
+                    && (a.len != ALLOCATION_LEN || !a.device_local || a.spilled || !a.spare())
+            })
+        {
+            return None;
+        }
+        let last = self
+            .last_event
+            .load(Ordering::SeqCst)
+            .max(self.last_end.load(Ordering::SeqCst));
+        // Even continuous activity gives way after a second of this allocation's own idle
+        // time. Space the four frees by an idle age each. Neither a later burst nor another
+        // free can move the last deadline past 1.75 s from this allocation's return.
+        let first = since.saturating_add(MOMENT_NANOS);
+        let last_due = first.saturating_add((BUFFER_SPARES - 1) * IDLE_AGE_NANOS);
+        let pause = last.saturating_add(BUFFER_PAUSE_NANOS).min(first);
+        let at = match state.buffer_freed.filter(|&at| at <= now.at) {
+            Some(at) => pause.max(at.saturating_add(IDLE_AGE_NANOS)).min(last_due),
+            None => pause,
+        };
+        (at > now.at).then_some(Wake::of(Due::At(at)))
     }
 
     /// The bytes of a block taken for `len` bytes, whatever the device's longest: `len` rounded up
@@ -3751,7 +3806,7 @@ impl State {
     /// Vulkan call. An idle unit that did hold one serves the takes that fit it and is weighed as
     /// any idle allocation. The block-maker thread makes the store's next allocation while it holds
     /// none ([`run`]), and the idle rule keeps one such unit, the reserve
-    /// ([`aging`](Self::aging)): once the store's other idle allocations are due ([`idle_due`]), it
+    /// ([`aging`](Self::aging)): once the store's other idle allocations have been freed, it
     /// holds that one wholly free unit and no other, and so it does through a quiet second
     /// ([`QUIET_NANOS`]) while the device holds a block, of this store or another; no store holds
     /// one once a device that holds none is quiet, until its next event. With as many units in use
@@ -4631,6 +4686,10 @@ fn idle_step<'a>(
     free_idle(core, allocation, cause);
     free.ended();
     let mut state = pool.lock();
+    let ended = crate::host_time();
+    if store == Store::Buffers && cause == Cause::PassedOver && len == ALLOCATION_LEN {
+        state.buffer_freed = Some(pool.clock_at(ended));
+    }
     // Made for nothing. A unit made while none held a block is what the device stocks a store with,
     // whatever its program did before; one freed for a call short of memory says nothing of the
     // program.
@@ -4639,7 +4698,7 @@ fn idle_step<'a>(
             state.enough[store.index()] = Some(units);
         }
     }
-    state.freed[store.index()].note(len, crate::host_time());
+    state.freed[store.index()].note(len, ended);
     (state, Idle::Freed)
 }
 

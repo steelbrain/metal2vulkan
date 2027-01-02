@@ -595,8 +595,8 @@ in its memory.
   bytes are then a free range of its allocation at once, as written. A later take that lands
   there has a new number.
   An allocation that holds no block anyone holds is idle. Its idle time starts when its last block
-  comes back, and only a take that lands in it again ends it. The idle rule is one on every
-  device: the block-maker thread frees an allocation once it has been idle for both 250 ms and
+  comes back, and only a take that lands in it again ends it. On every device an allocation
+  is due once it has been idle for both 250 ms and
   1,024 of the device's events, the events being the program's takes of blocks, its copies' spans
   of the staging regions and its command buffers committed (one per `commit`). Both bounds must
   pass, so the rule frees nothing sooner than 250 ms alone would, and a program that takes a
@@ -635,7 +635,7 @@ in its memory.
   releases (of memory, textures or samplers) hands each one over after every commit the guest made
   before it, or the guest's earlier work can meet memory and objects already freed.
   So a program that keeps committing gives back what it stopped using once 250 ms and 1,024
-  events have passed, plus the frees ahead of it and the work in flight at its release that may
+  events have passed, plus the time for buffer units below, the frees ahead of it and work that may
   reach past what it keeps, and a program that stops gives back what it held within a second of
   its last call and its work's end; while it holds a block, the reserve of each class
   and the first staging region stay (at most 48 MiB, or 64 as above). A command
@@ -654,9 +654,15 @@ in its memory.
   order the allocations were made, its wholly free unit, one that did not spill where it has one,
   and one that held a block before one that never did.
   Takes land in the first allocation with
-  room, so they reach the reserve last, and a class whose other idle allocations are due holds
-  that one wholly free unit and no other, or none while it needs no unit made ahead (above). A long
-  allocation, which a take longer than 16 MiB made
+  room, so they reach the reserve last. Once the store knows how many units are enough,
+  it can leave the reserve empty. A driver free can hold concurrent submissions.
+  In a separate store for buffers alone, up to four more whole device-local units (64 MiB)
+  can stay available for another burst. Once both idle bounds pass, the maker looks for a
+  50 ms pause since the last event or command buffer end, or one second since the unit went
+  idle. It spaces those frees by 250 ms from the previous free's end. At 1.75 s of a unit's
+  own idle time this adds no further wait. Quiet, shortage, replay, spill and excess idle
+  memory take the usual paths, as does a store with a long allocation idle.
+  A long allocation, which a take longer than 16 MiB made
   for itself, is never the reserve. Idle long allocations of a class hold at most 256 MiB while the
   device is in use: past it the block-maker thread frees the oldest of them once the work
   committed before it went idle retired, whatever its age, one a pass, and never the newest, so a
