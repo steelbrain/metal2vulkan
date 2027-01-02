@@ -13,10 +13,13 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
-    use crate::tests::draw::on_device::{floats, library, pass, read, target, Buffers, SIDE};
+    use crate::tests::draw::on_device::{
+        floats, library, pass, read, stage, target, Buffers, SIDE,
+    };
+    use crate::tests::skips::skipped;
     use crate::{
-        ColorAttachmentDescriptor, Error, FunctionDescriptor, PixelFormat, PrimitiveType,
-        RenderPipelineDescriptor, StageSource, TextureUsage,
+        ColorAttachmentDescriptor, Error, FunctionDescriptor, MeshPipelineDescriptor, PixelFormat,
+        PrimitiveType, RenderPipelineDescriptor, StageSource, TextureUsage,
     };
     use metal2vulkan::device::VkFeature;
     use metal2vulkan::error::Feature;
@@ -144,6 +147,64 @@ mod on_device {
                 println!(
                     "barycentrics: {name}: fragmentShaderBarycentric enabled; {drawn} pixels read \
                      Metal's weights, perspective-correct and linear"
+                );
+            }
+        });
+    }
+
+    /// A mesh function supplies the first vertex by index. At each pixel centre the triangle of
+    /// `mesh_draws_grid` puts half the weight on that vertex and a quarter on each other, so a
+    /// rotation of the three weights is visible. All three clip-space w values are one.
+    #[test]
+    fn a_mesh_triangle_s_first_weight_follows_its_first_index() {
+        let [meshes, weights] =
+            ["mesh_draws.ll", "bary_weights.ll"].map(|file| library(&engine_dir().join(file)));
+        each_device(|name, _, device| {
+            let names = |extension: &std::ffi::CStr| {
+                (device.extensions().iter()).any(|enabled| enabled.as_c_str() == extension)
+            };
+            if !names(ash::khr::fragment_shader_barycentric::NAME)
+                || !names(ash::ext::mesh_shader::NAME)
+            {
+                skipped(name, "no mesh set or no fragmentShaderBarycentric");
+                return;
+            }
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"));
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            for fragment in ["bw_perspective", "bw_linear"] {
+                let mut d = MeshPipelineDescriptor::new(stage(&meshes, "mesh_draws_grid"));
+                d.fragment = Some(stage(&weights, fragment));
+                d.color_attachments[0] =
+                    Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
+                let state = device
+                    .new_mesh_render_pipeline_state(&d, crate::tests::no_constexpr_samplers)
+                    .unwrap_or_else(|error| panic!("{name}: {fragment}: {error}"));
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA32Float,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                ok(encoder.draw_mesh_threadgroups([SIDE, SIDE, 1], [1; 3], [4, 1, 1]));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                for (at, texel) in read(&color, 16).as_chunks::<16>().0.iter().enumerate() {
+                    let got: Vec<f32> = (texel[..12].as_chunks::<4>().0.iter())
+                        .map(|w| f32::from_le_bytes(*w))
+                        .collect();
+                    assert!(
+                        (got.iter().zip([0.5, 0.25, 0.25]))
+                            .all(|(&got, want)| (got - want).abs() < 1e-4),
+                        "{name}: {fragment}: pixel {at} reads {got:?}"
+                    );
+                }
+                println!(
+                    "barycentrics: {name}: {fragment}: the first mesh vertex has half the weight"
                 );
             }
         });
