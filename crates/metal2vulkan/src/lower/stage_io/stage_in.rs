@@ -266,6 +266,7 @@ fn select(
         offset: f.offset,
         step,
         stride,
+        aligned: false,
         form,
     })
 }

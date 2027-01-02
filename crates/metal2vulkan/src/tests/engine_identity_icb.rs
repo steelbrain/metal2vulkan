@@ -348,7 +348,7 @@ fn a_fetch_at_a_command_s_stride_holds_no_division() {
             d.support_indirect_command_buffers = true;
             let mut v = VertexDescriptor::new();
             (v.attributes).insert(0, VertexAttributeDescriptor::new(format, 0, 1));
-            (v.layouts).insert(1, VertexBufferLayoutDescriptor::new(Some(8)));
+            (v.layouts).insert(1, VertexBufferLayoutDescriptor::new(None));
             d.vertex_descriptor = Some(v);
             let p = (device.compile_render_pipeline(&d, &Budget::standard()))
                 .unwrap_or_else(|e| panic!("{stem}: {format:?}: {e:?}"));

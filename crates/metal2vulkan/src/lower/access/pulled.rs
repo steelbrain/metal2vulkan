@@ -39,6 +39,7 @@ use crate::pipeline::sym::{PushField, SlotRef};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::Value as SValue;
+use crate::spirv::ir::{BinOp, ConvOp};
 
 use super::psb::{self, PsbMem};
 use super::{AccessPlan, SlotLowering};
@@ -233,6 +234,44 @@ pub fn prepare_within(
     Ok(SourceRead {
         inb: Some(fits),
         ..read
+    })
+}
+
+/// Prepare a read of `n` bytes, whole words, of source buffer `buffer` at the `u32` displacement
+/// `m`, a multiple of 4 below `2^31`, from its bind's address rounded down to a multiple of 4, as
+/// vertex input fetches an attribute of word components. Where `fits` does not hold, `m` is not
+/// Metal's displacement and the read is outside its buffer. Outside it reads zero at the zero range.
+pub fn prepare_words(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    buffer: u32,
+    m: SValue,
+    fits: Option<SValue>,
+    n: u32,
+) -> BResult<SourceRead> {
+    let Source { address, check } = source(cx, fb, buffer)?;
+    let mask = fb.u64_value(!3)?;
+    let address = fb.binary(BinOp::BitwiseAnd, address, mask)?;
+    let u64_ = fb.uint_ty(64)?;
+    let m64 = fb.convert(ConvOp::UConvert, m, u64_)?;
+    let mem = PsbMem::at(fb.binary(BinOp::IAdd, address, m64)?);
+    let off = fb.u32_value(0)?;
+    let (mem, inb) = match check {
+        Some((slot, zero)) => {
+            let limit = cx.slot_limit(fb, slot, n)?;
+            let inb = psb::in_buffer(fb, m, limit)?;
+            let inb = match fits {
+                Some(fits) => fb.binary(BinOp::LogicalAnd, fits, inb)?,
+                None => inb,
+            };
+            (mem.outside(inb, zero), None)
+        }
+        None => (mem, fits),
+    };
+    Ok(SourceRead {
+        mem: SourceMem(mem),
+        off,
+        inb,
     })
 }
 

@@ -12,11 +12,13 @@
 //! address; see *Source buffers* below), at the Metal displacement
 //!
 //! ```text
-//! element · VertexBufferStride(buffer) + offset
+//! element · stride + offset
 //! ```
 //!
 //! from the bind offset (a view adds the bind residual `SlotBindOffset(buffer)`), in `u32`
-//! arithmetic, where `element` is the step's element index. Metal places an element in 64 bits,
+//! arithmetic, where `stride` is the layout's, compiled in where the descriptor fixes it and from
+//! `PushField::VertexBufferStride(buffer)` where each bind sets it
+//! (`MTLBufferLayoutStrideDynamic`), and `element` is the step's element index. Metal places an element in 64 bits,
 //! so where an element's bytes run past the first `2^32` bytes from the bind offset
 //! (`element · stride + offset + size > 2^32`, decided exactly, where the `u32` displacement would
 //! wrap back into the buffer) the read lies outside the buffer and yields zero bytes on every
@@ -36,12 +38,15 @@
 //!   whatever the base instance: MoltenVK emulates Vulkan's zero divisor with Metal's constant
 //!   step by offsetting the bound buffer by `firstInstance · stride`.
 //!
-//! The bytes are the format's store size, read through the access family's leaf composition
-//! (`memory::leaf`) on the byte path, because neither the stride nor the bind residual has an
-//! alignment the shader can rely on: Metal's minimum alignment of a layout stride and an
+//! An attribute of 32-bit components whose offset and fixed stride are multiples of 4 is read as
+//! vertex input fetches it: whole words, in one load, from the bind's address rounded down to a
+//! multiple of 4, where vertex input and an M3 Max read it too (`access::pulled::prepare_words`).
+//! The bytes of any other are the format's store size, read through the access family's leaf
+//! composition (`memory::leaf`) on the byte path, because neither the stride nor the bind residual
+//! has an alignment the shader can rely on: Metal's minimum alignment of a layout stride and an
 //! attribute offset is 1 byte on Apple5 and later (4 bytes only on Apple2-Apple4; Metal feature
 //! set tables), and the projection pulls the attributes whose offset or stride fixed-function input
-//! could not align. They are checked against the slot's buffer, a read outside it reading zero at
+//! could not align. Either is checked against the slot's buffer, a read outside it reading zero at
 //! the zero range (`pulled`), and decoded ([`Encoding`]): integers zero- or sign-extended by the
 //! format's signedness, normalized integers by one product of the device's that is Metal's value,
 //! the correctly rounded quotient of the code and its maximum, but for an unsigned 16-bit field,
@@ -84,7 +89,7 @@ use crate::lower::dispatch;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::{Leaf, Path};
-use crate::metal::vertex::vk_vertex_format;
+use crate::metal::vertex::{vertex_alignment, vk_vertex_format};
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::pipeline::lower_inputs::VertexFetch;
 use crate::pipeline::stage_io::{PulledInput, StageBuiltin};
@@ -388,12 +393,22 @@ impl IndexRead {
 /// Where a pulled read's layout stride comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Stride {
-    /// The `u32` push field the consumer writes: a vertex layout's
-    /// (`PushField::VertexBufferStride`), static or per bind, or a kernel stage-in layout's
-    /// per-bind one (`PushField::StageInStride`).
+    /// The `u32` push field the consumer writes, the one each bind sets: a vertex layout's
+    /// (`PushField::VertexBufferStride`) or a kernel stage-in layout's
+    /// (`PushField::StageInStride`).
     Push(PushField),
-    /// A kernel stage-in layout's fixed one, from the descriptor.
+    /// The layout's fixed one, from the descriptor.
     Static(u32),
+}
+
+impl Stride {
+    /// The stride as a `u32` value.
+    pub fn value(self, cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+        match self {
+            Stride::Push(field) => cx.push_field(fb, field),
+            Stride::Static(s) => fb.u32_value(s),
+        }
+    }
 }
 
 /// One planned pulled read: a parameter's value, fetched once at entry.
@@ -407,6 +422,10 @@ pub struct PulledRead {
     pub offset: u32,
     pub step: Step,
     pub stride: Stride,
+    /// The format's components are words, and every element lies a multiple of 4 bytes past the
+    /// bind's address: whole words are loaded, from that address rounded down to a multiple of 4,
+    /// as vertex input fetches them.
+    pub aligned: bool,
     /// The parameter's form.
     pub form: Form,
 }
@@ -467,6 +486,19 @@ pub fn slot(stage: Stage, buffer: u32) -> SlotRef {
     }
 }
 
+/// The stride a pulled attribute of the layout of vertex buffer `buffer` is fetched at: `fixed`,
+/// the descriptor's, or the one each bind sets, which the consumer pushes.
+pub fn layout_stride(cx: &mut SelectCx<'_>, buffer: u32, fixed: Option<u32>) -> Stride {
+    match fixed {
+        Some(stride) => Stride::Static(stride),
+        None => {
+            let field = PushField::VertexBufferStride(buffer);
+            cx.push.insert(field);
+            Stride::Push(field)
+        }
+    }
+}
+
 /// Plan the pulled read of attribute `attribute` (fetched by `fetch`) into a parameter of form
 /// `form`: its step and the push fields it needs. Its source buffer is recorded
 /// in [`super::StageIoPlan::buffers`]; the access family chooses that buffer's slot.
@@ -482,6 +514,7 @@ pub(super) fn select(
         offset,
         step_function,
         step_rate,
+        stride,
     } = fetch
     else {
         return Err(cx.invariant("a fixed-function attribute planned as pulled"));
@@ -538,9 +571,7 @@ pub(super) fn select(
             return Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
         }
     };
-    if step != Step::Constant {
-        cx.push.insert(PushField::VertexBufferStride(buffer));
-    }
+    let stride = layout_stride(cx, buffer, stride);
     // A view's read adds the bind residual; `access::finish_slots` drops the field for a source
     // buffer it reaches by device address, as for any slot.
     cx.push.insert(PushField::SlotBindOffset(s));
@@ -565,7 +596,10 @@ pub(super) fn select(
         buffer,
         offset,
         step,
-        stride: Stride::Push(PushField::VertexBufferStride(buffer)),
+        stride,
+        aligned: matches!(stride, Stride::Static(s) if s % 4 == 0)
+            && offset % 4 == 0
+            && vertex_alignment(format)? == 4,
         form,
     })
 }
@@ -1034,12 +1068,26 @@ pub(super) fn emit(
         }
         Step::Constant => None,
     };
-    let element = match (element, r.stride) {
-        (Some(e), Stride::Push(field)) => Some((e, cx.push_field(fb, field)?)),
-        (Some(e), Stride::Static(s)) => Some((e, fb.u32_value(s)?)),
-        (None, _) => None,
+    let element = match element {
+        Some(e) => Some((e, r.stride.value(cx, fb)?)),
+        None => None,
     };
     let n = r.encoding.bytes();
+    if r.aligned {
+        let fits = match (element, r.stride) {
+            (Some((e, _)), Stride::Static(s)) => within_buffers(fb, e, s, r.offset, n)?,
+            _ => None,
+        };
+        let m = displacement(fb, element, r.offset)?;
+        let read = pulled::prepare_words(cx, fb, r.buffer, m, fits, n)?;
+        let leaf = Leaf {
+            path: Path::Aligned,
+            on_word: true,
+            ..r.encoding.leaf()
+        };
+        let raw = read.load(fb, &leaf)?;
+        return decode(fb, r.encoding, r.form, raw);
+    }
     // An element reads Metal's 64-bit displacement, which the `u32` one below wraps.
     let fits = match element {
         Some((e, s)) => within_reach(fb, e, s, r.stride, r.offset, n)?,
@@ -1095,6 +1143,27 @@ fn within_reach(
             let narrow = fb.binary(BinOp::IEqual, high, zero)?;
             let within = fb.binary(BinOp::ULessThanEqual, low, room)?;
             fb.binary(BinOp::LogicalAnd, narrow, within).map(Some)
+        }
+    }
+}
+
+/// Whether the `n` bytes at element `e` of the fixed stride `s` and attribute offset `offset` end
+/// within the first `2^31` bytes from the bind offset, which no buffer the runtime makes passes:
+/// where they do not, the read is outside its buffer, and the `u32` displacement may have wrapped.
+/// `None` where every element's do.
+fn within_buffers(
+    fb: &mut FunctionBuilder<'_>,
+    e: SValue,
+    s: u32,
+    offset: u32,
+    n: u32,
+) -> BResult<Option<SValue>> {
+    let room = (1u64 << 31).saturating_sub(u64::from(offset) + u64::from(n)) as u32;
+    match room.checked_div(s) {
+        None => Ok(None),
+        Some(most) => {
+            let most = fb.u32_value(most)?;
+            fb.binary(BinOp::ULessThanEqual, e, most).map(Some)
         }
     }
 }

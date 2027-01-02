@@ -546,7 +546,8 @@ pub enum PushField {
     /// (`docs/API.md`, section 5), and a texture or sampler slot's `gpuResourceID`
     /// (`docs/RESOURCE-ID.md`), 0 for nil.
     SlotGuestBase(SlotRef),
-    /// Stride of a pulled vertex buffer layout.
+    /// Stride of a pulled vertex buffer layout of `MTLBufferLayoutStrideDynamic`, the one its
+    /// buffer is bound with.
     VertexBufferStride(u32),
     /// The address (`u64`, a multiple of 4) of the compute encoder's stage-in region, six `u32`s
     /// in the layout of Metal's `MTLStageInRegionIndirectArguments`: its origin `xyz`, then its size

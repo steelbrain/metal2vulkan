@@ -35,12 +35,11 @@
 //! A post-tessellation content's one `VkPipeline` is the patch class's, its main one. Its draws
 //! push the factors' address ([`FieldValue::TessellationFactors`]), the patch indices'
 //! ([`FieldValue::PatchIndices`]) and the control points' ([`FieldValue::ControlPointIndices`]),
-//! the strides of the descriptor's layouts ([`FieldValue::Word`]), the factor buffer's instance
-//! stride ([`FieldValue::TessellationFactorStride`]) and the encoder's factor scale
-//! ([`FieldValue::TessellationFactorScale`]). A state made for indirect command buffers with either
-//! of the last two is refused ([`RenderPipelineKind::Tessellation`]), as Metal makes none with the
-//! scale and no command carries the stride; its control stage reads each command's own scale
-//! ([`FieldValue::CommandFactorScale`]).
+//! the factor buffer's instance stride ([`FieldValue::TessellationFactorStride`]) and the encoder's
+//! factor scale ([`FieldValue::TessellationFactorScale`]). A state made for indirect command buffers
+//! with either of the last two is refused ([`RenderPipelineKind::Tessellation`]), as Metal makes none
+//! with the scale and no command carries the stride; its control stage reads each command's own
+//! scale ([`FieldValue::CommandFactorScale`]).
 //!
 //! A mesh render pipeline state (`Device::new_mesh_render_pipeline_state`) is a content of its own,
 //! compiled at each creation (`Device::compile_mesh_pipeline`), as the translator gives no key of a
@@ -2658,20 +2657,10 @@ fn draws(
                     constexprs.push((place, sampler));
                     FieldValue::ConstexprSampler(place)
                 }
-                // A pulled layout's stride: the descriptor's, which the content fixes, or one set
-                // per bind (`MTLBufferLayoutStrideDynamic`), which a draw pushes from the slot's
-                // binding.
-                PushField::VertexBufferStride(layout) => {
-                    let stride = (pipeline.vertex_input.pulled.iter())
-                        .find(|pulled| pulled.buffer_index == layout)
-                        .map(|pulled| pulled.stride);
-                    match stride {
-                        Some(VertexStride::Static(stride)) => FieldValue::Word(stride),
-                        Some(VertexStride::PerBind) if at == VERTEX => {
-                            FieldValue::VertexStride(layout)
-                        }
-                        _ => return Err(draw_input(DrawInputCause::PushField)),
-                    }
+                // The stride of a pulled layout of `MTLBufferLayoutStrideDynamic`, set per bind: a
+                // draw pushes it from the slot's binding. A fixed one is in the module.
+                PushField::VertexBufferStride(layout) if at == VERTEX => {
+                    FieldValue::VertexStride(layout)
                 }
                 PushField::ZeroAddress => FieldValue::ZeroAddress,
                 // The function's constant data, which its module holds none of

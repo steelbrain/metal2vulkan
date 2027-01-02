@@ -2,8 +2,8 @@
 # cache::ARTIFACT_FORMAT_VERSION it stands under, written by
 # scripts/semantics-sources/semantics_sources.py --bless; crates/metal2vulkan/tests/semantics_sources.rs
 # says when. One line a file: its path, and the first 64 bits of a SHA-256 over its code.
-semantics	2743
-format	676
+semantics	2744
+format	677
 crates/metal2vulkan-air/src/abi/args.rs	474d8b9fa19cc38d
 crates/metal2vulkan-air/src/abi/check.rs	2b3510f1bc2f7f20
 crates/metal2vulkan-air/src/abi/core_image.rs	b53fa7aaf84e6186
@@ -194,7 +194,7 @@ crates/metal2vulkan/src/bind/ycbcr_convert.rs	52e33fdff2ce51b0
 crates/metal2vulkan/src/bind/ycbcr_store.rs	06a2af3fad45a5ba
 crates/metal2vulkan/src/cache/artifacts.rs	8a0093b415d90f6e
 crates/metal2vulkan/src/cache/checksum.rs	4f9a818025aea9bc
-crates/metal2vulkan/src/cache/codec.rs	4d98f6ca465b22f4
+crates/metal2vulkan/src/cache/codec.rs	37b06125e9734fc0
 crates/metal2vulkan/src/cache/envelope.rs	17b808a16f8d51e3
 crates/metal2vulkan/src/device/check.rs	084f7e2e3f64be52
 crates/metal2vulkan/src/device/derive.rs	3581c38757fea980
@@ -239,7 +239,7 @@ crates/metal2vulkan/src/lower/access/object.rs	605b156af9ee56b8
 crates/metal2vulkan/src/lower/access/phis.rs	6a397ea0e1d8e48b
 crates/metal2vulkan/src/lower/access/pointer.rs	3d7019e625a331b0
 crates/metal2vulkan/src/lower/access/psb.rs	3dd4fe672546152b
-crates/metal2vulkan/src/lower/access/pulled.rs	224f3df2e6025e7e
+crates/metal2vulkan/src/lower/access/pulled.rs	f8cf36e6c0a4c23a
 crates/metal2vulkan/src/lower/access/quad.rs	19f9e8418983a4a9
 crates/metal2vulkan/src/lower/access/root_sets.rs	52b95c2e55726078
 crates/metal2vulkan/src/lower/access/table.rs	db7af3eecaecf23b
@@ -317,19 +317,19 @@ crates/metal2vulkan/src/lower/simd/workgroup.rs	ed84342853b105e2
 crates/metal2vulkan/src/lower/stage_io/color_write.rs	807f22c5ff46a1af
 crates/metal2vulkan/src/lower/stage_io/extended_color.rs	24f6f52c0e76ecb8
 crates/metal2vulkan/src/lower/stage_io/extended_unorm_color.rs	6108faab3994a0eb
-crates/metal2vulkan/src/lower/stage_io/fetch.rs	e55de843dd2b288b
+crates/metal2vulkan/src/lower/stage_io/fetch.rs	4994649a4dbe184f
 crates/metal2vulkan/src/lower/stage_io/function_blend.rs	27c0455710c23d58
 crates/metal2vulkan/src/lower/stage_io/mod.rs	2528d69889c3066f
 crates/metal2vulkan/src/lower/stage_io/plan.rs	6617bb1893fe4483
 crates/metal2vulkan/src/lower/stage_io/record.rs	8fd36724917c1729
-crates/metal2vulkan/src/lower/stage_io/stage_in.rs	c6285c67a6a7e743
+crates/metal2vulkan/src/lower/stage_io/stage_in.rs	5043a087c40e0a55
 crates/metal2vulkan/src/lower/stage_io/word_color.rs	a7bd9632dc8c4895
 crates/metal2vulkan/src/lower/strategy.rs	cb395d621ec74ed1
 crates/metal2vulkan/src/lower/sync/barrier.rs	e50f7ae7eda50a37
 crates/metal2vulkan/src/lower/sync/memory_model.rs	2b8c5b5abf7402ae
 crates/metal2vulkan/src/lower/sync/mod.rs	68734f281024ffb1
 crates/metal2vulkan/src/lower/tessellation/factors.rs	08a54a241a38fbe6
-crates/metal2vulkan/src/lower/tessellation/mod.rs	24342556a5284d5d
+crates/metal2vulkan/src/lower/tessellation/mod.rs	1bf0590871cd726b
 crates/metal2vulkan/src/lower/texture/alias.rs	58723718c72d8485
 crates/metal2vulkan/src/lower/texture/alpha.rs	5ffd890e51912719
 crates/metal2vulkan/src/lower/texture/atomic.rs	0daac26e93e30614
@@ -416,7 +416,7 @@ crates/metal2vulkan/src/pipeline/link/tessellation/control.rs	bb7aefde0ade8d78
 crates/metal2vulkan/src/pipeline/link/tessellation/mod.rs	b6cf80774edbbe6b
 crates/metal2vulkan/src/pipeline/link/varyings.rs	59f5f76c9b421654
 crates/metal2vulkan/src/pipeline/link/vertex.rs	34f35ed83ec33166
-crates/metal2vulkan/src/pipeline/lower_inputs.rs	44fb3cd2142ee3fa
+crates/metal2vulkan/src/pipeline/lower_inputs.rs	e3c86e542e302f69
 crates/metal2vulkan/src/pipeline/mod.rs	7fcae4c37e7ae021
 crates/metal2vulkan/src/pipeline/own.rs	248167c4baec4866
 crates/metal2vulkan/src/pipeline/own/converted.rs	3dcb8899dffd5f01

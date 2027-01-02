@@ -146,6 +146,7 @@ pub struct PatchRead {
     /// The attribute's byte offset in an element.
     pub offset: u32,
     pub element: Element,
+    pub stride: Stride,
     /// The value's form.
     pub form: Form,
 }
@@ -160,7 +161,8 @@ impl PatchRead {
             buffer: self.buffer,
             offset: self.offset,
             step: Step::Constant,
-            stride: Stride::Push(PushField::VertexBufferStride(self.buffer)),
+            stride: self.stride,
+            aligned: false,
             form: self.form,
         };
         same.words().saturating_add(32)
@@ -559,6 +561,7 @@ fn pulled_read(
         offset,
         step_function,
         step_rate,
+        stride,
     } = fetch
     else {
         // A fixed-function projection of an attribute nothing but the shader can fetch.
@@ -584,9 +587,7 @@ fn pulled_read(
         (Kind::Patch | Kind::ControlPoint, VertexStepFunction::Constant) => Element::None,
         _ => return Err(not_implemented(TessellationCause::AttributeStep)),
     };
-    if element != Element::None {
-        cx.push.insert(PushField::VertexBufferStride(buffer));
-    }
+    let stride = fetch::layout_stride(cx, buffer, stride);
     cx.push.insert(PushField::SlotBindOffset(fetch::slot(
         Stage::Vertex,
         buffer,
@@ -634,6 +635,7 @@ fn pulled_read(
         buffer,
         offset,
         element,
+        stride,
         form,
     })
 }
@@ -917,10 +919,7 @@ fn fetch_at(
     element: Option<SValue>,
 ) -> BResult<SValue> {
     let element = match element {
-        Some(e) => Some((
-            e,
-            cx.push_field(fb, PushField::VertexBufferStride(r.buffer))?,
-        )),
+        Some(e) => Some((e, r.stride.value(cx, fb)?)),
         None => None,
     };
     let m = fetch::displacement(fb, element, r.offset)?;

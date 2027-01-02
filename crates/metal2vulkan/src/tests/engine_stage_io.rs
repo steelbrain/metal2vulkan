@@ -367,6 +367,7 @@ fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
             offset: 0,
             step_function: VertexStepFunction::PerVertex,
             step_rate: 1,
+            stride: Some(16),
         }
     );
     assert_eq!(
@@ -377,6 +378,7 @@ fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
             offset: 4,
             step_function: VertexStepFunction::Constant,
             step_rate: 0,
+            stride: Some(0),
         }
     );
 

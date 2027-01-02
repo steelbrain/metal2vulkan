@@ -5,7 +5,7 @@
 //! with each step (per vertex, per instance at rates 1 and 3, constant), the module passes L3
 //! (`spirv-val` and requirements within the profile) on every committed profile it compiles on,
 //! and the artifact states what the consumer must supply: each source buffer's address and bounds,
-//! the stride push fields, the base instance by builtin or push field by the profile's
+//! the strides each bind sets, the base instance by builtin or push field by the profile's
 //! `shaderDrawParameters`, and the runtime facts. A source buffer that is also the
 //! function's `scale` argument shares the argument's slot, widened to `Whole`; a source buffer is
 //! reached at its device address, as every slot of a render stage is. The fetch itself is checked
@@ -35,7 +35,8 @@ use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProj
 use crate::pipeline::stage_io::{PulledInput, StageBuiltin};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    check_alone, engine_dir, llvm_assemble, llvm_assemble_text, meter, profile, typed_module_with,
+    check_alone, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
+    typed_module_with,
 };
 use crate::spirv::interp::{Buffer, Config, Resources};
 use crate::spirv::testing::check_words_valid;
@@ -79,7 +80,7 @@ fn compile_inputs(
 }
 
 fn layout(step: VertexStepFunction, rate: u32) -> VertexBufferLayoutDescriptor {
-    let mut l = VertexBufferLayoutDescriptor::new(Some(32));
+    let mut l = VertexBufferLayoutDescriptor::new(Some(STRIDE));
     l.step_function = step;
     l.step_rate = rate;
     l
@@ -124,6 +125,23 @@ fn shared_pulled(rate: u32) -> VertexFetchProjection {
         .insert(0, pulled(VertexFormat::Float3, 0, 1, S::PerVertex, 1));
     proj.attributes
         .insert(1, pulled(VertexFormat::Half2, 12, 1, S::PerVertex, 1));
+    proj
+}
+
+/// `proj` with the stride of every layout set per bind (`MTLBufferLayoutStrideDynamic`).
+fn per_bind(mut proj: VertexFetchProjection) -> VertexFetchProjection {
+    for fetch in proj.attributes.values_mut() {
+        if let VertexFetch::Pulled {
+            step_function,
+            stride,
+            ..
+        } = fetch
+        {
+            if *step_function != VertexStepFunction::Constant {
+                *stride = None;
+            }
+        }
+    }
     proj
 }
 
@@ -215,10 +233,16 @@ fn pulled_attributes_compile_and_state_their_inputs() {
                 assert_eq!(bindings_of(&a, b), [], "{what} {b}");
                 assert!(placed(&a, PushField::SlotGuestBase(slot(b))), "{what} {b}");
             }
-            // The constant step (buffer 3) reads no stride.
-            assert!(placed(&a, PushField::VertexBufferStride(0)), "{what}");
-            assert!(placed(&a, PushField::VertexBufferStride(2)), "{what}");
-            assert!(!placed(&a, PushField::VertexBufferStride(3)), "{what}");
+            // The module holds a stride the descriptor fixes, and reads one each bind sets from its
+            // push field. The constant step (buffer 3) reads none.
+            let dynamic = compile_with(&bc, &p, per_bind(all_pulled(rate)))
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            check_alone(&dynamic, &p);
+            for b in [0, 2, 3] {
+                let stride = PushField::VertexBufferStride(b);
+                assert!(!placed(&a, stride), "{what} {b}");
+                assert_eq!(placed(&dynamic, stride), b != 3, "{what} {b}");
+            }
             let divided = rate > 1;
             assert_eq!(
                 io.builtins.contains(&StageBuiltin::BaseInstance),
@@ -386,7 +410,6 @@ fn a_source_buffer_shares_its_arguments_slot() {
             );
             assert_eq!(buffer_slot(&a, 0), None, "{what}: buffer 0 is not read");
             assert!(placed(&a, PushField::SlotGuestBase(slot(1))), "{what}");
-            assert!(placed(&a, PushField::VertexBufferStride(1)), "{what}");
             assert_eq!(indices(&a.interface.io.pulled), [0, 1, 4, 7], "{what}");
         }
     }
@@ -553,7 +576,6 @@ fn a_written_or_atomic_argument_shares_its_slot() {
                 assert_eq!(s.access, AccessSet::READ_WRITE, "{what}");
                 assert_eq!(s.window, Window::Whole, "{what}");
                 assert_eq!(s.form, BufferForm::Psb, "{what}");
-                assert!(placed(&a, PushField::VertexBufferStride(1)), "{what}");
             }
         }
     }
@@ -626,7 +648,7 @@ fn push_bytes(plan: &Plan) -> Vec<u8> {
 const ALLOCATION: u64 = 0x0000_0020_0000_0000;
 /// Bytes of the allocation (a multiple of 16).
 const ALLOC: usize = 64;
-/// The vertex stride the draw binds.
+/// The vertex layouts' stride, which the draw binds where it is set per bind.
 const STRIDE: u32 = 16;
 
 /// The allocation's bytes: the floats `1, 2, 3, ...`.
@@ -786,8 +808,8 @@ fn a_label_pipeline_reads_its_integer_attribute_as_float() {
 /// Metal's input does. `probe` stores 7.0 (or atomically adds 3 to the word) where vertex 0's `x`
 /// lies, then stores `x` at float 8, or branches on `x` and stores `y` there: through the shared
 /// slot (the source buffer is `buf`, index 1), and through another Metal index (the source buffer
-/// 2 of its own) bound to `buf`'s memory, each slot at its device address. Vertex 0 of one
-/// instance on the CPU interpreter, on every profile with `vertexPipelineStoresAndAtomics`.
+/// 2 of its own) bound to `buf`'s memory, each slot at its device address, at the descriptor's
+/// stride and at one each bind sets. Vertex 0 of one instance on the CPU interpreter, on every profile with `vertexPipelineStoresAndAtomics`.
 #[test]
 fn the_fetch_reads_the_attribute_before_the_body_writes() {
     use super::engine_word_phases::{bounds_word, slot_word, ZERO_UNMAPPED};
@@ -810,9 +832,15 @@ fn the_fetch_reads_the_attribute_before_the_body_writes() {
             ("atomic", &atomic, one + 3, one),
             ("branched", &branched, 7.0f32.to_bits(), 2.0f32.to_bits()),
         ] {
-            for (case, source) in [("shared", 1), ("aliased index", 2)] {
+            let (shared, aliased) = (probe_projection(1), probe_projection(2));
+            for (case, proj) in [
+                ("shared", shared.clone()),
+                ("shared, per bind", per_bind(shared)),
+                ("aliased index", aliased.clone()),
+                ("aliased index, per bind", per_bind(aliased)),
+            ] {
                 let what = format!("{stem} {name} {case}");
-                let i = inputs(probe_projection(source));
+                let i = inputs(proj);
                 let a = compile_inputs_of(bc, "probe", &p, &i)
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 check_alone(&a, &p);
@@ -861,6 +889,115 @@ fn the_fetch_reads_the_attribute_before_the_body_writes() {
                     "{what}: the attribute is the one Metal fetched before the body"
                 );
                 ran += 1;
+            }
+        }
+    }
+    assert!(ran > 0, "no profile has vertexPipelineStoresAndAtomics");
+}
+
+/// An attribute of 32-bit components at a fixed stride is fetched as vertex input fetches it: in
+/// one aligned load of its words, from its bind's offset rounded down to a multiple of 4, and zero
+/// where its bytes lie past its buffer, an element whose `u32` displacement wraps back into the
+/// buffer among them. At the strides each bind sets, the same elements of an aligned bind read the
+/// same. `probe` stores the attribute to `buf`, run on the CPU interpreter, in which an aligned
+/// load off its alignment traps.
+#[test]
+fn words_at_a_fixed_stride_are_fetched_in_one_aligned_load() {
+    use super::engine_word_phases::{device_alignments, ZERO_UNMAPPED};
+    use super::identity_harness::bind_plan_at;
+    use crate::spirv::interp::run;
+    const STORE: &str = "  store <4 x float> %0, ptr addrspace(1) %1, align 4
+  %out = fadd <4 x float> %0, zeroinitializer";
+    const OFFSET: u32 = 4;
+    const PASS: &str = "  %out = fadd <4 x float> %0, zeroinitializer";
+    let bc = llvm_assemble_text(&probe("", "air.read_write", STORE));
+    let passing = llvm_assemble_text(&probe("readonly", "air.read", PASS));
+    let source = allocation();
+    let word = |at: u64| match source.get(at as usize..at as usize + 4) {
+        Some(b) => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+        None => panic!("{at} is in the source"),
+    };
+    let mut ran = 0;
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        if !p.fields().leaf.vertex_stores_and_atomics {
+            continue;
+        }
+        for (format, lanes) in [
+            (VertexFormat::Float, 1),
+            (VertexFormat::Float2, 2),
+            (VertexFormat::Float3, 3),
+            (VertexFormat::Float4, 4),
+        ] {
+            let mut fixed = VertexFetchProjection::new();
+            let step = VertexStepFunction::PerVertex;
+            (fixed.attributes).insert(0, pulled(format, OFFSET, 2, step, 1));
+            for (how, proj, binds) in [
+                ("fixed", fixed.clone(), &[0u32, 8, 5, 11][..]),
+                ("per bind", per_bind(fixed), &[0, 8][..]),
+            ] {
+                let what = format!("{stem} {format:?} {how}");
+                let i = inputs(proj);
+                let a = compile_inputs_of(&bc, "probe", &p, &i)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                check_alone(&a, &p);
+                if how == "fixed" {
+                    let a = compile_inputs_of(&passing, "probe", &p, &i)
+                        .unwrap_or_else(|e| panic!("{what}: {e}"));
+                    let (_, words) =
+                        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                    assert_eq!(device_alignments(&words), [4], "{what}");
+                }
+                let (plan, m) = typed_module_with(&bc, "probe", &p, &i)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                for &bind in binds {
+                    for vertex in [0, 1, 2, 3, 4, 0x07FF_FFFF, 0x1000_0000, 0x1000_0001, !0] {
+                        let res = Resources {
+                            buffers: vec![
+                                Buffer {
+                                    slot: Some(buffer(1)),
+                                    address: None,
+                                    bytes: vec![0xFF; 16],
+                                },
+                                Buffer {
+                                    slot: Some(buffer(2)),
+                                    address: None,
+                                    bytes: source.clone(),
+                                },
+                                Buffer {
+                                    slot: None,
+                                    address: Some(ZERO_UNMAPPED),
+                                    bytes: vec![0; 16],
+                                },
+                            ],
+                            push: push_bytes(&plan),
+                            spec: Default::default(),
+                        };
+                        let res = bind_plan_at(&plan, res, &BTreeMap::new(), &[(2, bind)]);
+                        let config = Config {
+                            first: [vertex, 0],
+                            ..Config::default()
+                        };
+                        let out = run(&m, &config, res)
+                            .unwrap_or_else(|e| panic!("{what} bind {bind} vertex {vertex}: {e}"));
+                        let got: Vec<u32> = (out.buffers[0].as_chunks::<4>().0.iter())
+                            .map(|c| u32::from_le_bytes(*c))
+                            .collect();
+                        let from = u64::from(vertex) * u64::from(STRIDE) + u64::from(OFFSET);
+                        let inside = u64::from(bind) + from + 4 * lanes <= source.len() as u64;
+                        let want: Vec<u32> = (0..4)
+                            .map(|lane| match lane {
+                                _ if lane < lanes && inside => {
+                                    word(u64::from(bind & !3) + from + 4 * lane)
+                                }
+                                3 if lanes < 4 => 1.0f32.to_bits(),
+                                _ => 0,
+                            })
+                            .collect();
+                        assert_eq!(got, want, "{what} bind {bind} vertex {vertex}");
+                        ran += 1;
+                    }
+                }
             }
         }
     }

@@ -1715,7 +1715,7 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// an atomic updates, whose texture buffer's memory is `PushField::TexelBufferMemory`), the compute
 /// encoder's stage-in region's address (`PushField::StageInRegionAddress`) and the stride a kernel's stage-in layout
 /// of `MTLBufferLayoutStrideDynamic` reads its buffer's bind at (`PushField::StageInStride`), the
-/// stride of a vertex layout whose
+/// stride of a vertex layout of `MTLBufferLayoutStrideDynamic` whose
 /// attributes the function pulls (`PushField::VertexBufferStride`): a post-tessellation function's
 /// control points and patches, and a plain vertex function's layouts that a pipeline made for
 /// indirect command buffers pulls; the render encoder's alpha test

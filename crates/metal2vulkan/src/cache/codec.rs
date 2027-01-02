@@ -1148,7 +1148,7 @@ codec_enum! {
     VertexFetch {
         FixedFunction,
         SignedFixedFunction,
-        Pulled { format, buffer_index, offset, step_function, step_rate },
+        Pulled { format, buffer_index, offset, step_function, step_rate, stride },
     }
     RuntimeFact {
         LocalSizeConstraint { multiple }, ImageViewShape { slot },

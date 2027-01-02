@@ -1356,8 +1356,8 @@ pub(crate) enum FieldValue {
     /// `MTLBufferLayoutStrideDynamic` there fetches at (the translator's
     /// `PushField::VertexBufferStride`).
     VertexStride(u32),
-    /// A `u32` the content fixes: a post-tessellation vertex function's pulled layout's stride,
-    /// the descriptor's.
+    /// A `u32` the content fixes: the 0 in the place of what each face of a draw leaves of a
+    /// stencil output at its colour location, which the draw writes over it.
     Word(u32),
     /// A `u64`: the address of the render encoder's tessellation factor buffer plus its offset
     /// (`setTessellationFactorBuffer:offset:instanceStride:`), which a post-tessellation vertex

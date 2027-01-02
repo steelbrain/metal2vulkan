@@ -517,7 +517,10 @@ A `RenderPipeline` holds:
   or breaks the format's alignment or a portability rule, the shader reads it from the buffer's
   device address. It also reads an unnormalized 8- or 16-bit integer attribute consumed as a
   float where the device lacks its `USCALED` or `SSCALED` vertex format, and a 32-bit one consumed as
-  a float and a `FloatRGB9E5` one on every device. A state made for indirect
+  a float and a `FloatRGB9E5` one on every device. The module holds a static stride of a layout it
+  reads so, and the consumer pushes one set per bind (`PushField::VertexBufferStride`). An attribute
+  of 32-bit components whose offset and static stride are multiples of 4 is one aligned load, from
+  the bind's address rounded down to a multiple of 4. A state made for indirect
   command buffers pulls every attribute, and is refused for none of the device's vertex formats, divisors or
   attribute limits. For the rest link can refuse
   `Unsupported{VertexStepRate}` (a per-instance rate above 1, naming the missing

@@ -55,8 +55,8 @@
 //!    refuse nothing there (`metal::vertex::pulled_as`).
 //!
 //! Items 5 and 6 refuse as `Feature::VertexInputLayout`. What items 2, 3, 4 and 7 pull is read
-//! through the source buffer's device address at the layout's pushed stride
-//! (`PushField::VertexBufferStride`).
+//! through the source buffer's device address at the layout's stride, which the module holds where the
+//! descriptor fixes it and reads from `PushField::VertexBufferStride` where each bind sets it.
 //!
 //! A fixed-function entry keeps nothing of the format (`VertexFetch::FixedFunction`): no
 //! instruction of the module names it, so every format the device fetches in fixed function
