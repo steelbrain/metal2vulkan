@@ -83,6 +83,7 @@
 //! lookup of a name the kernel does not hold takes that lock. The rename still takes the lock of
 //! the directory lookups read. One a killed write left goes with its generation.
 
+use crate::cache_folder::{self, CacheDirUnused};
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::pipeline::VariantRefusal;
@@ -1514,6 +1515,8 @@ pub(crate) struct Caches {
     store: Option<Arc<Store>>,
     /// The cache directory, where there is one.
     dir: Option<PathBuf>,
+    /// Why the directory the consumer named is none, where it is not used.
+    pub(crate) unused: Option<CacheDirUnused>,
     /// The pipeline cache header the device's driver writes ([`usable_header`]), set before the
     /// cache thread makes the cache; unset where the driver writes none.
     header: OnceLock<[u8; 32]>,
@@ -2142,8 +2145,11 @@ unsafe fn data_size(device: &ash::Device, cache: vk::PipelineCache) -> u64 {
 }
 
 impl Caches {
-    /// A device's caches, in `dir` where there is one, the lowerings at most `cap` bytes.
+    /// A device's caches, in `dir` where there is one and it is the user's own
+    /// (`crate::cache_folder`), the lowerings at most `cap` bytes.
     pub(crate) fn new(dir: Option<&Path>, cap: u64, counters: &Counters) -> Caches {
+        let unused = dir.and_then(|dir| cache_folder::admit(dir).err());
+        let dir = dir.filter(|_| unused.is_none());
         let bounds = (PART_BYTES, PIPELINE_CACHE_BOUND);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let bounds = NEXT_BOUNDS.with(std::cell::Cell::take).unwrap_or(bounds);
@@ -2151,6 +2157,7 @@ impl Caches {
             store: dir
                 .map(|dir| Store::open(dir.to_owned(), cap, counters.clone(), Versions::BUILT)),
             dir: dir.map(Path::to_owned),
+            unused,
             header: OnceLock::new(),
             pipelines: Mutex::new(Pipelines {
                 made: false,

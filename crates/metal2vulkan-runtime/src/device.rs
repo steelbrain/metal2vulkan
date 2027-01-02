@@ -5,6 +5,7 @@ use crate::arrays::Arrays;
 use crate::block::{Block, Claim};
 use crate::bound::Size;
 use crate::cache::{self, Caches};
+use crate::cache_folder::CacheDirUnused;
 use crate::cache_thread::{self, CacheThread};
 use crate::command::DeviceLoss;
 use crate::complete::{self, Done};
@@ -555,9 +556,11 @@ pub struct DeviceOptions {
     /// device reports it ([`Device::features`]).
     pub features: Vec<ConsumerFeature>,
     /// The directory the device keeps the compute and render functions it lowered, each render
-    /// content's record of its lowerings and its pipeline cache in, made where it is missing, so a
-    /// later device on it, in this process or another, takes them in place of lowering and
-    /// compiling again ([`Metrics::translations_loaded`]). The lowerings take at most
+    /// content's record of its lowerings and its pipeline cache in, made for this user alone where
+    /// it is missing, and closed to other users where it is this user's (one others can put files
+    /// in is not used, [`Device::cache_dir_unused`]), so a later device on it, in this process or
+    /// another, takes them in place of lowering and compiling again
+    /// ([`Metrics::translations_loaded`]). The lowerings take at most
     /// [`pipeline_cache_cap`](Self::pipeline_cache_cap) bytes, in two generations of half of it
     /// each: a file used again moves into the young one, and the old one is removed whole when
     /// the young one fills. Both are removed at the open of a device whose translator is newer, in
@@ -1445,6 +1448,14 @@ impl Device {
     /// consumer's ([`DeviceOptions::extensions`]) the device offers with its features.
     pub fn extensions(&self) -> &[CString] {
         &self.shared.core.extensions
+    }
+
+    /// No Metal counterpart: why the device keeps nothing in the directory
+    /// [`DeviceOptions::pipeline_cache_dir`] names; `None` where it uses it, or was given none.
+    /// The runtime writes no log: a consumer must ask this once after it makes a device and log
+    /// the reason's text, or nobody learns why each start compiles every shader again.
+    pub fn cache_dir_unused(&self) -> Option<CacheDirUnused> {
+        self.shared.core.caches.unused
     }
 
     /// No Metal counterpart: the consumer's features enabled, each of

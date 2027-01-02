@@ -34,6 +34,8 @@ mod buffer_accesses;
 mod buffer_blocks;
 mod buffer_makes;
 mod cache;
+#[cfg(unix)]
+mod cache_folder;
 mod capture_replay;
 mod changed_between;
 mod choice;

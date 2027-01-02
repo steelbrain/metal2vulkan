@@ -7672,7 +7672,22 @@ Every `VkPipeline` of a device, compute or render, is made through the device's 
 few `VkPipelineCache`s, its parts, each internally synchronized, which threads that create at once
 share.
 `DeviceOptions::pipeline_cache_dir` names a directory, made where it is missing, that keeps it and
-the lowerings from one device to the next:
+the lowerings from one device to the next.
+
+Its files go to the driver, so the directory is the user's alone. On Linux and macOS the device looks
+at it once, as it is made, through one open handle, a symbolic link followed: one it makes has mode
+0700, and one of this process's user that is open to others (a umask of 002 leaves 0775) loses their
+permissions and keeps its files. It is not used where it belongs to another user who is not root, a
+process of root's on a user's directory included, or where others can write to it and it is root's or
+has the sticky bit, as `/tmp` does. The device is then made as with no directory, and
+`Device::cache_dir_unused` says why, in a line for the consumer's log. A directory of this user's is
+used whatever mode it shows after the change: a file system that keeps permissions gives its owner
+the change, and one that does not says nothing by its modes. A network drive is as any other. Access
+lists beside the mode are not read. The directories above this one are the consumer's to choose: who
+can write to them is not looked at, and where others can, without the sticky bit, they can put
+another directory in this one's place after the look. On Windows the rights are those inherited, and nothing is looked at.
+
+The directory holds:
 
 - `pipelines-<header>-<number>`: one part of the pipeline cache: the keys of the pipelines made
   through it, 8 bytes each, then its data as `vkGetPipelineCacheData` gave it, after a magic and the

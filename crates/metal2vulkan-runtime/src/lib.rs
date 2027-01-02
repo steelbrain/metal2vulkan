@@ -21,6 +21,7 @@ mod block;
 mod bound;
 mod buffer;
 mod cache;
+mod cache_folder;
 mod cache_thread;
 mod capture;
 mod coherence;
@@ -126,6 +127,7 @@ pub use arrays::{IndexClass, IndexGrant, ResourceId};
 pub use blit::{BlitCommandEncoder, BlitOption, BufferLayout, TexturePlace};
 pub use block::Block;
 pub use buffer::{Buffer, ModifiedRange, MAX_BUFFER_LENGTH, WHOLE_COPY_IN};
+pub use cache_folder::CacheDirUnused;
 pub use command::{
     CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss, RefusedExecution,
 };

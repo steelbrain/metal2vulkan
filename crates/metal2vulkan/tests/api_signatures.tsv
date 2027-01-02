@@ -687,6 +687,7 @@ enum	metal2vulkan-runtime::BlitOption	#[derive(Clone, Copy, Debug, Default, Part
 enum	metal2vulkan-runtime::BlockMoveRefused	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum BlockMoveRefused
 enum	metal2vulkan-runtime::BoundState	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum BoundState
 enum	metal2vulkan-runtime::BufferTextureClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum BufferTextureClass
+enum	metal2vulkan-runtime::CacheDirUnused	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum CacheDirUnused
 enum	metal2vulkan-runtime::ChromaPairsGap	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaPairsGap
 enum	metal2vulkan-runtime::ChromaPairsRule	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaPairsRule
 enum	metal2vulkan-runtime::CommandBufferError	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum CommandBufferError
@@ -6509,6 +6510,7 @@ method	metal2vulkan-runtime::DepthStencilState::precision_note	pub fn precision_
 method	metal2vulkan-runtime::Device::argument_buffers_support	pub fn argument_buffers_support(&self) -> ArgumentBuffersTier
 method	metal2vulkan-runtime::Device::buffer_alignment	pub fn buffer_alignment(&self) -> u64
 method	metal2vulkan-runtime::Device::buffer_device_address_capture_replay	pub fn buffer_device_address_capture_replay(&self) -> bool
+method	metal2vulkan-runtime::Device::cache_dir_unused	pub fn cache_dir_unused(&self) -> Option<CacheDirUnused>
 method	metal2vulkan-runtime::Device::counters	pub fn counters(&self) -> Counters
 method	metal2vulkan-runtime::Device::default_sample_positions	pub fn default_sample_positions(&self, count: u32) -> Result<Vec<SamplePosition>, Error>
 method	metal2vulkan-runtime::Device::dma_buf_granule	#[cfg(unix)] pub fn dma_buf_granule(&self) -> Option<u64>
@@ -7844,6 +7846,7 @@ trait-impl	metal2vulkan-runtime::BlockInfo impl fe impl Sync	unsafe impl Sync fo
 trait-impl	metal2vulkan-runtime::BoundState impl fmt::Display	impl fmt::Display for BoundState
 trait-impl	metal2vulkan-runtime::Buffer impl BufferObject	impl BufferObject for Buffer
 trait-impl	metal2vulkan-runtime::Buffer impl crate::kept::Handle	impl crate::kept::Handle for Buffer
+trait-impl	metal2vulkan-runtime::CacheDirUnused impl fmt::Display	impl fmt::Display for CacheDirUnused
 trait-impl	metal2vulkan-runtime::ClearColor impl Default	impl Default for ClearColor
 trait-impl	metal2vulkan-runtime::ComputeCommandEncoder impl Drop	impl Drop for ComputeCommandEncoder
 trait-impl	metal2vulkan-runtime::ComputePipelineState impl crate::kept::Handle	impl crate::kept::Handle for ComputePipelineState
@@ -9272,6 +9275,8 @@ variant	metal2vulkan-runtime::BoundState::Render	Render(u64)
 variant	metal2vulkan-runtime::BufferTextureClass::Compressed	Compressed
 variant	metal2vulkan-runtime::BufferTextureClass::Depth	Depth
 variant	metal2vulkan-runtime::BufferTextureClass::Stencil	Stencil
+variant	metal2vulkan-runtime::CacheDirUnused::OtherOwner	OtherOwner { owner: u32, user: u32 }
+variant	metal2vulkan-runtime::CacheDirUnused::OthersWrite	OthersWrite { mode: u32 }
 variant	metal2vulkan-runtime::ChromaPairsGap::CompiledFunction	CompiledFunction
 variant	metal2vulkan-runtime::ChromaPairsGap::RenderTarget	RenderTarget
 variant	metal2vulkan-runtime::ChromaPairsGap::Swizzle	Swizzle
