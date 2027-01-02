@@ -67,6 +67,7 @@ pub mod blend_sweeps;
 pub mod blit_draw_commands;
 pub mod blit_encoder_commands;
 pub mod blit_indirect_commands;
+pub mod block_heaps;
 pub mod block_writes_only;
 pub mod border_swizzles;
 pub mod buffer_bind_off_alignment;
@@ -869,6 +870,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(astc_pictures::all()),
         boxed(astc_shapes::all()),
         boxed(etc_pictures::all()),
+        boxed(block_heaps::all()),
         boxed(translated_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),

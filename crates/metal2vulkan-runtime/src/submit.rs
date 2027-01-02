@@ -1724,8 +1724,13 @@ impl Work {
     /// (`crate::texture::blocks`): those wait for the upload's end, behind every such call's
     /// copies, unless one of `into` is met by an unpack that waits already, or as many wait as may,
     /// which are recorded first. No barrier goes ahead of the copies (`crate::texture::blocks` says
-    /// what orders them behind the blocks' earlier uses). The unpacks go through `through`, memory taken for `into`, or
-    /// through longer memory another call gave.
+    /// what orders them behind the blocks' earlier uses). The unpacks go through `through`, memory
+    /// taken for `into`, or through longer memory another call gave.
+    ///
+    /// Of a heap's texture, placed as `place`, the copies are a host write of the placement
+    /// ([`alias::host_write`]), behind a barrier, as another resource's use of its bytes may have
+    /// none behind it; and the unpacks are recorded with them, as the upload's next call may write
+    /// the bytes by way of the other resource.
     ///
     /// Err: as [`upload`](Self::upload).
     pub(crate) fn blocks(
@@ -1733,14 +1738,14 @@ impl Work {
         core: &Core,
         stage: &Stage,
         (image, through): (Arc<Image>, Arc<Block>),
-        into: &[Boxed],
+        (into, place): (&[Boxed], Option<&alias::Placement>),
         record: impl FnOnce(vk::CommandBuffer, &mut Unpacks),
     ) -> Result<(), Error> {
         let held = [
             Held::Texture(Arc::clone(&image)),
             Held::Block(Arc::clone(&through)),
         ];
-        self.record_upload(core, Some(stage), held, |_, upload| {
+        self.record_upload(core, Some(stage), held, |device, upload| {
             let kept = &upload.unpacks;
             let full = !kept.is_empty() && kept.len() + into.len() > blocks::MOST;
             if full || into.iter().any(|boxed| kept.meets(&image, boxed)) {
@@ -1748,7 +1753,17 @@ impl Work {
             }
             let command = upload.command(core);
             upload.unpacks.pass_through(through);
+            if let Some(place) = place {
+                // SAFETY: the upload's command buffer, recording outside a rendering under the work
+                // lock, and the upload keeps the texture until it retires.
+                unsafe { alias::host_write(core, command, place) };
+                record::barrier(device, command, Reach::Commands);
+                core.counters.count(Metric::UploadBarriers);
+            }
             record(command, &mut upload.unpacks);
+            if place.is_some() {
+                upload.unpack(core);
+            }
         })
     }
 

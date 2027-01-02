@@ -848,8 +848,11 @@
   their unpacks, which stand at its end or before its next command that is no such copy, and the
   `replace_region` calls one commit takes share theirs; at most 64 copies share them.
   `Metrics::texture_unpacks` counts the dispatches. It is a 2D texture, a cube, an array of either or,
-  of ASTC, a 3D texture, every type Metal makes one in, of any usage and storage mode, with memory of
-  its own. One placed in a heap and one of any other compressed format the device does not hold stay
+  of ASTC, a 3D texture, every type Metal makes one in, of any usage and storage mode, in memory of
+  its own or in a heap. In a heap its image lies first in its range and its blocks behind it, and
+  `Device::heap_texture_size_and_align` answers the two's bytes. It is one placement: a write over
+  either by way of another resource leaves the texture's contents undefined, as Metal leaves any
+  heap texture's. One of any other compressed format the device does not hold stays
   `Gap::TextureFormat`.
 - `Device::pixel_format_info(raw)` is `MTLPixelFormatGetInfoForDevice` (Apple SPI): Metal's
   description of a raw pixel format value, its name, Apple's flags word, cast class and four

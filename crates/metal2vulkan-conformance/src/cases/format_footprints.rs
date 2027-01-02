@@ -163,6 +163,7 @@
 
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{Abort, Case, Input, MetalSource, Side, TextureRole, TextureSpec};
+use crate::degradation::Degradation;
 use crate::texture_query::{HeapTextureQuery as Q, Storage};
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureType};
@@ -546,16 +547,17 @@ impl Case for FootprintCase {
     fn allowances(&self) -> Vec<Allowance> {
         // The runtime's answers are the device's own, held by their property and not by
         // Metal's numbers (`texture_query::DEVICE_OWN_SIZES`).
-        self.queries
-            .iter()
-            .map(|query| {
-                Allowance::new(
-                    format!("case/{}/{}/Ok/*", query.site(), site::QUERY),
-                    Loosening::Unchecked,
-                    Justification::accepted(crate::texture_query::DEVICE_OWN_SIZES),
-                )
-            })
-            .collect()
+        let sizes = self.queries.iter().map(|query| {
+            Allowance::new(
+                format!("case/{}/{}/Ok/*", query.site(), site::QUERY),
+                Loosening::Unchecked,
+                Justification::accepted(crate::texture_query::DEVICE_OWN_SIZES),
+            )
+        });
+        // ASTC's two footprints are no Vulkan format's: the runtime unpacks them, under its note.
+        let unpacked = (self.name == ASTC_FOOTPRINTS)
+            .then(|| crate::replay::notice_allowance(Degradation::CompressedTexelDecode.code()));
+        sizes.chain(unpacked).collect()
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {

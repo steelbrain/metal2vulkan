@@ -22,10 +22,15 @@
   An ETC2 or EAC texture's view in its sRGB or linear sibling is made whatever the texture's usage:
   Metal's API validation asks `PixelFormatView` usage for it (an `ETC2_RGB8_sRGB` texture viewed as
   `ETC2_RGB8`), as it does not for an ASTC texture's, and plain Metal's answer without the usage is
-  not recorded. Nor is a place in a heap,
-  and the heap's size and alignment of such a texture is refused with it: the place is one range of
-  the heap's block, whose bytes a texture aliasing it reads, and this texture is held twice, as its
-  blocks and as the image.
+  not recorded.
+- In a heap such a texture takes its image's bytes and its blocks', and `heapTextureSizeAndAlign`
+  answers both, so the answer is as many times Metal's on an Apple GPU as the memory above. A program
+  that sizes its heap and its places by the query fits them. One that takes its sizes from elsewhere,
+  a table made on a Mac or a sum of blocks, may find that a texture does not fit where it puts it:
+  the call is refused (`Refusal::HeapTexturePlace`, which names the bytes the texture takes and the
+  heap's), and nothing is laid over its neighbour. A `replace_region` into one in a Shared heap, on a
+  device with unified memory, records its unpack at once, between barriers of its own, where those
+  into other textures share theirs.
 - Open and ranked last, as each takes work in every reader of the format and no program is known that
   asks for one. Metal's answers are in the conformance cases `texture-forms-read` and
   `texture-forms-copied`:

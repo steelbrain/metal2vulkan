@@ -60,7 +60,7 @@ pub fn all() -> Vec<Scene> {
 }
 
 /// The formats blocks are moved in: of each size of block and each kind of channel.
-const KINDS: [Kind; 5] = [
+pub(super) const KINDS: [Kind; 5] = [
     kind(1, PixelFormat::ETC2RGB8),
     kind(2, PixelFormat::ETC2RGB8A1SRGB),
     kind(5, PixelFormat::EACRGBA8),

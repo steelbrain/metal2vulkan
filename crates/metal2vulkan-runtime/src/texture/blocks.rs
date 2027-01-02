@@ -4,8 +4,9 @@
 //! Metal gives every Mac with Apple silicon the ASTC, ETC2 and EAC formats; many a Vulkan device
 //! samples none of them. Such a texture is held twice:
 //!
-//! - **The blocks** lie in one Private buffer of the texture's own, every level and slice tight, a
-//!   cube's faces and a 3D texture's planes each a slice.
+//! - **The blocks** lie in one Private buffer of the texture's own, or, of a texture in a heap, in
+//!   its range of the heap behind the image ([`behind`]), every level and slice tight, a cube's faces
+//!   and a 3D texture's planes each a slice.
 //!   They are the texture's contents: `replaceRegion`, `getBytes`, each copy of a blit encoder and
 //!   the contents a consumer saves ([`super::contents`]) are copies of these bytes, exact, and no
 //!   texel is ever packed again.
@@ -38,6 +39,13 @@
 //! recorded before a call that writes blocks they read ([`Unpacks::meets`]); and `getBytes` and a
 //! contents export wait on the CPU for their copy to complete before they return, their last
 //! barrier being to the host alone.
+//!
+//! **In a heap** another resource may lie over the same bytes, whose uses the blocks' own barriers
+//! know nothing of. An upload's copy there is behind a barrier of its own, and its unpacks are
+//! recorded with it, so that no later call's write of the bytes, by way of the other, comes between
+//! the two (`crate::submit`'s `Work::blocks`). A command's copy is ordered as any use of a heap's
+//! resource is (`crate::alias`), and never shares a run with others while two resources meet. Blocks
+//! and image are one placement: what writes over either leaves both undefined.
 //!
 //! **The passing memory** is a block of the runtime's arena (`crate::arena`), which each command
 //! buffer that reaches it keeps until it retires: as long as the texels, at most [`PIECE`]. What
@@ -344,6 +352,42 @@ fn blocks_of(extent: [u32; 2], footprint: [u32; 2], level: u32) -> [u32; 2] {
     [width.div_ceil(across), height.div_ceil(down)]
 }
 
+/// How the blocks of a texture of `d` and of `layers` layers lie, unpacked as `how` says: the slices
+/// of its levels, each level's first byte, and the bytes of them all.
+fn lies(d: &TextureDescriptor, layers: u32, how: Unpacking) -> (Slices, Vec<u64>, u64) {
+    let slices = match how.volume {
+        true => Slices::Planes(d.depth),
+        false => Slices::Layers(layers),
+    };
+    let (starts, len) = laid(
+        [d.width, d.height],
+        (how.decode.footprint(), how.decode.block()),
+        d.mipmap_level_count,
+        slices,
+    );
+    (slices, starts, len)
+}
+
+/// The memory a texture of `d` and of `layers` layers takes of a heap, unpacked as `how` says: its
+/// image, of the requirements `own`, and the blocks behind it, on a granularity page of their own, as
+/// a buffer beside an image lies. And the blocks' first byte from the texture's.
+pub(super) fn behind(
+    core: &Core,
+    own: vk::MemoryRequirements,
+    (d, layers): (&TextureDescriptor, u32),
+    how: Unpacking,
+) -> (vk::MemoryRequirements, u64) {
+    let (_, _, len) = lies(d, layers, how);
+    // Both powers of two.
+    let at = own.size.next_multiple_of(core.granularity.max(ALIGN));
+    let both = vk::MemoryRequirements {
+        size: at + len,
+        alignment: own.alignment.max(ALIGN),
+        ..own
+    };
+    (both, at)
+}
+
 /// The blocks of a texture and what unpacks them (the module docs). Its image holds it, so what
 /// keeps the image, a command buffer or an upload, keeps the blocks.
 pub(crate) struct Blocks {
@@ -352,10 +396,12 @@ pub(crate) struct Blocks {
     /// The texels of a slice of the first level.
     extent: [u32; 2],
     slices: Slices,
-    /// Each level's first byte in the block.
+    /// Each level's first byte from the texture's.
     starts: Vec<u64>,
     len: u64,
+    /// The memory they lie in, of their own or a heap's, and the first one's byte there.
     block: Arc<Block>,
+    first: u64,
 }
 
 /// What a copy into the blocks needs made before it is recorded: the kernel.
@@ -363,36 +409,34 @@ pub(crate) struct Blocks {
 pub(crate) struct Ready(vk::Pipeline);
 
 impl Blocks {
-    /// The blocks of a texture of `d` and of `layers` layers, unpacked as `how` says: their memory,
-    /// which the texture's move home fills ([`Unwritten`]).
+    /// The blocks of a texture of `d` and of `layers` layers, unpacked as `how` says: in memory of
+    /// their own, which the texture's move home fills ([`Unwritten`]), or from a byte of a heap's
+    /// block (`placed`), which holds them ([`behind`]) and whose bytes they then are.
     ///
     /// Err: what taking the memory answers.
     pub(super) fn new(
         core: &Arc<Core>,
-        d: &TextureDescriptor,
-        layers: u32,
-        Unpacking { decode, volume }: Unpacking,
+        (d, layers): (&TextureDescriptor, u32),
+        how: Unpacking,
+        placed: Option<(Arc<Block>, u64)>,
     ) -> Result<Box<Blocks>, Error> {
-        let extent = [d.width, d.height];
-        let slices = match volume {
-            true => Slices::Planes(d.depth),
-            false => Slices::Layers(layers),
+        let (slices, starts, len) = lies(d, layers, how);
+        let (block, first) = match placed {
+            Some(placed) => placed,
+            None => {
+                let memory = core.take_memory(MemoryClass::Private, len, Site::Texture)?;
+                (Arc::new(Block::new(memory, Arc::clone(core))), 0)
+            }
         };
-        let (starts, len) = laid(
-            extent,
-            (decode.footprint(), decode.block()),
-            d.mipmap_level_count,
-            slices,
-        );
-        let memory = core.take_memory(MemoryClass::Private, len, Site::Texture)?;
         Ok(Box::new(Blocks {
             core: Arc::clone(core),
-            decode,
-            extent,
+            decode: how.decode,
+            extent: [d.width, d.height],
             slices,
             starts,
             len,
-            block: Arc::new(Block::new(memory, Arc::clone(core))),
+            block,
+            first,
         }))
     }
 
@@ -407,7 +451,7 @@ impl Blocks {
 
     /// The fill of the texture's making.
     pub(super) fn unwritten(&self) -> Unwritten {
-        let (buffer, start) = self.block.memory.range(0);
+        let (buffer, start) = self.block.memory.range(self.first);
         Unwritten {
             buffer,
             start,
@@ -448,10 +492,11 @@ impl Blocks {
         [across * block, across * down * block]
     }
 
-    /// The offset of the first block of `boxed` from the first of the texture's.
+    /// The byte of the first block of `boxed` in the memory they lie in.
     fn offset(&self, boxed: &Boxed) -> u64 {
         let [row, slice] = self.strides(boxed.level);
-        self.starts[boxed.level as usize]
+        self.first
+            + self.starts[boxed.level as usize]
             + u64::from(boxed.layer) * slice
             + u64::from(boxed.first[1]) * row
             + u64::from(boxed.first[0]) * u64::from(self.decode.block())

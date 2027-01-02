@@ -1119,7 +1119,8 @@ impl Texture {
             .collect();
         let into: Vec<_> = parts.iter().map(|&(boxed, _)| boxed).collect();
         let held = (Arc::clone(image), blocks.passing(&into)?);
-        (core.work).blocks(core, stage, held, &into, |command, unpacks| {
+        let into = (&into[..], inner.placement().map(|place| &**place));
+        (core.work).blocks(core, stage, held, into, |command, unpacks| {
             for (boxed, staged) in parts {
                 let from = boxed.packed(stage.buffer, stage.offset + staged);
                 // SAFETY: recording under the work lock, the upload holding the image and the

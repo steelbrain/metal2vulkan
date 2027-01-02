@@ -3072,6 +3072,9 @@ impl Device {
     /// texture is an image of its own, placed in the heap by these answers, as a `Stencil8` one of
     /// any heap is ([`Device::new_heap_texture`]).
     ///
+    /// A texture of a compressed format whose blocks the runtime unpacks ([`Device::new_texture`])
+    /// takes both of the heap, its image and its blocks behind it, and the answer is the two's.
+    ///
     /// A texture buffer ([`TextureType::TextureBuffer`]) has no image: its answer is its texels'
     /// bytes, the width times a texel's, unrounded, at the largest of Metal's alignment of 16, the
     /// device's texel-buffer offset alignment for the format
@@ -3101,10 +3104,15 @@ impl Device {
         &self,
         descriptor: &TextureDescriptor,
     ) -> Result<(vk::MemoryRequirements, bool), Error> {
-        let (shape, plan, _) = self.prepare(descriptor)?;
+        let (shape, plan, _) = self.prepare_plain(descriptor)?;
         plane_read(descriptor, &plan)?;
         let core = self.core();
         let (own, dedicated) = image_requirements(core, descriptor, &shape, &plan);
+        // One held as its blocks lies in the heap with them, behind its image.
+        if let Some(how) = plan.unpacked {
+            let (both, _) = blocks::behind(core, own, (descriptor, shape.layers), how);
+            return Ok((both, dedicated));
+        }
         // A texture with a second plane lies in the heap with it, after its own image
         // ([`plane_offset`]).
         let Some(second) = plan.second_of(descriptor) else {
@@ -3554,8 +3562,9 @@ impl Device {
         Ok((shape, plan.unblocked(descriptor.pixel_format)?, usage))
     }
 
-    /// [`prepare`](Self::prepare) of a texture in memory of the runtime's own ([`Source::Plain`]),
-    /// which alone may be held as its blocks (`Plan`'s `unpacked`).
+    /// [`prepare`](Self::prepare) of a texture in memory of the runtime's own or a heap's
+    /// ([`Source::Plain`], [`Source::Heap`] and [`Source::HeapOwn`]), which alone may be held as its
+    /// blocks (`Plan`'s `unpacked`).
     ///
     /// Err: as [`prepare`](Self::prepare), but for such a texture.
     fn prepare_plain(
@@ -3901,8 +3910,8 @@ impl Device {
             Source::Passing(held, aspect, rendered) => {
                 self.prepare_passing(&d, held, *aspect, *rendered)?
             }
-            Source::Plain => self.prepare_plain(&d)?,
-            _ => self.prepare(&d)?,
+            Source::Plain | Source::Heap(..) | Source::HeapOwn(..) => self.prepare_plain(&d)?,
+            Source::Over(..) | Source::Fed => self.prepare(&d)?,
         };
         let (index, borrowed_index) = match reach {
             Reach::Index(index) if reached(d.pixel_format, usage) != index.is_some() => {
@@ -3918,8 +3927,8 @@ impl Device {
         // where the texture's own image fails: none lies over a buffer's bytes, where the plane is
         // a texture of its own over the surface's second plane (`answered`). In a heap it lies
         // past the texture's own image in its range ([`plane_offset`]), which reaches to its end
-        // (`planed_end`, from the range's first byte).
-        let mut planed_end = None;
+        // (`range_end`, from the range's first byte).
+        let mut range_end = None;
         plane_read(&d, &plan)?;
         let plane = match plan.second_of(&d) {
             Some(_) if answered.is_some() => None,
@@ -3934,7 +3943,7 @@ impl Device {
                         let (own, _) = image_requirements(core, &d, &shape, &plan);
                         let (planed, _) = image_requirements(core, &d, &shape, &second);
                         let at = plane_offset(&own, &planed);
-                        planed_end = Some(at.saturating_add(planed.size));
+                        range_end = Some(at.saturating_add(planed.size));
                         Bind::Heap {
                             memory: block.memory.device_memory(),
                             class: block.memory.class,
@@ -3950,6 +3959,28 @@ impl Device {
                 Some(second_plane(core, &d, &shape, &second, bind, zeroed)?)
             }
             None => None,
+        };
+        // The blocks of a texture whose image is unpacked from them (`blocks`): in a heap they lie
+        // past the image in its range, whose place is checked for both.
+        let blocks = match (plan.unpacked, &source) {
+            (None, _) => None,
+            (Some(how), Source::Heap(block, heap, offset)) => {
+                let of = (&d, shape.layers);
+                let (own, dedicated) = image_requirements(core, &d, &shape, &plan);
+                let (both, at) = blocks::behind(core, own, of, how);
+                let memory = &block.memory;
+                let fit = heap_fit(core, &d, memory.class, &both, dedicated)?;
+                heap_place(*heap, *offset, fit, memory.base(), memory.len)?;
+                range_end = Some(both.size);
+                let first = heap.offset + offset + at;
+                Some(Blocks::new(
+                    core,
+                    of,
+                    how,
+                    Some((Arc::clone(block), first)),
+                )?)
+            }
+            (Some(how), _) => Some(Blocks::new(core, (&d, shape.layers), how, None)?),
         };
         // A heap's texture takes the heap's id in the hazard sets, and its image's first byte in
         // the heap's block is its placement's.
@@ -4102,10 +4133,6 @@ impl Device {
         let tr = (placed && answered.is_none() && borrowed_index.is_none())
             .then(|| transient_plan(core, &d, usage, &shape, &plan))
             .flatten();
-        // The blocks of a texture whose image is unpacked from them (`blocks`).
-        let blocks = (plan.unpacked)
-            .map(|how| Blocks::new(core, &d, shape.layers, how))
-            .transpose()?;
         // Where the linear image with the feedback usage does not lie as the texture's bytes do,
         // the one without it may: a draw then reads it through its shadow (`Plan::linear_loop`).
         let mut made = match tr {
@@ -4248,7 +4275,7 @@ impl Device {
                     aspects: plane.aspects,
                 }),
             };
-            let end = at.saturating_add(planed_end.unwrap_or(bytes).max(bytes));
+            let end = at.saturating_add(range_end.unwrap_or(bytes).max(bytes));
             // Its writes change the block's bytes unseen by the copies over buffers
             // (`crate::over::PrivateOvers`).
             if let Some(Under::Heap { block, .. }) = &block {
@@ -11639,7 +11666,7 @@ impl Texture {
                     core,
                     &stage,
                     (held, blocks.passing(into)?),
-                    into,
+                    (into, inner.placement().map(|place| &**place)),
                     |command, unpacks| {
                         // SAFETY: recording under the work lock, the upload holding the image and the
                         // stage; `copy` checked the region, whose blocks lie packed in the stage's

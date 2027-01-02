@@ -11,9 +11,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::coded_blocks::{codes, Coded};
-    use crate::tests::command::on_device::{
-        dispatched_on, each_device, finished, private_heap, stocked, within,
-    };
+    use crate::tests::command::on_device::{dispatched_on, each_device, finished, stocked, within};
     use crate::tests::completion_threads::submitted;
     use crate::tests::draw::on_device::{bytes_of, put, texels_of, Buffers};
     use crate::tests::texture_contents::{restore, save};
@@ -21,23 +19,23 @@ pub(crate) mod on_device {
     use crate::{
         BlitCommandEncoder, Block, Buffer, BufferLayout, CommandBuffer, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
-        FunctionDescriptor, Gap, Gauges, IndexClass, Library, Limit, MemoryClass, PixelFormat,
-        Region, StageSource, StorageMode, Texture, TextureDescriptor, TextureFormatCause,
-        TexturePlace, TextureType, TextureUsage,
+        FunctionDescriptor, Gauges, IndexClass, Library, Limit, MemoryClass, PixelFormat, Region,
+        StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The size, the levels and the slices of the arrays: no footprint divides either side, and
     /// the last levels are smaller than any block.
     const SIZE: [u32; 2] = [61, 43];
-    const LEVELS: u32 = 6;
-    const SLICES: u32 = 3;
+    pub(crate) const LEVELS: u32 = 6;
+    pub(crate) const SLICES: u32 = 3;
 
     /// The threads of a threadgroup: a dispatch's reads are padded to a multiple of it.
     const GROUP: usize = 32;
 
     /// The first index of the tests' textures.
-    const FIRST: u32 = 4096;
+    pub(crate) const FIRST: u32 = 4096;
 
     /// The owned synthetic kernels: thread `i` reads at the `i`th `uint4` of `at` (`x`, `y`, slice,
     /// level) and writes the texel to the `i`th `float4` of `out`.
@@ -144,7 +142,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     };
 
     /// A small generator, seeded.
-    struct Random(u64);
+    pub(crate) struct Random(pub(crate) u64);
 
     impl Random {
         fn next(&mut self) -> u64 {
@@ -170,7 +168,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         }
 
         /// `count` blocks: of one colour each, or any 16 bytes, which are often error blocks.
-        fn blocks(&mut self, count: u32) -> Vec<u8> {
+        pub(crate) fn blocks(&mut self, count: u32) -> Vec<u8> {
             (0..count)
                 .flat_map(|_| {
                     let [low, high] = [self.next(), self.next()];
@@ -186,7 +184,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     }
 
     /// `count` blocks for `decode`: of ETC2 and EAC, whose every block is valid, as drawn.
-    fn blocks_for(random: &mut Random, decode: Coded, count: u32) -> Vec<u8> {
+    pub(crate) fn blocks_for(random: &mut Random, decode: Coded, count: u32) -> Vec<u8> {
         match decode {
             Coded::Astc(_) => random.blocks(count),
             Coded::Etc(_) => random.bytes(count * decode.block_bytes()),
@@ -204,7 +202,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 
     /// What a texture is to hold: each slice's blocks of each level, tight.
     pub(crate) struct Kept {
-        decode: Coded,
+        pub(crate) decode: Coded,
         size: [u32; 2],
         slices: u32,
         blocks: Vec<Vec<u8>>,
@@ -233,13 +231,13 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             self.size.map(|side| (side >> level).max(1))
         }
 
-        fn blocks_of(&self, level: u32) -> [u32; 2] {
+        pub(crate) fn blocks_of(&self, level: u32) -> [u32; 2] {
             let [width, height] = self.texels_of(level);
             let [across, down] = self.decode.block_extent();
             [width.div_ceil(across), height.div_ceil(down)]
         }
 
-        fn of(&self, level: u32, slice: u32) -> &Vec<u8> {
+        pub(crate) fn of(&self, level: u32, slice: u32) -> &Vec<u8> {
             &self.blocks[(level * self.slices + slice) as usize]
         }
 
@@ -427,7 +425,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     }
 
     /// A Shared array of `format`, [`SIZE`], [`LEVELS`] and [`SLICES`], which shaders read.
-    fn array(format: PixelFormat) -> TextureDescriptor {
+    pub(crate) fn array(format: PixelFormat) -> TextureDescriptor {
         let mut d = TextureDescriptor::new(TextureType::Type2DArray, format, SIZE[0], SIZE[1]);
         (d.array_length, d.mipmap_level_count) = (SLICES, LEVELS);
         (d.storage_mode, d.usage) = (StorageMode::Shared, TextureUsage::SHADER_READ);
@@ -439,7 +437,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         (device.new_texture(d, Some(index))).unwrap_or_else(|error| panic!("{what}: {error}"))
     }
 
-    fn granted(name: &str, device: &Device) {
+    pub(crate) fn granted(name: &str, device: &Device) {
         (device.grant_indices(IndexClass::Texture, FIRST, 8))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
     }
@@ -460,7 +458,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 
     /// Runs `encode` in a blit encoder of a command buffer of its own.
     #[track_caller]
-    fn blitted(
+    pub(crate) fn blitted(
         what: &str,
         queue: &CommandQueue,
         encode: impl FnOnce(&mut BlitCommandEncoder) -> Result<(), Error>,
@@ -1497,36 +1495,14 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         });
     }
 
-    /// `answer` is the refusal of a texture of `format` no Vulkan format holds.
-    #[track_caller]
-    fn refused<T>(what: &str, format: PixelFormat, answer: Result<T, Error>) {
-        match answer {
-            Err(Error::Unsupported(Gap::TextureFormat {
-                pixel_format,
-                cause: TextureFormatCause::Conversion,
-            })) => assert_eq!(pixel_format, format, "{what}"),
-            Err(other) => panic!("{what}: refused as {other:?}"),
-            Ok(_) => panic!("{what}: taken"),
-        }
-    }
-
-    /// What no one taught the blocks is refused: a texture in a heap or over a buffer, in the words
-    /// it had, and of one held as its blocks a mipmap generation and a copy to and from another
-    /// format's texture of the same block size. None of them leaves a trace in the blocks.
+    /// What no one taught the blocks is refused: a texture over a buffer, in the words it had, and of
+    /// one held as its blocks a mipmap generation and a copy to and from another format's texture of
+    /// the same block size. None of them leaves a trace in the blocks.
     #[test]
     fn every_device_refuses_what_does_not_know_the_blocks() {
         each_device(|name, _, device| {
             granted(name, &device);
             let format = PixelFormat::ASTC8x4LDR;
-            let mut private = array(format);
-            private.storage_mode = StorageMode::Private;
-            let fit = device.heap_texture_size_and_align(&private);
-            refused(&format!("{name}: a heap's size"), format, fit);
-            let (block, heap) = private_heap(name, &device);
-            let placed = device.new_heap_texture(&private, Some(FIRST), heap, 0);
-            refused(&format!("{name}: in a heap"), format, placed);
-            drop(block);
-
             let mut buffers = Buffers::sized(&device, 1 << 18);
             let buffer = buffers.of(&device, &vec![0; 1 << 16]);
             let mut flat = TextureDescriptor::new(TextureType::Type2D, format, 64, 64);
