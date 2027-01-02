@@ -15,9 +15,10 @@
 //! and the runtime's device test both run ([`half_simd_reductions`]), an OpenCL kernel of any
 //! number of arguments and what it computes ([`opencl_arguments`]), a module's buffer arguments as
 //! Apple's OpenGL front end writes them ([`open_gl`]), the waits the runtime's tests and
-//! the conformance suite bound by the CPU time their process gets ([`waits`]), and the
-//! counter of a thread's user-space instructions the matrix's
-//! instructions-per-draw records are measured with ([`instructions`]).
+//! the conformance suite bound by the CPU time their process gets ([`waits`]), the code
+//! a document shows held to the example a test runs ([`quotes`]), and the counter of a thread's
+//! user-space instructions the matrix's instructions-per-draw records are measured with
+//! ([`instructions`]).
 //!
 //! Scratch directories every suite's temporaries go in ([`scratch`]): one root under the OS temp
 //! directory, each run's directory removed when its owner drops and, when its owner is killed
@@ -47,6 +48,7 @@ pub mod open_gl;
 pub mod opencl_arguments;
 pub mod opencl_functions;
 pub mod opencl_maths;
+pub mod quotes;
 pub mod scratch;
 pub mod spirv;
 pub mod stitched;

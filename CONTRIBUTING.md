@@ -30,9 +30,9 @@ they bind people too.
 │   ├── metal2vulkan/             # the translator library and the CLI (feature `cli`)
 │   │   ├── src/                  #   src/tests/: tests that reach internal items
 │   │   ├── tests/                #   integration tests through the public API, golden tables
-│   │   └── examples/             #   api_preview.rs, which docs/API.md quotes
+│   │   └── examples/             #   the code README.md and docs/API.md quote
 │   ├── metal2vulkan-air/         # the AIR front end
-│   ├── metal2vulkan-runtime/     # the runtime, the Metal API on Vulkan
+│   ├── metal2vulkan-runtime/     # the runtime, the Metal API on Vulkan (examples/: its README quotes it)
 │   ├── metal2vulkan-validation/  # unpublished: cases, executors, corpus tools
 │   │   ├── fixtures/public/      #   our own synthetic fixtures (.ll, .air.ll, .metal, .spvasm)
 │   │   ├── profiles/             #   committed Khronos device profiles
@@ -221,13 +221,18 @@ derivation's own tests), from those crates' sources alone.
 `crates/metal2vulkan/tests/api_signatures.rs` says what it pins, what it cannot see, and what
 blessing it asserts; a removed or changed line is a breaking change of a published crate.
 
-The contents of four docs are checked by tests. `docs/REFUSALS.md` must be the surface the sources state, and
+The contents of these docs are checked by tests. `docs/REFUSALS.md` must be the surface the sources state, and
 every variant of the runtime's refusal enums must end its doc comment with a `Basis:` line that says
 where the belief that Metal refuses that input comes from and cites its evidence
 (`crates/metal2vulkan/tests/refusal_surface.rs`, which says what it cannot see; a basis that is
 not settled is `Basis: unknown (why)`, never nothing); `docs/PRECISION-NOTES.md` must list every
 degrade code with its category, and `docs/API.md` quote `examples/api_preview.rs` verbatim in its
 `rust` blocks; and `docs/METAL-COVERAGE.md` must be what the coverage table writes.
+
+The two READMEs show no code of their own: their `rust` blocks are quoted from
+`crates/metal2vulkan/examples/compile_kernel.rs` and
+`crates/metal2vulkan-runtime/examples/add_arrays.rs`, which tests run, and a test runs each `cargo
+run -p metal2vulkan --features cli` command of README.md with the arguments it stands there with.
 
 Every Markdown file is checked too (`crates/metal2vulkan-validation/src/case/tests/documents.rs`):
 each link and anchor into the repository leads somewhere, a page somebody writes holds at most
@@ -250,7 +255,7 @@ of the owed, which only goes down: `python3 scripts/refusal-surface/held.py` pri
 - Update the docs a consumer reads when what they describe changes: `docs/API.md` and
   `examples/api_preview.rs` for the translator's API, the pages of `docs/runtime/` and rustdoc for
   the runtime, `docs/PRECISION-NOTES.md` and `docs/ACCEPTED-DIFFERENCES.md` for both, `docs/HOWTO.md` for integration, `docs/ARCHITECTURE.md` for the translator's stages,
-  `README.md` for the command line.
+  `docs/COMMAND-LINE.md` for the command line.
 - `CHANGELOG.md` lists the crates' Cargo versions in a few lines each; add to the top, unreleased
   version.
 

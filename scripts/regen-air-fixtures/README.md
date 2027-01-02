@@ -16,7 +16,7 @@ of their buffers and the uses that keep a texture its image, `forms/` the forms 
 the conformance suite and the runtime's device tests run, `metadata/` the forms an argument's
 metadata takes, each source compiled for the deployment targets that write it differently, and
 `debug_info/` one source compiled
-with and without full debug info, which the translator's fixture sweeps do not read.
+with and without full debug info, and `guide/` the kernel the READMEs' first examples compile, which the translator's fixture sweeps do not read.
 
 | Output | Produced by | Committed |
 |---|---|---|

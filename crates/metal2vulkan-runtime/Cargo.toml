@@ -14,6 +14,11 @@ categories = ["graphics", "api-bindings"]
 autobins = false
 autoexamples = false
 
+# A whole compute program; the README quotes it.
+[[example]]
+name = "add_arrays"
+path = "examples/add_arrays.rs"
+
 [lib]
 name = "metal2vulkan_runtime"
 path = "src/lib.rs"

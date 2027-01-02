@@ -7,10 +7,72 @@ consumer's memory, and the buffers and heaps in them; textures, sampler states a
 exported surfaces, and drawables' textures and their presents; command queues, command buffers,
 events and fences; compute, blit and render encoders, with mesh draws, function tables and
 indirect command buffers, and their pipeline states; the device's counters; and `floor`, the check
-of a Vulkan device against the floor below.
+of a Vulkan device against the [floor](https://github.com/steelbrain/metal2vulkan/blob/HEAD/docs/runtime/FLOOR.md).
 
 Every fallible call returns an `Error`, and `Error::basis` says where a refusal's belief comes from:
 Metal's own refusal, measured or in Apple's words, the device's lack, or this crate's own gap or cap.
+
+## Install
+
+0.2.0 is not on crates.io yet; depend on a git revision:
+
+```toml
+[dependencies]
+metal2vulkan-runtime = { git = "https://github.com/steelbrain/metal2vulkan", rev = "<sha>" }
+```
+
+It opens the system's Vulkan loader at run time and needs a Vulkan 1.3 device with what the
+[floor](https://github.com/steelbrain/metal2vulkan/blob/HEAD/docs/runtime/FLOOR.md) lists. On macOS that is Mesa's driver for Apple GPUs (KosmicKrisp);
+MoltenVK is below the floor.
+
+## A first program
+
+[`examples/add_arrays.rs`](https://github.com/steelbrain/metal2vulkan/blob/HEAD/crates/metal2vulkan-runtime/examples/add_arrays.rs) adds two arrays on
+the GPU. From a clone of the repository:
+
+```sh
+cargo run -p metal2vulkan-runtime --example add_arrays
+```
+
+Metal's calls keep their names, in Rust's spelling. The one large difference is memory: the program
+takes blocks from the device and chooses where in them each buffer lies.
+
+```rust
+let instance = Instance::new(&[])?;
+let device = first_device(&instance)?;
+// ...
+let library = Library::parse(&std::fs::read(Path::new(&package).join(air))?)?;
+let function = FunctionDescriptor::new(library.function("add_arrays")?);
+let descriptor = ComputePipelineDescriptor::new(StageSource::Function(function));
+let state = device.new_compute_pipeline_state(&descriptor, |_samplers| Ok(Vec::new()))?;
+
+// Three buffers in one block of Shared memory. The caller chooses where each one lies.
+let length = (COUNT * size_of::<f32>()) as u64;
+let place = device.heap_buffer_size_and_align(length, 0);
+let stride = place.size.next_multiple_of(place.align);
+let block = device.take_block(MemoryClass::Shared, 3 * stride)?;
+let new_buffer = |at: u64| device.new_buffer(block.id, at * stride, length, Some(0));
+let (mut a, mut b, mut sum) = (new_buffer(0)?, new_buffer(1)?, new_buffer(2)?);
+// ...
+// One command buffer with one dispatch: a thread for each element.
+let queue = device.new_command_queue(64)?;
+let commands = queue.command_buffer()?;
+let mut encoder = commands.compute_command_encoder(DispatchType::Serial)?;
+encoder.set_compute_pipeline_state(&state)?;
+for (index, buffer) in [&a, &b, &sum].into_iter().enumerate() {
+    encoder.set_buffer(Some(buffer), 0, index as u32)?;
+}
+let width = state.thread_execution_width();
+encoder.dispatch_threads([COUNT as u32, 1, 1], [width, 1, 1])?;
+encoder.end_encoding();
+commands.commit()?;
+commands.wait_until_completed()?;
+```
+
+A program that runs more than once should name a directory for the lowered functions and the
+pipeline cache (`DeviceOptions::pipeline_cache_dir`, [The cache
+directory](https://github.com/steelbrain/metal2vulkan/blob/HEAD/docs/runtime/COMPUTE-PIPELINES.md#the-cache-directory)). The runtime uses none that
+other users can write to.
 
 ## The guide
 

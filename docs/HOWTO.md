@@ -27,7 +27,7 @@ at build time.
 
 ## 2. Compile
 
-From the command line, see the [README](../README.md#command-line). From Rust, [API.md](API.md)
+From a shell, see [The command line](COMMAND-LINE.md). From Rust, [API.md](API.md)
 walks the flow in the order a consumer meets it:
 
 1. [A device](API.md#1-a-device): describe the Vulkan device as created.
@@ -66,6 +66,9 @@ The translator keeps no cache; it gives you keys and encodings to keep one
 The runtime keeps its lowered functions and its pipeline cache in the directory
 `DeviceOptions::pipeline_cache_dir` names, from one device to the next; with none, every boot
 lowers every function and compiles every pipeline cold ([The cache directory](runtime/COMPUTE-PIPELINES.md#the-cache-directory)).
+The runtime uses no directory that other users can write to; that section says what it does with one.
+Keep a cache of your own as private: its shaders run on the device, and a checksum finds
+damage, not who wrote a file.
 
 ## 4. Handle failures
 
