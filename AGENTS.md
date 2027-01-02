@@ -31,9 +31,14 @@ The translator's core lives in `crates/metal2vulkan-air/src/` and, in
 
 | Doc | Role |
 |---|---|
-| `README.md` | What it is, install, command line, quick library use |
-| `docs/API.md` | The translator's API guide; the precision-note catalogue; accepted differences |
-| `crates/metal2vulkan-runtime/README.md` | The runtime's guide: its floor, its contract with the consumer (memory, events, addresses, surfaces) and its known gaps |
+| `README.md` | What it is, first examples, install |
+| `docs/COMMAND-LINE.md` | The `metal2vulkan` command's options |
+| `docs/README.md` | The index of every page under `docs/` |
+| `docs/API.md`, `docs/FORMS.md` | The translator's API guide; what a compile makes of the code |
+| `docs/PRECISION-NOTES.md` | The precision-note catalogue |
+| `docs/ACCEPTED-DIFFERENCES.md` | The accepted differences |
+| `docs/runtime/` | The runtime's guide, one subject a page: its floor, its contract with the consumer (memory, events, addresses, surfaces) and its known gaps |
+| `docs/CONFORMANCE.md`, `docs/CONFORMANCE-CASES.md` | The Metal conformance suite, and its cases |
 | `docs/HOWTO.md` | Integration: tools, caching, failures, isolation |
 | `docs/ARCHITECTURE.md` | The translator's stages and module map |
 | `docs/VALIDATION.md` | The validation ladder |
@@ -59,42 +64,43 @@ order, and a lower one never overrides a higher one.
    its identity, environment and policy-switch items for `metal2vulkan-runtime`, where the
    driver-bug table is `src/driver_bugs.rs`, made with its first row. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for the thirty below only. A second form chosen by anything else is not allowed.
-   Each form's mechanics, its figures and the known gaps it records are in the runtime README's
-   sections its row links; its row carries its ruling date.
+   second form, for the thirty-one below only. A second form chosen by anything else is not allowed.
+   Each form's mechanics, its figures and the known gaps it records are in the sections of the
+   runtime's guide its row links; its row carries its ruling date.
 
-   | Form | Decided by | Runtime README |
+   | Form | Decided by | Runtime's guide |
    |---|---|---|
-   | 16-bit floats | `shaderFloat16` | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
-   | Storage-image reads without a format | `shaderStorageImageReadWithoutFormat`, else each format's `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
-   | 64-bit atomics | `shaderBufferInt64Atomics`, `shaderSharedInt64Atomics` | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
-   | 64-bit floats | `shaderFloat64` | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
-   | SIMD groups | the subgroup size range with its stages and operations, and maximal reconvergence | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
-   | Unified memory (a Managed buffer's copies, a texture over a host-pointer import, a Shared heap's image texture) | Vulkan's physical device type alone: integrated or CPU | [Memory blocks and buffers](crates/metal2vulkan-runtime/README.md#memory-blocks-and-buffers), [Imported blocks](crates/metal2vulkan-runtime/README.md#imported-blocks), [Textures](crates/metal2vulkan-runtime/README.md#textures) |
-   | The attachment feedback loop | the layout feature, the dynamic-state feature and the local-read feature, `attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and `dynamicRenderingLocalRead`, all three | [Attachment reads](crates/metal2vulkan-runtime/README.md#attachment-reads), [Render encoders](crates/metal2vulkan-runtime/README.md#render-encoders) |
-   | Run-time texel offsets | the `maintenance8` feature | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
-   | The push window | the device's push-constant limit, up to 256 bytes | [Limits](crates/metal2vulkan-runtime/README.md#limits) |
-   | Fragment stencil output | `VK_EXT_shader_stencil_export` | [Known gaps of render pipeline states](crates/metal2vulkan-runtime/README.md#known-gaps-of-render-pipeline-states) |
-   | Bound buffers | the pipeline-robustness feature, `robustBufferAccess2`, `robustBufferAccessUpdateAfterBind` and the limits the bound layout needs | [Bound kernel buffers](crates/metal2vulkan-runtime/README.md#bound-kernel-buffers) |
-   | Constant buffers (ruled 12-04) | bound buffers, with the uniform-buffer limits (`maxPerStageDescriptorUniformBuffers`, `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at 31, `maxPerStageResources` at 62, `maxPerStageUpdateAfterBindResources` holding the runtime's set 1 with 62 buffers of set 0, and `minUniformBufferOffsetAlignment` and `robustUniformBufferAccessSizeAlignment` each at most 64 bytes | [Constant views](crates/metal2vulkan-runtime/README.md#constant-views) |
-   | Mixed passes over a linear plane (ruled 12-02) | the plane format's linear tiling as a colour attachment, else the linear-colour-attachment feature | [Linear attachments](crates/metal2vulkan-runtime/README.md#linear-attachments) |
-   | Texture buffer formats (ruled 12-02), and storage texture formats (ruled 12-13) | for each format and usage, the format as a uniform texel buffer, a storage texel buffer and a storage write without a format and, for shader read and write usage, a storage read without a format; for a storage texture, the format as a storage image written without a format, and the image format query for its alias | [Textures](crates/metal2vulkan-runtime/README.md#textures), [Known gaps of textures](crates/metal2vulkan-runtime/README.md#known-gaps-of-textures) |
-   | Word attachments (ruled 12-06) | the format query: the format sampled, not offered as a colour attachment, and the word's unsigned integer format rendered | [Known gaps of textures](crates/metal2vulkan-runtime/README.md#known-gaps-of-textures) |
-   | The quad exchange (ruled 12-09) | `subgroupSupportedStages` holding compute and `subgroupSupportedOperations` holding `BALLOT` and `SHUFFLE` | [Known gaps of pipeline states](crates/metal2vulkan-runtime/README.md#known-gaps-of-pipeline-states) |
-   | Clock calibration (ruled 12-10) | `VK_KHR_calibrated_timestamps` or `VK_EXT_calibrated_timestamps`, the KHR first, whose time domains hold both the device's domain and the host clock's (`floor::TIME_DOMAINS`) | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query), [Queues, command buffers and events](crates/metal2vulkan-runtime/README.md#queues-command-buffers-and-events) |
-   | Coherent colour reads (ruled 12-11) | with the attachment feedback loop, `VK_EXT_shader_tile_image` with `shaderTileImageColorReadAccess` and `shaderTileImageCoherentReadAccelerated` | [Attachment reads](crates/metal2vulkan-runtime/README.md#attachment-reads), [Render encoders](crates/metal2vulkan-runtime/README.md#render-encoders) |
-   | Ordered colour input reads within a draw (ruled 12-14) | `VK_EXT_rasterization_order_attachment_access` with `rasterizationOrderColorAttachmentAccess`, on a device without the attachment feedback loop | [Attachment reads](crates/metal2vulkan-runtime/README.md#attachment-reads) |
-   | Home layouts (ruled 12-14) | `VK_KHR_unified_image_layouts` with `unifiedImageLayouts` | [Image layouts](crates/metal2vulkan-runtime/README.md#image-layouts) |
-   | Render pipelines as a front and a back library, each `VkPipeline` a fast link of the two (ruled 12-14) | `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, `graphicsPipelineLibraryFastLinking` and `graphicsPipelineLibraryIndependentInterpolationDecoration` | [Pipeline libraries](crates/metal2vulkan-runtime/README.md#pipeline-libraries), [Render pipeline states](crates/metal2vulkan-runtime/README.md#render-pipeline-states) |
-   | Shared memory's host coherence | the host-coherent flag of the memory type Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one first | [Shared memory's coherence](crates/metal2vulkan-runtime/README.md#shared-memorys-coherence) |
-   | Rows of a texture over a buffer (ruled 12-14) | the linear image's row pitch for the format (the layout the device reports, or its refusal of the explicit layout) differing from the texture's, with the texture-buffer format row, and unified memory or a device-local copy | [Textures](crates/metal2vulkan-runtime/README.md#textures) |
-   | The shader's blend for a 32-bit float target without native blending (ruled 12-20, widened 12-21) | `R32_SFLOAT`, `R32G32_SFLOAT` or `R32G32B32A32_SFLOAT` as a colour attachment without `COLOR_ATTACHMENT_BLEND`, with ordered colour input reads within a draw on a device without the attachment feedback loop, or coherent colour reads on a device with it | [Render encoders](crates/metal2vulkan-runtime/README.md#render-encoders) |
-   | Memoryless textures on transient memory (ruled 12-20) | a lazily allocated memory type (`VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`) the texture's transient image can use | [Textures](crates/metal2vulkan-runtime/README.md#textures), [Known gaps of textures](crates/metal2vulkan-runtime/README.md#known-gaps-of-textures) |
-   | Vertex attributes the vertex shader fetches (ruled 12-20, widened 12-21) | a layout past `maxVertexInputBindingStride` or `maxVertexInputAttributeOffset`, or one the portability subset's vertex rules refuse; or an attribute whose scaled format (`USCALED` or `SSCALED`) the device's format query does not offer as a vertex buffer | [Render pipeline states](crates/metal2vulkan-runtime/README.md#render-pipeline-states) |
-   | The unswizzled fetch tail of set 1 (ruled 12-20) | the update-after-bind limits holding set 1 with the tail, and the descriptor-set layout support query taking it | [Set 1 and index grants](crates/metal2vulkan-runtime/README.md#set-1-and-index-grants) |
-   | The shader's blend for a `BGR10_XR` or `BGRA10_XR` target whose destination factor needs a second output from the shader (the source's colour or one minus it; on `BGRA10_XR` also the source's alpha or one minus it), without dual-source blending (ruled 12-20, widened 12-22) | `dualSrcBlend` absent, with the attachment feedback loop or ordered colour input reads within a draw; absent with neither, the `FramebufferFetch` refusal | [Known gaps of textures](crates/metal2vulkan-runtime/README.md#known-gaps-of-textures) |
-   | Indirect commands as plain indirect draws over their records (ruled 12-22) | `VK_EXT_device_generated_commands` with `VK_KHR_maintenance5` absent, with `multiDrawIndirect` and `drawIndirectCount`, and the floor's `shaderDrawParameters` and `drawIndirectFirstInstance`; absent without those, the `Extension` refusal | [Indirect command buffers](crates/metal2vulkan-runtime/README.md#indirect-command-buffers), [Draws over the records](crates/metal2vulkan-runtime/README.md#draws-over-the-records), [Known gaps of indirect command buffers](crates/metal2vulkan-runtime/README.md#known-gaps-of-indirect-command-buffers) |
-   | Capture and replay (ruled 12-22) | the device's `bufferDeviceAddressCaptureReplay`, and no driver-bug row `DriverBug::CaptureReplay`; for an import of dma-bufs, whose buffer is then a sparse one, also the external buffer query for a dma-buf and a sparse buffer made with the capture-replay flag | [Capture and replay](crates/metal2vulkan-runtime/README.md#capture-and-replay), [Replaying a block's address](crates/metal2vulkan-runtime/README.md#replaying-a-blocks-address), [Imported blocks](crates/metal2vulkan-runtime/README.md#imported-blocks) |
+   | 16-bit floats | `shaderFloat16` | [Chosen by a query](docs/runtime/FLOOR.md#chosen-by-a-query) |
+   | Storage-image reads without a format | `shaderStorageImageReadWithoutFormat`, else each format's `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` | [Chosen by a query](docs/runtime/FLOOR.md#chosen-by-a-query) |
+   | 64-bit atomics | `shaderBufferInt64Atomics`, `shaderSharedInt64Atomics` | [Chosen by a query](docs/runtime/FLOOR.md#chosen-by-a-query) |
+   | 64-bit floats | `shaderFloat64` | [Chosen by a query](docs/runtime/FLOOR.md#chosen-by-a-query) |
+   | SIMD groups | the subgroup size range with its stages and operations, and maximal reconvergence | [Chosen by a query](docs/runtime/FLOOR.md#chosen-by-a-query) |
+   | Unified memory (a Managed buffer's copies, a texture over a host-pointer import, a Shared heap's image texture; and, ruled 12-30, Private memory in the host-visible type, its new blocks gathered beforehand by the helper thread) | Vulkan's physical device type alone: integrated or CPU; for the blocks gathered beforehand also exactly one memory heap, on which nothing Vulkan answers but the host's map tells the two memory types apart | [Memory blocks and buffers](docs/runtime/MEMORY.md), [Imported blocks](docs/runtime/SHARED-WITH-OTHERS.md#imported-blocks), [Textures](docs/runtime/TEXTURES.md#textures) |
+   | The attachment feedback loop | the layout feature, the dynamic-state feature and the local-read feature, `attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and `dynamicRenderingLocalRead`, all three | [Attachment reads](docs/runtime/FLOOR.md#attachment-reads), [Render encoders](docs/runtime/RENDER-ENCODERS.md) |
+   | Run-time texel offsets | the `maintenance8` feature | [Chosen by a query](docs/runtime/FLOOR.md#chosen-by-a-query) |
+   | The push window | the device's push-constant limit, up to 256 bytes | [Limits](docs/runtime/FLOOR.md#limits) |
+   | Fragment stencil output | `VK_EXT_shader_stencil_export` | [Known gaps of render pipeline states](docs/runtime/RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states) |
+   | Bound buffers | the pipeline-robustness feature, `robustBufferAccess2`, `robustBufferAccessUpdateAfterBind` and the limits the bound layout needs | [Bound kernel buffers](docs/runtime/FLOOR.md#bound-kernel-buffers) |
+   | Constant buffers (ruled 12-04) | bound buffers, with the uniform-buffer limits (`maxPerStageDescriptorUniformBuffers`, `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at 31, `maxPerStageResources` at 62, `maxPerStageUpdateAfterBindResources` holding the runtime's set 1 with 62 buffers of set 0, and `minUniformBufferOffsetAlignment` and `robustUniformBufferAccessSizeAlignment` each at most 64 bytes | [Constant views](docs/runtime/FLOOR.md#constant-views) |
+   | Mixed passes over a linear plane (ruled 12-02) | the plane format's linear tiling as a colour attachment, else the linear-colour-attachment feature | [Linear attachments](docs/runtime/FLOOR.md#linear-attachments) |
+   | Texture buffer formats (ruled 12-02), and storage texture formats (ruled 12-13) | for each format and usage, the format as a uniform texel buffer, a storage texel buffer and a storage write without a format and, for shader read and write usage, a storage read without a format; for a storage texture, the format as a storage image written without a format, and the image format query for its alias | [Textures](docs/runtime/TEXTURES.md#textures), [Known gaps of textures](docs/runtime/TEXTURE-GAPS.md) |
+   | Word attachments (ruled 12-06) | the format query: the format sampled, not offered as a colour attachment, and the word's unsigned integer format rendered | [Known gaps of textures](docs/runtime/TEXTURE-GAPS.md) |
+   | The quad exchange (ruled 12-09) | `subgroupSupportedStages` holding compute and `subgroupSupportedOperations` holding `BALLOT` and `SHUFFLE` | [Known gaps of pipeline states](docs/runtime/COMPUTE-PIPELINE-GAPS.md) |
+   | Clock calibration (ruled 12-10) | `VK_KHR_calibrated_timestamps` or `VK_EXT_calibrated_timestamps`, the KHR first, whose time domains hold both the device's domain and the host clock's (`floor::TIME_DOMAINS`) | [Chosen by a query](docs/runtime/FLOOR.md#chosen-by-a-query), [Queues, command buffers and events](docs/runtime/QUEUES.md) |
+   | Coherent colour reads (ruled 12-11) | with the attachment feedback loop, `VK_EXT_shader_tile_image` with `shaderTileImageColorReadAccess` and `shaderTileImageCoherentReadAccelerated` | [Attachment reads](docs/runtime/FLOOR.md#attachment-reads), [Render encoders](docs/runtime/RENDER-ENCODERS.md) |
+   | Ordered colour input reads within a draw (ruled 12-14) | `VK_EXT_rasterization_order_attachment_access` with `rasterizationOrderColorAttachmentAccess`, on a device without the attachment feedback loop | [Attachment reads](docs/runtime/FLOOR.md#attachment-reads) |
+   | Home layouts (ruled 12-14) | `VK_KHR_unified_image_layouts` with `unifiedImageLayouts` | [Image layouts](docs/runtime/FLOOR.md#image-layouts) |
+   | Render pipelines as a front and a back library, each `VkPipeline` a fast link of the two (ruled 12-14) | `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, `graphicsPipelineLibraryFastLinking` and `graphicsPipelineLibraryIndependentInterpolationDecoration` | [Pipeline libraries](docs/runtime/FLOOR.md#pipeline-libraries), [Render pipeline states](docs/runtime/RENDER-PIPELINES.md) |
+   | Shared memory's host coherence | the host-coherent flag of the memory type Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one first | [Shared memory's coherence](docs/runtime/MEMORY.md#shared-memorys-coherence) |
+   | Rows of a texture over a buffer (ruled 12-14) | the linear image's row pitch for the format (the layout the device reports, or its refusal of the explicit layout) differing from the texture's, with the texture-buffer format row, and unified memory or a device-local copy | [Textures](docs/runtime/TEXTURES.md#textures) |
+   | The shader's blend for a 32-bit float target without native blending (ruled 12-20, widened 12-21) | `R32_SFLOAT`, `R32G32_SFLOAT` or `R32G32B32A32_SFLOAT` as a colour attachment without `COLOR_ATTACHMENT_BLEND`, with ordered colour input reads within a draw on a device without the attachment feedback loop, or coherent colour reads on a device with it | [Render encoders](docs/runtime/RENDER-ENCODERS.md) |
+   | Memoryless textures on transient memory (ruled 12-20) | a lazily allocated memory type (`VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`) the texture's transient image can use | [Textures](docs/runtime/TEXTURES.md#textures), [Known gaps of textures](docs/runtime/TEXTURE-GAPS.md) |
+   | Vertex attributes the vertex shader fetches (ruled 12-20, widened 12-21) | a layout past `maxVertexInputBindingStride` or `maxVertexInputAttributeOffset`, or one the portability subset's vertex rules refuse; or an attribute whose scaled format (`USCALED` or `SSCALED`) the device's format query does not offer as a vertex buffer | [Render pipeline states](docs/runtime/RENDER-PIPELINES.md) |
+   | The unswizzled fetch tail of set 1 (ruled 12-20) | the update-after-bind limits holding set 1 with the tail, and the descriptor-set layout support query taking it | [Set 1 and index grants](docs/runtime/SET-1.md) |
+   | The shader's blend for a `BGR10_XR` or `BGRA10_XR` target whose destination factor needs a second output from the shader (the source's colour or one minus it; on `BGRA10_XR` also the source's alpha or one minus it), without dual-source blending (ruled 12-20, widened 12-22) | `dualSrcBlend` absent, with the attachment feedback loop or ordered colour input reads within a draw; absent with neither, the `FramebufferFetch` refusal | [Known gaps of textures](docs/runtime/TEXTURE-GAPS.md) |
+   | Indirect commands as plain indirect draws over their records (ruled 12-22) | `VK_EXT_device_generated_commands` with `VK_KHR_maintenance5` absent, with `multiDrawIndirect` and `drawIndirectCount`, and the floor's `shaderDrawParameters` and `drawIndirectFirstInstance`; absent without those, the `Extension` refusal | [Indirect command buffers](docs/runtime/INDIRECT-COMMAND-BUFFERS.md), [Draws over the records](docs/runtime/INDIRECT-COMMAND-BUFFERS.md#draws-over-the-records), [Known gaps of indirect command buffers](docs/runtime/INDIRECT-COMMAND-BUFFERS.md#known-gaps-of-indirect-command-buffers) |
+   | Capture and replay (ruled 12-22) | the device's `bufferDeviceAddressCaptureReplay`, and no driver-bug row `DriverBug::CaptureReplay`; for an import of dma-bufs, whose buffer is then a sparse one, also the external buffer query for a dma-buf and a sparse buffer made with the capture-replay flag | [Capture and replay](docs/runtime/FLOOR.md#capture-and-replay), [Replaying a block's address](docs/runtime/MEMORY.md#replaying-a-blocks-address), [Imported blocks](docs/runtime/SHARED-WITH-OTHERS.md#imported-blocks) |
+   | Unpacked block textures: ASTC, ETC2, EAC and PVRTC (ruled 12-30, widened 2027-01-01) | the format query, format by format: the format's own blocks not offered as a sampled image in optimal tiling (`VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT`), which for PVRTC is every device, as Vulkan has those formats only in an extension outside the floor; the blocks then lie in a buffer, and shaders read a plain image the runtime unpacks from them on the GPU: `R8G8B8A8_UNORM` or its `_SRGB`, `R16G16B16A16_SFLOAT` for ASTC's HDR formats, `R16` or `R16G16` for EAC's 11-bit ones | [Textures](docs/runtime/TEXTURES.md#textures), [Known gaps of textures](docs/runtime/TEXTURE-GAPS.md) |
 
 3. **Native-like speed.** Structure decides speed: driver-owned memory, optimal images in real
    layouts, direct addresses (for a compute function's buffer arguments, bound buffers where
@@ -140,7 +146,7 @@ with every card's row before it lands.
 
 **Fixed bounds.** A bound fixed in the source, the same on every device, is allowed where a
 measurement shows the same crossover on every card measured. That is not calibration: no device gets
-a value of its own. The runtime's README names the measurement and its cards beside the bound's
+a value of its own. The runtime's guide names the measurement and its cards beside the bound's
 known gap.
 
 **Driver-bug rows.** The one identity key allowed is a row of the driver-bug table. A row works
@@ -185,7 +191,7 @@ as a known gap.
 - **Honest FALLBACK.** Unsupported input returns a typed `Err` (the command line prints
   `FALLBACK`). Never emit wrong-but-valid SPIR-V to silence a gate.
 - **Scope.** The runtime has a floor: one Vulkan version plus a fixed extension list
-  (`crates/metal2vulkan-runtime/README.md`); a device below it gets a typed refusal. Above the floor,
+  (`docs/runtime/FLOOR.md`); a device below it gets a typed refusal. Above the floor,
   refuse only what the device truly lacks, and implement the rest. A Metal feature a program can
   ask the device about is answered from the Vulkan query and refused where the device lacks it. A
   feature Metal gives every Mac device with no way to ask is built; until it is built it is a typed
@@ -406,9 +412,12 @@ When chasing a hang, read the whole nextest output; do not pipe it through `head
   that owns it.
 - **The honest trade-offs stay current.** `docs/REFUSALS.md` (generated),
   `docs/METAL-COVERAGE.md` (generated), `docs/CONFORMANCE-COVERAGE.md` (generated) and
-  `docs/API.md`'s precision-note catalogue and accepted differences change in the same commit as
+  `docs/PRECISION-NOTES.md` and `docs/ACCEPTED-DIFFERENCES.md` change in the same commit as
   the behavior they describe. An open gap is recorded where a user reads it: a typed refusal, a
-  static precision note, or the known gaps in the runtime's README.
+  static precision note, or the known gaps in the runtime's guide.
+- Each subject has one page under `docs/`, which `docs/README.md` lists; a README says what the
+  thing is, how to install it, a first example that runs, and where the rest is. A test holds
+  every link and the size of every page.
 - Consumer-visible API or command-line changes update `README.md` and `docs/`.
 - Docs say what is true now, plainly; no history.
 
