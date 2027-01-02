@@ -2008,6 +2008,7 @@ field	metal2vulkan::device::DeviceDescription.loop_bools_misread	pub loop_bools_
 field	metal2vulkan::device::DeviceDescription.quantize_to_f16_unusable	pub quantize_to_f16_unusable: bool
 field	metal2vulkan::device::DeviceDescription.subgroup	pub subgroup: SubgroupProperties
 field	metal2vulkan::device::DeviceDescription.vendor_id	pub vendor_id: u32
+field	metal2vulkan::device::DeviceDescription.vertex_buffers_across_bus	pub vertex_buffers_across_bus: bool
 field	metal2vulkan::device::EnableSet.extensions	pub extensions: BTreeSet<VkExtension>
 field	metal2vulkan::device::EnableSet.features	pub features: BTreeSet<VkFeature>
 field	metal2vulkan::device::EnabledCaps.extensions	pub extensions: BTreeSet<VkExtension>

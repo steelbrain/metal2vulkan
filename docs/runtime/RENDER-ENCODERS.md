@@ -1004,7 +1004,7 @@
   beginning inside one encoder counts in `Metrics::rendering_interrupts`. Fences record nothing, as
   in a compute encoder.
 - Refused, as Metal's validation stops them: a draw with no pipeline state
-  (`Refusal::NoPipeline`), a vertex buffer the vertex descriptor reads that is not bound
+  (`Refusal::NoPipeline`), a vertex buffer that vertex input fetches from and that is not bound
   (`Refusal::NoBufferAtIndex`) or bound at an offset past its length
   (`Refusal::VertexBufferOffset`), an index offset that is not a multiple of the index size or
   indices past the buffer (`Refusal::IndexBufferOffset`), a viewport field NaN or infinite but its

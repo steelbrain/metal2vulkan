@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::device::requirements::VkFeature;
+use crate::device::Device;
 use crate::error::{Attachment, Capability, Location, MetalAnswer};
 use crate::lower::stage_io::fetch::AttributeClass;
 use crate::metal::{PixelFormat, VertexFormat, VertexStepFunction};
@@ -679,6 +680,33 @@ fn vertex_input_follows_the_projection_on_every_committed_profile() {
         assert_eq!(proj.attributes.len(), 3, "{stem}");
         let va = artifact(vertex_stage_for(p, &d, &[0, 1, 4], true), None);
         let l = link(&[&va], &render_pulled(d), p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let vi = &l.vertex_input;
+        assert!(vi.attributes.is_empty() && vi.bindings.is_empty(), "{stem}");
+        let pulled: Vec<u32> = vi.pulled.iter().map(|a| a.attribute).collect();
+        assert_eq!(pulled, [0, 1, 4], "{stem}");
+    }
+}
+
+/// On a device whose vertex buffers may lie across its bus, a pipeline pulls every attribute in its
+/// projection and at link, as a form that pulls every attribute does, and the profile's fingerprint
+/// is its own; its fields are those of the device without the fact.
+#[test]
+fn vertex_buffers_across_the_bus_have_every_attribute_pulled() {
+    for (stem, stated) in crate::spirv::testing::committed_descriptions().expect("descriptions") {
+        assert!(!stated.vertex_buffers_across_bus, "{stem}");
+        let mut across = stated.clone();
+        across.vertex_buffers_across_bus = true;
+        let [plain, p] = [stated.clone(), across]
+            .map(|d| Device::from_queries(d).expect("a device").profile().clone());
+        assert_eq!(p.fields(), plain.fields(), "{stem}");
+        assert_ne!(p.fingerprint(), plain.fingerprint(), "{stem}");
+        let d = descriptor();
+        let Ok(proj) = vertex::vertex_fetch_projection(Some(&d), &floats(&[0, 1, 4]), &p) else {
+            continue;
+        };
+        assert_eq!(proj.attributes.len(), 3, "{stem}");
+        let va = artifact(vertex_stage(&p, &d, &[0, 1, 4]), None);
+        let l = link(&[&va], &render_with(d), &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let vi = &l.vertex_input;
         assert!(vi.attributes.is_empty() && vi.bindings.is_empty(), "{stem}");
         let pulled: Vec<u32> = vi.pulled.iter().map(|a| a.attribute).collect();

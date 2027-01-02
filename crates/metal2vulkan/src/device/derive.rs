@@ -63,7 +63,9 @@ impl Device {
     /// `vendor_id`, `device_id` and `device_name` are not read; a fault the consumer knows its
     /// driver to have it states as one ([`DeviceDescription::quantize_to_f16_unusable`],
     /// [`DeviceDescription::counter_sums_unusable`],
-    /// [`DeviceDescription::integer_bounds_misread`], [`DeviceDescription::loop_bools_misread`]). The
+    /// [`DeviceDescription::integer_bounds_misread`], [`DeviceDescription::loop_bools_misread`]),
+    /// as it states where its vertex buffers may lie
+    /// ([`DeviceDescription::vertex_buffers_across_bus`]). The
     /// rasterizer splits clipped coverage and the tessellator orders triangles as the device does
     /// (each module records its static note, `PrecisionNote::ClippedCoverageSplit` and
     /// `PrecisionNote::TessellationTriangleOrder`), `InterpolateAtOffset` reads from the pixel's center as GLSL.std.450 states, and a thread's
@@ -91,7 +93,8 @@ impl Device {
         }
         crate::device::enables::check_invariants(&desc)?;
         identity_domains(&desc)?;
-        let profile = DeviceProfile::of(derive_fields(&desc), Faults::of(&desc));
+        let across_bus = desc.vertex_buffers_across_bus;
+        let profile = DeviceProfile::of(derive_fields(&desc), Faults::of(&desc), across_bus);
         let metal = MetalDeviceProperties::derive(&profile, &desc.allocation);
         Ok(Device(Arc::new(DeviceInner {
             fingerprint: profile.fingerprint(),

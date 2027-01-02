@@ -655,7 +655,7 @@ fn identity_differences(
 /// (`DeviceDescription::quantize_to_f16_unusable`, `counter_sums_unusable`,
 /// `integer_bounds_misread`, `loop_bools_misread`), which are no capabilities: as the driver's
 /// measured deviations (`KEPT`'s note), they follow the device, whose driver the runtime reads them
-/// from.
+/// from. Nor is where a consumer keeps its vertex buffers one (`vertex_buffers_across_bus`).
 fn capability_members(description: &DeviceDescription) -> Value {
     let mut value = serde_json::to_value(description).expect("a description serializes");
     if let Some(object) = value.as_object_mut() {
@@ -673,6 +673,7 @@ fn capability_members(description: &DeviceDescription) -> Value {
             "counter_sums_unusable",
             "integer_bounds_misread",
             "loop_bools_misread",
+            "vertex_buffers_across_bus",
         ] {
             object.remove(key);
         }

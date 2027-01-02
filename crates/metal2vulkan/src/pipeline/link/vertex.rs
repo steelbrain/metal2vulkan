@@ -52,9 +52,13 @@
 //!    by address alone, pull every attribute in the projection their compile takes, and link
 //!    resolves their vertex input the same way (`RenderLinkInputs::pull_every`). They have no
 //!    fixed-function attribute, so the device's vertex formats, its divisor and items 5 and 6
-//!    refuse nothing there (`metal::vertex::pulled_as`).
+//!    refuse nothing there (`metal::vertex::pulled_as`);
+//! 8. on a device whose vertex buffers may lie across its bus
+//!    (`DeviceDescription::vertex_buffers_across_bus`), every pipeline pulls every attribute as
+//!    item 7's do. The profile says so (`DeviceProfile::pulls_vertex_attributes`), an input of the
+//!    compile and of the link alike.
 //!
-//! Items 5 and 6 refuse as `Feature::VertexInputLayout`. What items 2, 3, 4 and 7 pull is read
+//! Items 5 and 6 refuse as `Feature::VertexInputLayout`. What items 2, 3, 4, 7 and 8 pull is read
 //! through the source buffer's device address at the layout's stride, which the module holds where the
 //! descriptor fixes it and reads from `PushField::VertexBufferStride` where each bind sets it.
 //!
@@ -200,7 +204,7 @@ pub(super) fn pulled(
     }
 }
 
-/// Every attribute of `attributes` resolved (items 1-7 of the module docs; item 7 when
+/// Every attribute of `attributes` resolved (items 1-8 of the module docs; item 7 when
 /// `pull_every` is set). Any attribute of `desc` whose buffer has no layout, read or not, is
 /// `InvalidDescriptor(VertexLayout)` first (`VertexDescriptor::check_layouts`).
 fn resolve<'a>(
@@ -213,12 +217,13 @@ fn resolve<'a>(
     if let Some(d) = desc {
         d.check_layouts()?;
     }
+    let pull_every = pull_every || p.pulls_vertex_attributes();
     let mut out = BTreeMap::new();
     for (&a, &class) in attributes {
         let (attr, layout) = stated(desc, a)?;
         let (vk_format, signed) = class_format(attr.format, class, a)?;
-        // The pulled variant and a pipeline made for indirect command buffers (item 7), and a
-        // conversion no Vulkan format makes (item 1).
+        // The pulled variant and a pipeline made for indirect command buffers (item 7), vertex
+        // buffers across the bus (item 8), and a conversion no Vulkan format makes (item 1).
         let fetch = match vk_format {
             Some(f) if !pull_every => fetch_as(f, layout.step_function, layout.step_rate, p)?,
             _ => pulled_as(layout.step_function, layout.step_rate)?,

@@ -89,6 +89,12 @@ loop carries wrong in some shaders (Mesa's Intel driver, measured at 26.2.6 on a
 then keeps each `bool` that a loop carries as a 32-bit number. The runtime sets the four by its
 driver-bug table.
 
+Nor does one state where you keep your vertex buffers. `vertex_buffers_across_bus`, false unless set,
+says that they may lie in memory the device reads across its bus, as Shared memory does where the
+device has memory of its own. Fixed-function vertex input may read them there far slower than a
+shader's loads do, so every vertex function then fetches all its attributes itself (`vertex_input`
+in section 4). The runtime sets it where Vulkan's device type is neither integrated nor a CPU.
+
 ```rust
 let description = DeviceDescription::from_khronos_json(&json, None)?;
 let device = Device::from_queries(description)?;
@@ -125,8 +131,8 @@ println!("  Metal properties: {:?}", device.metal_properties());
   threadgroup limits, argument-buffer and read-write texture tiers, ...).
 - `profile().fingerprint()`: a hash of every profile field. Every cache key
   includes it, so an artifact never serves another device; `quantize_to_f16_unusable`,
-  `counter_sums_unusable`, `integer_bounds_misread` and `loop_bools_misread` each move it where they are
-  true. Facts that follow the machine's memory
+  `counter_sums_unusable`, `integer_bounds_misread`, `loop_bools_misread` and
+  `vertex_buffers_across_bus` each move it where they are true. Facts that follow the machine's memory
   (`DeviceDescription::allocation`: `maxMemoryAllocationSize`, `maxBufferSize`) are not profile
   fields, so two machines that differ only there share artifacts.
 - `profile().spirv_validation()`: the `spirv-val` environments and relaxations every module for
@@ -521,7 +527,8 @@ A `RenderPipeline` holds:
   reads so, and the consumer pushes one set per bind (`PushField::VertexBufferStride`). An attribute
   of 32-bit components whose offset and static stride are multiples of 4 is one aligned load, from
   the bind's address rounded down to a multiple of 4. A state made for indirect
-  command buffers pulls every attribute, and is refused for none of the device's vertex formats, divisors or
+  command buffers pulls every attribute, as every state does where the description says
+  `vertex_buffers_across_bus`, and is refused for none of the device's vertex formats, divisors or
   attribute limits. For the rest link can refuse
   `Unsupported{VertexStepRate}` (a per-instance rate above 1, naming the missing
   `vertexAttributeInstanceRateDivisor` or the `maxVertexAttribDivisor` it passes; a device that

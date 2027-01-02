@@ -436,8 +436,8 @@ impl Facts {
     /// `declared`, through a content that declares the texture slots of `aliases` as their bound
     /// textures' storage aliases ([`RenderPipelineState::for_draws`]).
     ///
-    /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the
-    /// vertex descriptor reads that is not bound; [`Gap::SwizzledReadWrite`];
+    /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer
+    /// vertex input reads that is not bound; [`Gap::SwizzledReadWrite`];
     /// [`Refusal::TextureUsageAtSlot`];
     /// [`Gap::BicubicTexels`]; [`Gap::StorageElement`];
     /// [`Limit::LevelElements`].
@@ -6324,8 +6324,8 @@ impl RenderCommandEncoder {
     /// empty scissor.
     ///
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::MeshDraw`] for a mesh render pipeline state;
-    /// [`Refusal::NoBufferAtIndex`] for a vertex buffer the vertex
-    /// descriptor reads that is not bound; [`Refusal::VertexBufferOffset`];
+    /// [`Refusal::NoBufferAtIndex`] for a vertex buffer vertex input
+    /// reads that is not bound; [`Refusal::VertexBufferOffset`];
     /// [`Refusal::BufferOffsetAlignment`] for a buffer a function reaches bound off its argument's
     /// alignment, checked before anything is recorded; [`Refusal::StencilAttachment`];
     /// [`Gap::Draw`] for what the runtime does not build, naming

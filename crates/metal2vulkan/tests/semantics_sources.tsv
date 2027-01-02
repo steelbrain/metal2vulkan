@@ -197,14 +197,14 @@ crates/metal2vulkan/src/cache/checksum.rs	4f9a818025aea9bc
 crates/metal2vulkan/src/cache/codec.rs	37b06125e9734fc0
 crates/metal2vulkan/src/cache/envelope.rs	17b808a16f8d51e3
 crates/metal2vulkan/src/device/check.rs	084f7e2e3f64be52
-crates/metal2vulkan/src/device/derive.rs	3581c38757fea980
-crates/metal2vulkan/src/device/description.rs	40ed427bce393e97
+crates/metal2vulkan/src/device/derive.rs	4185628dab033840
+crates/metal2vulkan/src/device/description.rs	85a672264e111e4d
 crates/metal2vulkan/src/device/enables.rs	0ad74bd5d2058344
 crates/metal2vulkan/src/device/function_storage.rs	d4f1d586c1049f00
 crates/metal2vulkan/src/device/khronos.rs	0f9448de451a3d70
 crates/metal2vulkan/src/device/metal.rs	6280b955c19e571b
 crates/metal2vulkan/src/device/mod.rs	1de2fafd9246d8ad
-crates/metal2vulkan/src/device/profile.rs	a77dcb07aad667cc
+crates/metal2vulkan/src/device/profile.rs	f71c1cd414863700
 crates/metal2vulkan/src/device/requirements.rs	29d8dc2a695e3262
 crates/metal2vulkan/src/device/subgroup.rs	0ef4c9ab31113df1
 crates/metal2vulkan/src/error/mod.rs	a3cedbb2a027d0a1
@@ -415,7 +415,7 @@ crates/metal2vulkan/src/pipeline/link/mesh.rs	ee1a090f33aa64b8
 crates/metal2vulkan/src/pipeline/link/tessellation/control.rs	bb7aefde0ade8d78
 crates/metal2vulkan/src/pipeline/link/tessellation/mod.rs	b6cf80774edbbe6b
 crates/metal2vulkan/src/pipeline/link/varyings.rs	59f5f76c9b421654
-crates/metal2vulkan/src/pipeline/link/vertex.rs	34f35ed83ec33166
+crates/metal2vulkan/src/pipeline/link/vertex.rs	fb056e2e539cac11
 crates/metal2vulkan/src/pipeline/lower_inputs.rs	e3c86e542e302f69
 crates/metal2vulkan/src/pipeline/mod.rs	7fcae4c37e7ae021
 crates/metal2vulkan/src/pipeline/own.rs	248167c4baec4866

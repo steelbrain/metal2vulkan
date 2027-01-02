@@ -95,7 +95,20 @@
   the shader ([Indirect command buffers](INDIRECT-COMMAND-BUFFERS.md)). A direct draw normally uses fixed-function
   vertex input, with the vertex descriptor's formats, offsets, strides and steps in the
   `VkPipeline`'s vertex input state. The shader fetches an attribute that needs a different
-  layout from the buffer's device address. Of Metal's vertex descriptor:
+  layout from the buffer's device address, and on a device without unified memory
+  (`Device::has_unified_memory`, by Vulkan's device type alone) it fetches every attribute so
+  (`DeviceDescription::vertex_buffers_across_bus`): a Shared or imported vertex buffer is the
+  host's memory there, which fixed-function vertex input may read across the bus far slower than
+  the shader's loads do. On an RTX 4060 Laptop GPU (driver 581.57), vertices of two `float4`, GPU
+  time by vertex input and in the shader (`tests::vertex_fetch_time`): each of 10,000 draws of one
+  mesh of 138 vertices takes 1.7 to 2.0 µs and 0.013 µs from imported memory, and 0.012 µs either
+  way from a Shared block of the runtime's own; each of 10,000 such meshes takes 0.47 and 0.37 µs
+  from either, and one draw of 2,000,000 vertices 7.2 and 5.6 ms, and 6.8 and 5.3 ms. From Private
+  memory the two take as long. What the form costs there: a draw behind a state whose functions read
+  other buffers than the last one's takes 400 ns to encode, not 327, and up to 1.13 times the GPU's
+  time (1.04 in the median of six processes) where its vertices are not imported. A fetch in the
+  shader is checked against its buffer: from one that is not bound, or past a buffer's end, it reads
+  zero, and no draw is refused for it. Of Metal's vertex descriptor:
   - layouts: Metal looks at them where some attribute is set, and so does the runtime: a
     descriptor that sets none is as no descriptor, whatever buffers it lays out and at whatever
     stride and step (a kernel's stage input descriptor alike), binds nothing and makes the same
@@ -160,8 +173,9 @@
     buffers](INDIRECT-COMMAND-BUFFERS.md)): Metal reads the bytes such a stride reaches (`vertex-stride-*-misaligned`: strides
     1, 2 and 6 of a `uint`), and at `MTLAttributeStrideStatic` the element at the bind offset and
     zeros past it (`vertex-stride-*-static`). The first such draw of a content makes its twin at
-    encode; every other draw takes none and pays nothing. A bind offset that is not a multiple of a
-    component's size, which Vulkan's vertex input does not fetch at either and on which Metal's
+    encode; every other draw takes none and pays nothing, and neither does a draw on a device
+    without unified memory, whose content is of that form itself. A bind offset that is not a
+    multiple of a component's size, which Vulkan's vertex input does not fetch at either and on which Metal's
     documents are silent, is rounded down to one, as an M3 Max rounds it for each attribute
     (`vertex-offset-misaligned`: components of 4, 2 and 1 bytes at a stride of 4); a layout of
     several component sizes is rounded to its largest. The offset of a buffer whose attributes the
@@ -170,9 +184,9 @@
     fetch there reads the bytes at the offset itself, except that of 4-byte components at an offset
     and a stride of the descriptor's that are multiples of 4, which a vertex function rounds itself.
 - The translator refuses these at creation, with `Error::Translation` naming what it needs. The
-  first three are limits of the device's vertex input, so a state made for indirect command
-  buffers (`supportIndirectCommandBuffers`), which fetches every attribute in the shader, is
-  refused for none of them:
+  first three are limits of the device's vertex input, so a state that fetches every attribute in
+  the shader is refused for none of them: one made for indirect command buffers
+  (`supportIndirectCommandBuffers`), and each on a device without unified memory:
   - a per-instance step rate above 1 on a device without the step rates, or past its
     `maxVertexAttribDivisor` (`VertexStepRate`, naming `vertexAttributeInstanceRateDivisor` or
     the limit): Vulkan divides the instance index only with that feature and a rate within that

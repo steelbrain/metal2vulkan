@@ -91,6 +91,15 @@ pub struct DeviceDescription {
     /// to have the fault. It is part of the profile's fingerprint where it is true alone.
     #[cfg_attr(feature = "serde", serde(default))]
     pub loop_bools_misread: bool,
+    /// The consumer's vertex buffers may lie in memory the device reads across its bus, as Shared
+    /// memory does on a device without unified memory. Fixed-function vertex input may read such
+    /// memory far slower than a shader's loads do, so every vertex function then fetches all its
+    /// attributes itself. No Vulkan query says where a consumer keeps its buffers, so
+    /// [`DeviceDescription::query`] and [`DeviceDescription::from_khronos_json`] leave it false,
+    /// and the consumer sets it (the runtime does where the device's memory is not the host's). It
+    /// is part of the profile's fingerprint where it is true alone.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub vertex_buffers_across_bus: bool,
 }
 
 /// A device's allocation sizes, [`DeviceDescription::allocation`]: device facts that size
@@ -140,6 +149,7 @@ impl DeviceDescription {
             counter_sums_unusable: false,
             integer_bounds_misread: false,
             loop_bools_misread: false,
+            vertex_buffers_across_bus: false,
         }
     }
 
