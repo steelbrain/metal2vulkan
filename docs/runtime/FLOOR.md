@@ -741,18 +741,13 @@ is 1 (NVIDIA). A read there reads those bytes and a write lands in them: the sam
 its own or shared with it by name; past a buffer the consumer placed in a block as
 `Device::heap_buffer_size_and_align` answers, the block's padding before the next buffer, zero or
 the same device's earlier bytes, never another device's ([Accepted differences](../ACCEPTED-DIFFERENCES.md)). A kernel's
-`set_bytes` copy has no such bytes past it: its bound, its length rounded up to a multiple of the
-larger of `robustStorageBufferAccessSizeAlignment` and 4, is its descriptor's range in this form
-and its pushed length in the address form, and the ring zeroes its tail up to that bound, so each
-32-bit word that holds a byte of the copy reads as the copy's bytes and zeros on every device, and
-nothing past them reads the bytes an earlier command buffer left in its ring chunk. That costs up
-to 3 bytes zeroed a copy and a range up to 3 bytes longer. A 64-bit load that straddles the bound
-reads as the device checks it: robust buffer access 2 may check it as two 32-bit accesses, its
-low word the copy's, or as one, and the address form checks it as one, which reads zero. The test
-`pool_reach` reads and writes before and past a buffer between two neighbours of one block, past
-those bytes, and finds zero and no write on the Iris Xe (ANV), the Radeon 780M and RX 7900 XTX
-(RADV), the RTX 3090 (NVIDIA 620.70.06) and the M3 Max (KosmicKrisp 26.3.1) in this form, and on
-the 780M under AMDVLK in the address form.
+`set_bytes` copy has no such bytes past it: the ring zeroes its tail up to its bound, its length
+rounded up to a multiple of the larger of `robustStorageBufferAccessSizeAlignment` and 4. That costs
+up to 3 bytes zeroed a copy and a range up to 3 bytes longer. What a load over the tail or across
+the bound reads is in the same entry. The test `pool_reach` reads and writes before and past a
+buffer between two neighbours of one block, past those bytes, and finds zero and no write on the
+Iris Xe (ANV), the Radeon 780M and RX 7900 XTX (RADV), the RTX 3090 (NVIDIA 620.70.06) and the M3
+Max (KosmicKrisp 26.3.1) in this form, and on the 780M under AMDVLK in the address form.
 
 The Radeon 780M under AMDVLK 2025.Q2.1 reports Vulkan 1.4, where the feature is core, and lists no
 `VK_EXT_pipeline_robustness`; the runtime's instance asks Vulkan 1.3, so the device keeps addresses
@@ -775,11 +770,9 @@ buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There
 
 - set 0 has a uniform buffer at `31 + place` beside the storage buffer at each `place` of its size,
   so 62 bindings in the whole layout;
-  a kernel reads through a uniform buffer each constant-space argument it only reads, with no
-  ordered or atomic access, that is not a visible-function table, and that every access reaches
-  at a constant offset at or past the argument's address
-  (`LoweringInputs::uniform_constant_buffers`), and its pipeline takes robust buffer access 2
-  for uniform buffers too;
+  a kernel reads through a uniform buffer each constant-space argument that [the
+  forms](../FORMS.md#the-forms) admit (`LoweringInputs::uniform_constant_buffers`), and its pipeline
+  takes robust buffer access 2 for uniform buffers too;
 - a kernel reads a uniform buffer in words, a field of 16 or 8 bits from its word: its descriptor
   starts at the argument's address and runs through the word its buffer's last byte lies in;
 - the slot pushes no bind offset, so a changed bind offset is a new descriptor; a `set_bytes` copy

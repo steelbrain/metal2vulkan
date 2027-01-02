@@ -494,23 +494,19 @@
   Trigger: a guest's walk or kept stream that meets one.
 - A fragment function's read (`[[color(n)]]`) of a `BGR10_XR`, `BGRA10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR_sRGB` or `RGB10A8_2P_XR10`
   attachment decodes the code the image holds, where Metal's tile holds the `half` each draw or
-  clear of the pass wrote and rounds it to a code only at the store: a function that reads and
-  rewrites the attachment many times in one pass rounds to a code at each draw, where Metal rounds
-  once at the store. After one draw or clear a channel reads within half a code (`1 / 1020`) of
-  Metal's, a NaN colour channel reads 0 where Metal reads `-0.7529`, and a negative zero reads
-  `+0`; a loaded code reads Metal's value (`PrecisionNote::ExtendedRangeFetch`, [Precision notes](../PRECISION-NOTES.md)). A
-  read of an `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane reads it
-  from the attachment's alpha plane, within `1 / 510 + 2^-11` of Metal's (half a byte step and
-  the roundings to `half`), under the same note. On a device with the attachment
+  clear of the pass wrote until the store; a loaded code reads Metal's value.
+  `PrecisionNote::ExtendedRangeFetch` has what each read gives ([Precision
+  notes](../PRECISION-NOTES.md)). A read of an `RGB10A8_2P_XR10` attachment whose function may use
+  the input's alpha lane reads it from the attachment's alpha plane. On a device with the attachment
   feedback loop, every `RGB10A8_2P_XR10` render target the device makes (`Device::new_texture`,
-  `Device::new_heap_texture`) has its alpha plane at home in the feedback layout, read or not, and its pass renders
-  it there; RADV keeps an image in that layout uncompressed (no DCC), so a pass that renders such
-  a plane may cost more there than one in the attachment layout. A texture over a surface's
-  two planes (`Buffer::new_ycbcr_texture`) keeps its alpha plane at home in its own layout: a
-  draw that reads its alpha moves both planes to the feedback layout for the rest of the pass, as
-  a read of any attachment through the loop moves its image, and the texture holds one of set 2's
-  256 elements for such reads from then on. A draw on that device whose plane's image did not take
-  the feedback usage, or whose texture finds none of those elements free, is `Gap::Draw` of
+  `Device::new_heap_texture`) has its alpha plane at home in the feedback layout, read or not, and
+  its pass renders it there; RADV keeps an image in that layout uncompressed (no DCC), so a pass
+  that renders such a plane may cost more there than one in the attachment layout. A texture over a
+  surface's two planes (`Buffer::new_ycbcr_texture`) keeps its alpha plane at home in its own
+  layout: a draw that reads its alpha moves both planes to the feedback layout for the rest of the
+  pass, as a read of any attachment through the loop moves its image, and the texture holds one of
+  set 2's 256 elements for such reads from then on. A draw on that device whose plane's image did
+  not take the feedback usage, or whose texture finds none of those elements free, is `Gap::Draw` of
   `FetchedAttachment`.
   Without the loop, the read needs the colour and alpha planes as input attachments.
   Both Vulkan colour indices must be below the colours the device reads in place
@@ -1379,12 +1375,11 @@
   `YCBCR10_444_2P` in each channel. A pass whose load action is not
   `Load` stores the store's reach, the pass's area rounded up to 32 pixels a side and clipped to
   the texture's size, as the two-plane RGB formats' does. A pass that loads stores the box its
-  draws' scissors cover, clipped to its area, a 4:2:0 chroma plane over that box rounded out to
-  even and the luma past the box keeping its codes; a draw through an empty scissor or one past
-  the area adds nothing, and a pass whose draws add nothing stores nothing (the device test
-  `every_device_stores_a_loaded_converted_pass_inside_its_draws_box_alone`), where Metal stores
-  whole 32 x 32 tiles ([Accepted differences](../ACCEPTED-DIFFERENCES.md)). A
-  blend's result is the device's rounding into the `half`, which its pipeline notes
+  draws' scissors cover ([Accepted differences](../ACCEPTED-DIFFERENCES.md) says how the box lies
+  and what Metal stores past it), the luma past the box keeping its codes; a draw through an empty
+  scissor or one past the area adds nothing, and a pass whose draws add nothing stores nothing (the
+  device test `every_device_stores_a_loaded_converted_pass_inside_its_draws_box_alone`). A blend's
+  result is the device's rounding into the `half`, which its pipeline notes
   (`PrecisionNote::DeviceColorConversion`). The image of floats, the load's draw and the store's
   dispatch are work Metal does not do. A pass into such a texture made for shader write alone, or
   into a 4:2:0 one of an odd width or height or a 4:2:2 one of an odd width, which is made, is
@@ -1392,12 +1387,12 @@
   recorded. On a device whose linear tiling of a plane's format lacks what the store's storage view
   asks of it that its optimal tiling has (the storage image, and its reads and writes without a
   format), a texture made with explicit `RenderTarget` usage takes the counted copy for that plane
-  (`Metrics::over_copies`). Its store writes the optimal image and the submission copies the
-  result back to the buffer. A plane that can be written in place stays in place. That copy is
-  a known gap: a store drawn into the plane's linear image as a colour attachment, as the
-  two-plane RGB formats' passes store, would need none, and is not built. It is reopened when a
-  guest's device is seen to take the copy; on the RTX 3090, Iris Xe and Radeon 780M no plane's
-  linear tiling lacks the storage. For unknown
+  (`Metrics::over_copies`). Its store writes the optimal image and the submission copies the result
+  back to the buffer. A plane that can be written in place stays in place. That copy is a known gap:
+  a store drawn into the plane's linear image as a colour attachment, as the two-plane RGB formats'
+  passes store, would need none, and is not built. It is reopened when a guest's device is seen to
+  take the copy; on the RTX 3090, Iris Xe and Radeon 780M no plane's linear tiling lacks the
+  storage. For unknown
   usage both planes omit storage so a sampled texture avoids a copy for a store it may never
   need. The device counts these textures (`Metrics::ycbcr_unstored_textures`) and refuses a
   pass into one with `Gap::YCbCrPlanes` of `LinearStorage` at the pass's start. The validation

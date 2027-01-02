@@ -23,17 +23,9 @@ every option.
 
 ## The gate
 
-```sh
-cargo fmt --all
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo nextest run -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features
-cargo nextest run -p metal2vulkan-validation --all-features
-cargo nextest run -p metal2vulkan-conformance --all-features
-cargo test --workspace --all-features --doc
-```
-
-None of these opens a device. They use the repository's own synthetic fixtures; private AIR and
-GPU runs are optional and explicit.
+The gate is the list of commands in [CONTRIBUTING.md](../CONTRIBUTING.md#the-loop). None of them
+opens a device. They use the repository's own synthetic fixtures; private AIR and GPU runs are
+optional and explicit.
 
 ## Device tests and GPU safety
 
@@ -677,13 +669,13 @@ cargo run -p metal2vulkan-validation --bin corpus-status
 
 ## Contract 1: emitter stability
 
-`crates/metal2vulkan/src/tests/golden_hashes.rs` pins a hash of the final SPIR-V (or the refusal
-class) of every public fixture entry point on every committed profile. A behavior-preserving
-change keeps every cell; a change that moves one bumps `SEMANTICS_VERSION` and re-blesses
-([CONTRIBUTING.md](../CONTRIBUTING.md#golden-output-hashes-and-semantics_version)). A cell that
-goes from a hash to a refusal, or back, is named first. The modules' validity is
-`crates/metal2vulkan/src/tests/public_fixtures_engine.rs`'s. Over the private corpus, the translation audit records
-outcomes, not bytes.
+The golden output hashes
+([CONTRIBUTING.md](../CONTRIBUTING.md#golden-output-hashes-and-semantics_version)) hold the final
+SPIR-V of the public fixtures. A behavior-preserving change keeps every cell of their table; a
+change that moves one bumps `SEMANTICS_VERSION` and re-blesses. A cell that goes from a hash to a
+refusal, or back, is named first. The modules' validity is
+`crates/metal2vulkan/src/tests/public_fixtures_engine.rs`'s. Over the private corpus, the
+translation audit records outcomes, not bytes.
 
 ## Contract 2: semantic correctness
 

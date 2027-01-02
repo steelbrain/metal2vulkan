@@ -439,32 +439,28 @@
   bit and for two, and one of 101,250 triangles from 11 us more to 156 us less (55.8 us against
   211.8 us, eight bits at 512x512). Such runs would leave the OR of the values where two fragments
   of one draw reach a sample, and nothing at the draw tells whether any two do.
-  Three kinds of state do not keep the order of fragments of one draw that meet at a sample: a face
-  that replaces as the stencil or the depth test fails; a change of the bits a `Replace` writes
-  other than `Replace` and `Zero` as a fragment passes; and faces that replace other bits, or one
-  that zeroes some of those the other replaces, under a depth test that writes. There the stencil
-  may hold the bits of two fragments, or lack a change between them, where Metal's is the later
-  one's, the static note `PrecisionNote::StencilOutputOverlap` on the fragment stage of every such
-  function. Beside eight colours such a function writes its output in the place of the last of them
-  it does not read, which the runtime's renderings of its draws leave out, and which no draw of the
-  state changes. A function that writes a colour or memory runs once, as Metal's does.
-  Refused at creation, an `Error::Translation` naming `StencilExport`: a state made for indirect
-  command buffers, mesh ones included; one with eight colours whose function writes a colour, or
-  reads all eight; and one whose function writes a colour with a blend of two sources or a logic
-  operation. Refused at a draw, `Gap::Draw` of `DrawKind::StencilOutput`: a stencil compare other
-  than `Always` and `Never` on a face, whose answer the output decides; and of a function that
-  writes a colour or memory, or behind an object or mesh function that writes memory, a state that
-  leaves a sample more than one value, or that changes the stencil otherwise beside a `Replace`.
-  A blit's copy of bytes into a multisample texture's stencil goes there by bits: its draw is drawn
-  9 times, once under the reference 0 and the whole write mask, which clears the region's samples,
-  then once for each of the 8 bits, keeping the samples whose unit holds it
-  (`Metrics::stencil_bit_draws` counts the 8 beyond the first); each sample is one fragment, so the
-  copy stores Metal's values. Metal's feature set tables give
-  stencil feedback to the Apple5 family and later and to Metal 3 and Metal 4. NVIDIA's 615 and 620
-  drivers on the RTX 2080, RTX 3090 and RTX 5080 Laptop list none (`vulkaninfo`); RADV on the RX
-  7900 XTX, the 780Ms and the RX 550, ANV on the Iris Xe, lavapipe, KosmicKrisp and the UHD 630's
-  Windows driver list it. A WebGL 2 page reaches it: a browser's GL-on-Metal layer copies stencil
-  for `blitFramebuffer` with `STENCIL_BUFFER_BIT` by a draw whose fragment function writes
+  Three kinds of state do not keep the order of fragments of one draw that meet at a sample. The
+  static note `PrecisionNote::StencilOutputOverlap`, on the fragment stage of every such function,
+  names them and what the stencil holds there ([Precision notes](../PRECISION-NOTES.md)). Beside
+  eight colours such a function writes its output in the place of the last of them it does not read,
+  which the runtime's renderings of its draws leave out, and which no draw of the state changes. A
+  function that writes a colour or memory runs once, as Metal's does. Refused at creation, an
+  `Error::Translation` naming `StencilExport`: a state made for indirect command buffers, mesh ones
+  included; one with eight colours whose function writes a colour, or reads all eight; and one whose
+  function writes a colour with a blend of two sources or a logic operation. Refused at a draw,
+  `Gap::Draw` of `DrawKind::StencilOutput`: a stencil compare other than `Always` and `Never` on a
+  face, whose answer the output decides; and of a function that writes a colour or memory, or behind
+  an object or mesh function that writes memory, a state that leaves a sample more than one value,
+  or that changes the stencil otherwise beside a `Replace`. A blit's copy of bytes into a
+  multisample texture's stencil goes there by bits: its draw is drawn 9 times, once under the
+  reference 0 and the whole write mask, which clears the region's samples, then once for each of the
+  8 bits, keeping the samples whose unit holds it (`Metrics::stencil_bit_draws` counts the 8 beyond
+  the first); each sample is one fragment, so the copy stores Metal's values. Metal's feature set
+  tables give stencil feedback to the Apple5 family and later and to Metal 3 and Metal 4. NVIDIA's
+  615 and 620 drivers on the RTX 2080, RTX 3090 and RTX 5080 Laptop list none (`vulkaninfo`); RADV
+  on the RX 7900 XTX, the 780Ms and the RX 550, ANV on the Iris Xe, lavapipe, KosmicKrisp and the
+  UHD 630's Windows driver list it. A WebGL 2 page reaches it: a browser's GL-on-Metal layer copies
+  stencil for `blitFramebuffer` with `STENCIL_BUFFER_BIT` by a draw whose fragment function writes
   `[[stencil]]`, on a Metal device that it does not take for an Intel or NVIDIA GPU.
 - On a device without `shaderQuadControl` ([Quad control](FLOOR.md#quad-control)), a fragment function with
   group operations over other lanes is refused at creation (`SubgroupOperations`). Of the venues

@@ -37,12 +37,11 @@ a texture buffer, whose elements are the texel-buffer arrays' (below).
 A slot reaches its texture's elements only where the texture's usage holds what the function's
 access there asks: `ShaderRead` for a `sample` or `read` slot, a size query alone included (or a
 colour render target with a sampled-image element, above), `ShaderWrite` for a `write` or `read_write` slot, and both for a `read_write` slot the function
-reads (Metal's unknown usage takes every access; a view's usage is its texture's). Metal's
-validation asks the same, but asks both at every `read_write` slot, by the declared access, one
-the function only writes included. A runtime refuses a dispatch or draw
-whose function uses a slot whose texture lacks it (the runtime's
-`Refusal::TextureUsageAtSlot`): such a slot would read element 0's or a null element's zeros and
-drop its writes, where plain Metal reads the texture, and writes it in some cases and not in others.
+reads (Metal's unknown usage takes every access; a view's usage is its texture's). What Metal's
+validation asks is in [Textures](runtime/TEXTURES.md#textures). A runtime refuses a dispatch or draw
+whose function uses a slot whose texture lacks it (the runtime's `Refusal::TextureUsageAtSlot`):
+such a slot would read element 0's or a null element's zeros and drop its writes, where plain Metal
+reads the texture, and writes it in some cases and not in others.
 
 An index has one owner, the object placed there last, as Metal's later texture at a resource ID
 takes the ID. A texture or a sampler placed at an index another object holds, a live one or one
@@ -50,12 +49,9 @@ the program released that work in flight still holds, writes its elements and ow
 once; where the earlier texture had a storage element and the later has none, the later one
 writes that element null, so nothing stale answers there. The earlier object's release, and its
 teardown once its work retires, touch neither the index nor its elements; the owner's empties
-them. Vulkan does not define that write where work in flight uses the element. Keeping it away is
-the consumer's duty, not the program's: Metal hands a released ID out again at once (seen on a
-Radeon Pro 5300M), so a consumer keeps a released ID back from the program until every command
-buffer committed before the release has retired. The runtime does not check it, and does not refuse
-the placement: between that retirement and the index's vacate the placement is defined, and the
-displaced form is for that window.
+them. Vulkan does not define that write where work in flight uses the element, and keeping it away
+is the consumer's duty, not the program's ([Set 1 and index grants](runtime/SET-1.md) says how long
+a consumer keeps a released ID back).
 
 ## The arrays
 
@@ -283,13 +279,12 @@ A format has a word layout where it is a colour format whose Vulkan format Vulka
 require as a storage texel buffer (its mandatory format tables), or that has no Vulkan format of
 its own, and the word carries its fields on every device (`metal::format::texel_buffer_words`),
 so the word is the same on every device. A device holds a texture buffer of such a format as words
-where it lacks the format's own Vulkan format, held directly, as a uniform texel buffer, a storage
-texel buffer or a storage texel buffer written without a format, and, for a texture buffer made
-both to be read and to be written (bit 11), as a storage texel buffer read without a format
-(`metal::format::texel_buffer_form`): one answer per format and usage. A module holds those answers
-for the profile it is compiled for, and tests a word's bit 13 and code, and its bit 11 where the two
-answers differ for some format, only where its stage's `SpecKey::TexelBufferWords` is set (the
-runtime's words twin). The view is then of `R32_UINT`, its
+where it lacks the format's own Vulkan format for a use the texture buffer has
+([Textures](runtime/TEXTURES.md#textures) lists the uses), one use more where it is made both to be
+read and to be written (bit 11) (`metal::format::texel_buffer_form`): one answer per format and
+usage. A module holds those answers for the profile it is compiled for, and tests a word's bit 13
+and code, and its bit 11 where the two answers differ for some format, only where its stage's
+`SpecKey::TexelBufferWords` is set (the runtime's words twin). The view is then of `R32_UINT`, its
 texels packed in the buffer's bytes as Metal lays them out: a texel of `b` bytes, `w` texels wide,
 views `⌈w · b / 4⌉` words, and its width is the words times its texels per word, halved where a
 texel is two words, less its padding. Elsewhere the view is of the format's own Vulkan format,

@@ -429,9 +429,7 @@ assert!(stats.reachable_blocks <= stats.blocks);
   same, and `metal2vulkan-runtime` compiles such a kernel only in a helper process the consumer
   caps (its [Kernels past the stage bound](runtime/COMPUTE-PIPELINES.md#kernels-past-the-stage-bound), which gives the figures and the render
   stages' own bound). A kernel past the bound only because it emulates its SIMD groups is planned
-  again keeping the device's widest subgroup mode pinned: the re-plan takes the pinned module
-  where it weighs less than the emulated one by the stage weight; otherwise the emulated one goes
-  on.
+  again keeping the device's widest subgroup mode pinned, as that section says.
 - Compare one module against the next of the same shader, not one shader against another. Measured
   cost per block differed several-fold between a synthetic module and a real workload, so a
   per-block figure taken from one shader predicts nothing for the next; `instructions` is the

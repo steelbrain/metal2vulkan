@@ -77,7 +77,6 @@
 | `debug_info_library` | What a kernel of a library compiled with full debug info computes | run on Metal |
 | `queue_orders` | The order of two command buffers enqueued in one order and committed in the other, which waits answer while a completed handler runs, what the next command buffer's status is meanwhile, GPU signals and waits of event values 2^32 and more apart, which times a command buffer tells while an event holds it, in its scheduled handler and while the GPU runs it, and that its GPU times span all its encoders and none of the host's encoding | run on Metal |
 | `refusals` | A kernel made with a constant's value of another type, or for a constant it does not read, and the kernel made right after; textures over a buffer and a texture buffer in a placement heap that end at the memory's last byte and past it; host waits for an event that end with their value not reached, beside those that are met | run on Metal |
-| `memory_probes` | A no-copy buffer over the program's own pages: what a kernel, a blit, a pass and an indirect dispatch read of bytes written before the commit, what the program reads of the GPU's writes in the completed handler and after it, what holds the buffer until its deallocator runs (an uncommitted command buffer, command buffers of two queues, a texture of it), what the host reads and writes at two shared events inside one command buffer, two buffers over one range used in turn, and pages mapped anew at one address; `replaceRegion:` ahead of command buffers of two queues and `getBytes:` while a command buffer waits; and a Managed texture the host and the GPU write in turn | run on Metal |
 | `handler_probes` | While a completed or a scheduled handler blocks: whether the command buffers committed behind it, on its queue and on another, run, what status each reads, which of their handlers run and whether a wait returns; and the order, and how many at once, in which one queue's handlers run; and what a commit, a wait, an upload and a readback answer inside a scheduled handler, a completed one and a shared event listener's block | run on Metal |
 | `memory_probes` | A no-copy buffer over the program's own pages: what a kernel, a blit, a pass and an indirect dispatch read of bytes written before the commit, what the program reads of the GPU's writes in the completed handler and after it, what holds the buffer until its deallocator runs (an uncommitted command buffer, command buffers of two queues, a texture of it), what the host reads and writes at two shared events inside one command buffer, two buffers over one range used in turn, and pages mapped anew at one address; `replaceRegion:` ahead of command buffers of two queues and `getBytes:` while a command buffer waits; a Managed texture the host and the GPU write in turn; and a texture over a Shared buffer the host and a blit write at events inside the command buffer that reads it | run on Metal |
 | `api_probes` | Fences and queue-stage barriers over compute, render and blit encoders on untracked resources, compute passes of each dispatch type, a queue made from a descriptor and the command buffers of unretained references, shared-event listeners and the value each is handed, the reflection's `MTLArgument` lists, a library function's reflection, `threadExecutionWidth`, device queries that hold on every GPU, functions made through completion handlers, work a completed handler commits, and the ranges `didModifyRange:` names | run on Metal |
@@ -295,14 +294,10 @@ pretending it can ask Metal again.
 no public header, so `objc2-metal` binds nothing for it and the copy-and-fill vocabulary's pattern
 fill was carried from `probes/`. `metal_work` reaches it by its selector after
 `respondsToSelector:`, so a case built on it can be **run** rather than carried; the heap-run cases
-above are the first. Two consequences worth stating plainly, because a stale reason in this table is
-how `two_plane_copies` lost its Metal leg in the first place:
+above are the first. So two sets of cases are carried for a reason of their own:
 
-- `texture_fills`' per-format digests stay carried for a different reason than they used to. Not
-  because the fill cannot be reached, but because each is a digest of twenty per-case answers of
-  which only the outer digest was ever written down, and that one was taken on an Apple M4. Making
-  those rows `MetalSource::Run` and recording per-case values on this chip is a packet of its own.
-- `texture_buffer_fills`, and `two_plane_copies`' filling cases, say "`fillTexture:` is Apple SPI".
-  That is still true of the words and no longer the whole reason: nothing has moved them yet. The
-  colour fills (`fillTexture:...:color:` and `...:color:pixelFormat:`) have no arm in `metal_work`
-  at all, so a case built on one is carried outright.
+- `texture_fills`' per-format digests: each is a digest of twenty per-case answers, of which only
+  the outer digest is written down, taken on an Apple M4.
+- `texture_buffer_fills`, and `two_plane_copies`' filling cases, which no one has run on Metal
+  through `metal_work` yet. The colour fills (`fillTexture:...:color:` and `...:color:pixelFormat:`)
+  have no arm in `metal_work` at all, so a case built on one is carried outright.

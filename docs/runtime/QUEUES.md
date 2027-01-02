@@ -132,23 +132,19 @@
   commands wait on the GPU for the signaller's: every queue submits on the device's one `VkQueue`,
   so the signal's submission is earlier in its submission order, and the barrier ending each segment
   orders every later command after the signaller's, so no semaphore wait is submitted for an event's
-  value. Apple's MTLCommandBuffer.h describes `Scheduled` as "All dependencies have been resolved
-  and the command buffer has been scheduled for execution" (lines 47-48), and
-  `encodeWaitForEvent:value:` as a command that "pauses execution of this command buffer until the
-  specified event reaches a given value" (lines 405-406): execution pauses after scheduling. The M3
-  Max does more for a shared event: recorded there, a command buffer behind a signal still running
-  reads `Committed` with no handler where it waits for an `MTLSharedEvent`, and its queue's next
-  command buffer with it, and `Scheduled` with its handler run where it waits for an `MTLEvent`. No
-  documented Metal states that hold, and rt keeps none, so do not bring it back from a recording: it is an [accepted difference](../ACCEPTED-DIFFERENCES.md). A wait for a value that neither the host has set nor a
-  submitted signal promises is held by the submit thread, its command buffer `Committed`, until one
-  does: on the one `VkQueue` every queue submits to, a wait submitted ahead of its signal would hold
-  the signal too. `Metrics::event_holds` counts those holds by length. A command buffer whose
-  segments hold no commands, no event wait and no event signal takes no submission: the submit
-  thread schedules it as it reaches it, and it completes with its queue's command buffer before it,
-  in flight, or at once where that one has completed. Where that one is in a group held, it joins
-  the group, which goes at once, so its completion waits only on submitted work. One that a Managed
-  buffer's copy-in waits for as it reaches it ([Memory blocks and buffers](MEMORY.md)) takes the copy-in
-  as its submission instead, and completes after it.
+  value. That is Metal's documented order: execution pauses after scheduling. An M3 Max holds a
+  command buffer that waits for an `MTLSharedEvent` at `Committed`; no documented Metal states that
+  hold, and rt keeps none, so do not bring it back from a recording ([Accepted
+  differences](../ACCEPTED-DIFFERENCES.md) has Apple's words and the recording). A wait for a value
+  that neither the host has set nor a submitted signal promises is held by the submit thread, its
+  command buffer `Committed`, until one does: on the one `VkQueue` every queue submits to, a wait
+  submitted ahead of its signal would hold the signal too. `Metrics::event_holds` counts those holds
+  by length. A command buffer whose segments hold no commands, no event wait and no event signal
+  takes no submission: the submit thread schedules it as it reaches it, and it completes with its
+  queue's command buffer before it, in flight, or at once where that one has completed. Where that
+  one is in a group held, it joins the group, which goes at once, so its completion waits only on
+  submitted work. One that a Managed buffer's copy-in waits for as it reaches it ([Memory blocks and
+  buffers](MEMORY.md)) takes the copy-in as its submission instead, and completes after it.
 - `CommandBuffer::add_submitted_handler` has no Metal counterpart. A consumer that wants
   to commit a read on another queue can use it to learn when a writer's last segment has
   passed `vkQueueSubmit2`. The device has one Vulkan queue and each segment ends with a

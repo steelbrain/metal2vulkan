@@ -89,16 +89,9 @@ CARGO_PROFILE_RELEASE_RUSTFLAGS='--cfg m2v_gpu' scripts/instruction-budgets
 ```
 
 On lavapipe the bars are counts of the lavapipe image's packages (below) on an AMD Zen 4 CPU, so
-the script runs there, on such a CPU alone, over an archive of the `budgets` profile's build
-(docs/VALIDATION.md, "The instruction budgets"):
-
-```sh
-CARGO_PROFILE_RELEASE_RUSTFLAGS='--cfg m2v_cpu_icd' cargo nextest archive \
-  --cargo-profile budgets -p metal2vulkan-runtime --lib --test draw_budget --all-features \
-  --archive-file target/budgets.tar.zst
-scripts/lavapipe-image/lavapipe-image ensure
-scripts/lavapipe-image/lavapipe-image budgets target/budgets.tar.zst
-```
+the script runs there, on such a CPU alone, over an archive of the `budgets` profile's build;
+[docs/VALIDATION.md](docs/VALIDATION.md#device-tests-and-gpu-safety), "The instruction budgets", has
+the commands.
 
 CI runs the device tests, the conformance replay and public case qualification on lavapipe in the
 container image `scripts/lavapipe-image` builds from one Arch Linux Archive date and the later

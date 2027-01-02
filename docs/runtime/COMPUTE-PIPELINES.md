@@ -348,17 +348,16 @@
   false. Metal has no counterpart: the program declares such resources with `useResource:usage:`
   and `useHeap:`.
 - `ComputePipelineState::kept_addresses` answers the buffer slots whose address the kernel may
-  keep past a dispatch, a bit a slot: it makes a pointer into the buffer an integer, stores one into
-  `device` or `threadgroup` memory, encodes one into an indirect command, or hands one to an
-  operation that may keep it. A clear bit is proven for every dispatch of the state, so a consumer
-  that moves a buffer to another address knows that no dispatch which bound it at that slot left an
-  address of it behind. It speaks of the bound slots alone, not of a buffer an argument buffer, a
-  heap or an address reaches. Every bit is set where that is not proven: for a kernel the consumer
-  compiled, and where the translator does not analyze the kernel. The state's first call decodes and
-  analyzes the kernel's AIR on the calling thread, which costs about half of what compiling the
-  kernel does, and later calls answer at once. Any number of threads may ask at once, and no lock of
-  the runtime is held while the AIR is read; ask it where you hold no lock that your own commits
-  need. Metal has no counterpart.
+  keep past a dispatch, a bit a slot, by the rule of `Device::kept_buffer_addresses` ([docs/API.md,
+  section 6](../API.md#6-at-bind-time)). A clear bit is proven for every dispatch of the state, so a
+  consumer that moves a buffer to another address knows that no dispatch which bound it at that slot
+  left an address of it behind. It speaks of the bound slots alone, not of a buffer an argument
+  buffer, a heap or an address reaches. Every bit is set where that is not proven: for a kernel the
+  consumer compiled, and where the translator does not analyze the kernel. The state's first call
+  decodes and analyzes the kernel's AIR on the calling thread, which costs about half of what
+  compiling the kernel does, and later calls answer at once. Any number of threads may ask at once,
+  and no lock of the runtime is held while the AIR is read; ask it where you hold no lock that your
+  own commits need. Metal has no counterpart.
 - A state answers Metal's `staticThreadgroupMemoryLength`
   (`ComputePipelineState::static_threadgroup_memory_length`), rounded up to 16 bytes as Metal
   reports it, without the threadgroup memory the runtime adds beside it, and `threadExecutionWidth`

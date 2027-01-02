@@ -461,15 +461,12 @@ category, and says what makes an operation carry the note and what may differ. E
   (framebuffer fetch, or the destination of a blend the function itself makes, as of
   `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`) other than in place through its tile image
   (`LoweringInputs::tile_image_attachments`, ordered as Metal orders it). It reads the attachment
-  as an input attachment, and the runtime records a barrier of the draws' subpass's dependency on
-  itself, by region, before each draw that reads input attachments after an earlier draw of its
-  render pass instance, or its load operations, wrote a color, and before each draw that writes a
-  color an earlier draw read so and wrote no color itself: a fetch reads what every earlier draw
-  stored at its pixel and nothing a later one does, Metal's answer. Under the identity domains it
-  reads the attachment's texture at its own pixel instead (`PushField::FetchedColor`), and the
-  consumer orders each fetching draw after the earlier draws of its pass, and each draw that
-  writes a color after an earlier one that fetched it and wrote no color, by a barrier between
-  them (the runtime's
+  as an input attachment, and the barriers of [the API's section 4](API.md#4-a-render-pipeline),
+  which the runtime records, give it what every earlier draw stored at its pixel and nothing a later
+  one does, Metal's answer. Under the identity domains it reads the attachment's texture at its own
+  pixel instead (`PushField::FetchedColor`), and the consumer orders each fetching draw after the
+  earlier draws of its pass, and each draw that writes a color after an earlier one that fetched it
+  and wrote no color, by a barrier between them (the runtime's
   `Metrics::attachment_loop_reads`, or its copies into the attachment's shadow on a device without
   the attachment feedback loop). Vulkan orders nothing between the overlapping fragments of one
   draw there, where Metal orders them in primitive order, but for an input attachment read whose
@@ -1807,14 +1804,12 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   which lets an implementation's fragment lie up to one pixel in x or y from the diamond-exit
   rule's, and its fragment count differ by one (the Vulkan specification, "Bresenham Line Segment
   Rasterization"), and whose diamond is open, so no Vulkan control decides the pixel of a line that
-  only touches a diamond's vertex: where a line of the conformance case
-  `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0), Metal on an Apple M3
-  Max covers the lower pixel and NVIDIA's driver the upper (the accepted difference "A line's
-  tie-break is the device's own", [Accepted differences](ACCEPTED-DIFFERENCES.md)). At more than one sample, Metal covers the samples
-  inside the parallelogram described below, so a pixel the line crosses in part holds part of its
-  samples; Vulkan has no line mode for that shape, and lines draw by the device's default rule,
-  whose shape is the device's own and may differ from Metal's by a few samples along the line's
-  sides and at its ends (the conformance cases `line-coverage-two-samples` and
+  only touches a diamond's vertex (the accepted difference "A line's tie-break is the device's own",
+  [Accepted differences](ACCEPTED-DIFFERENCES.md)). At more than one sample, Metal covers the
+  samples inside the parallelogram described below, so a pixel the line crosses in part holds part
+  of its samples; Vulkan has no line mode for that shape, and lines draw by the device's default
+  rule, whose shape is the device's own and may differ from Metal's by a few samples along the
+  line's sides and at its ends (the conformance cases `line-coverage-two-samples` and
   `line-coverage-four-samples`). A state that enables alpha to coverage or alpha to one draws its
   lines by the default rule at any sample count, as Vulkan's Bresenham mode takes neither
   (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`): a device whose `strictLines` is

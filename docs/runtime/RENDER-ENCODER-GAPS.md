@@ -311,16 +311,16 @@
   shadow, or in place through an input attachment on a device where
   `floor::Capabilities::raster_order` does not hold, orders the fragments of earlier draws before
   it, not the fragments of its own draw that cover the same pixel, which Metal orders in primitive
-  order: such a fetch may read the texel from before its draw, so overlapping read-modify-writes
-  of one draw may leave one application. Exact for a draw whose primitives do not overlap at a
-  pixel. In 22 minutes of a macOS 14 desktop, 5 of 59,985 draws that fetch had such an overlap, of
-  at most 112 pixels each. A fetch in place through an input attachment where `raster_order` holds ([Attachment
-  reads](FLOOR.md#attachment-reads)), and one through a tile image (below), are ordered as Metal's. The note
-  (`PrecisionNote::UnorderedFetchWithinDraw`) is static: the translator records it for every
-  fetch but a tile image's and one its module requires ordered (a `BGR10_XR` or `BGRA10_XR`
-  shader blend without the feedback loop). Since the runtime chooses each draw's form as it records it,
-  a state whose reads are ordered carries it too: a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` blend on such a device reads in
-  order in a pass of the own inputs form alone, and through a copy in any other.
+  order ([Precision notes](../PRECISION-NOTES.md) says what the difference costs). In 22 minutes of
+  a macOS 14 desktop, 5 of 59,985 draws that fetch had such an overlap, of at most 112 pixels each.
+  A fetch in place through an input attachment where `raster_order` holds ([Attachment
+  reads](FLOOR.md#attachment-reads)), and one through a tile image (below), are ordered as Metal's.
+  The note (`PrecisionNote::UnorderedFetchWithinDraw`) is static: the translator records it for
+  every fetch but a tile image's and one its module requires ordered (a `BGR10_XR` or `BGRA10_XR`
+  shader blend without the feedback loop). Since the runtime chooses each draw's form as it records
+  it, a state whose reads are ordered carries it too: a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` blend on
+  such a device reads in order in a pass of the own inputs form alone, and through a copy in any
+  other.
 - A fetch through a tile image ([Render encoders](RENDER-ENCODERS.md), "In place through tile images") is undefined in a
   helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, where
   the feedback loop's and the input attachment's reads are defined, so a derivative of a value
