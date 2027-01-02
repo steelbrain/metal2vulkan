@@ -47,7 +47,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use ash::vk;
@@ -71,6 +71,7 @@ use crate::kernel_map::Lru;
 use crate::memory::{self, Block, BlockCaptureInfo, BlockId};
 use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::pipeline::{address_word, ComputePipelineState, FieldValue, PipelineInner, PUSH_STAGES};
+use crate::program::{Lives, Program};
 use crate::record::{self, Reach};
 use crate::render::{DrawPlace, Draws, RenderCompiled, RenderInner, RenderPipelineState, VERTEX};
 use crate::ring::Placed;
@@ -433,6 +434,9 @@ pub struct IndirectCommandBuffer {
 
 struct IcbInner {
     core: Arc<Core>,
+    /// Whose functions copy its commands: that of the handle it was made through, or every
+    /// program's (`Program::of_commands`).
+    program: Arc<Program>,
     /// `commandTypes`.
     command_types: IndirectCommandType,
     records: Arc<Block>,
@@ -657,8 +661,8 @@ impl WeakCommands {
 impl Drop for IcbInner {
     fn drop(&mut self) {
         self.core.counters.fall(Gauge::IndirectCommandBuffers);
-        if let (true, Some(indirect)) = (self.states.kept_of_draws(), &self.core.indirect) {
-            indirect.kept_states.fetch_sub(1, Ordering::Relaxed);
+        if self.states.kept_of_draws() {
+            (self.program).fall(&self.core.counters, Lives::KeptCommands);
         }
     }
 }
@@ -759,10 +763,10 @@ impl IndirectCommandBuffer {
 
     /// The buffer keeps its first state, type or barrier of a command where `first` says so: no
     /// function whose encoder declares no buffer copies commands while it lives
-    /// ([`Indirect::undeclared_copies`]).
+    /// (`crate::command_functions::undeclared_copies`).
     pub(crate) fn keeps(&self, first: bool) {
-        if let (true, Some(indirect)) = (first, &self.inner.core.indirect) {
-            indirect.kept_states.fetch_add(1, Ordering::Relaxed);
+        if first {
+            (self.inner.program).rise(&self.inner.core.counters, Lives::KeptCommands);
         }
     }
 
@@ -884,9 +888,6 @@ pub(crate) struct Indirect {
     pub(crate) named_states: NamedStates<PipelineInner>,
     /// The states a function can give a render command, likewise.
     pub(crate) named_draws: NamedStates<RenderInner>,
-    /// The live buffers that keep something the CPU set of their commands apart from the records
-    /// (`CommandStates::kept`, [`undeclared_copies`](Self::undeclared_copies)).
-    kept_states: AtomicU32,
     /// The idle regions, the oldest first.
     regions: Mutex<Vec<Region>>,
     /// When the last region freed past [`IDLE_BYTES`] went, in nanoseconds of
@@ -1086,24 +1087,8 @@ impl Indirect {
             encoded: Encoded::default(),
             named_states: NamedStates::default(),
             named_draws: NamedStates::default(),
-            kept_states: AtomicU32::new(0),
             regions: Mutex::new(Vec::new()),
             evicted_at: AtomicU64::new(0),
-        }
-    }
-
-    /// Whether a function that copies render commands may run where its encoder declares no buffer of
-    /// them written: what a buffer the encoder declares takes of the commands copied to it
-    /// (`crate::command_functions`), nothing takes there.
-    ///
-    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::UndeclaredCommands`] while a
-    /// buffer lives whose commands hold what no record does.
-    pub(crate) fn undeclared_copies(&self) -> Result<(), Error> {
-        match self.kept_states.load(Ordering::Relaxed) {
-            0 => Ok(()),
-            _ => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                kind: IndirectCommandsKind::UndeclaredCommands,
-            })),
         }
     }
 
@@ -2123,7 +2108,8 @@ impl Device {
         descriptor: &IndirectCommandBufferDescriptor,
         max_command_count: u32,
     ) -> Result<IndirectCommandBuffer, Error> {
-        indirect_command_buffer(self.core(), descriptor, max_command_count, None)
+        let maker = (self.core(), self.program());
+        indirect_command_buffer(maker, descriptor, max_command_count, None)
     }
 
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` with the records at
@@ -2165,7 +2151,8 @@ impl Device {
         offset: u64,
     ) -> Result<IndirectCommandBuffer, Error> {
         let place = Some((block, offset));
-        indirect_command_buffer(self.core(), descriptor, max_command_count, place)
+        let maker = (self.core(), self.program());
+        indirect_command_buffer(maker, descriptor, max_command_count, place)
     }
 
     /// Nearest Metal counterpart: the `allocatedSize` of a buffer of
@@ -2323,13 +2310,14 @@ fn commands_of(
     Ok((draws, Records::Draws(layout)))
 }
 
-/// An indirect command buffer of `descriptor` and `max_command_count` commands, its records in a
+/// An indirect command buffer of the handle of `maker`'s device and program, of `descriptor` and
+/// `max_command_count` commands, its records in a
 /// block of its own, or where `place` names a Private block, `place`'s bytes into it.
 ///
 /// Err: as [`Device::new_indirect_command_buffer_in`], or, with no `place`,
 /// [`Device::new_indirect_command_buffer`].
 fn indirect_command_buffer(
-    core: &Arc<Core>,
+    (core, program): (&Arc<Core>, &Arc<Program>),
     descriptor: &IndirectCommandBufferDescriptor,
     max_command_count: u32,
     place: Option<(BlockId, u64)>,
@@ -2350,7 +2338,7 @@ fn indirect_command_buffer(
         }
     };
     command_buffer(
-        core,
+        (core, program),
         records,
         (draws, layout, descriptor),
         max_command_count,
@@ -2364,7 +2352,7 @@ fn indirect_command_buffer(
 /// Err: what making the template returns ([`Indirect::template`]); [`Error::Vulkan`] where the
 /// upload's command buffer cannot be made.
 fn command_buffer(
-    core: &Arc<Core>,
+    (core, program): (&Arc<Core>, &Arc<Program>),
     (records, offset): (Arc<Block>, u64),
     (draws, layout, descriptor): (CommandDraws, Records, &IndirectCommandBufferDescriptor),
     capacity: u32,
@@ -2386,12 +2374,14 @@ fn command_buffer(
         ),
     };
     core.counters.rise(Gauge::IndirectCommandBuffers);
+    let program = Arc::clone(program.of_commands());
     if states.kept_of_draws() {
-        indirect.kept_states.fetch_add(1, Ordering::Relaxed);
+        program.rise(&core.counters, Lives::KeptCommands);
     }
     let buffer = IndirectCommandBuffer {
         inner: Arc::new(IcbInner {
             core: Arc::clone(core),
+            program,
             command_types: descriptor.command_types,
             records,
             offset,

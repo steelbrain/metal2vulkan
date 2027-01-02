@@ -65,17 +65,21 @@ pub(crate) enum Lives {
     /// Texture buffers held as words: a stage that reaches a texture buffer through a handle runs
     /// its words twin (`crate::pipeline::WordsRun`).
     WordBuffer,
+    /// Indirect command buffers that keep something the CPU set of their commands apart from the
+    /// records (`CommandStates::kept`): while one lives, a function whose encoder declares no buffer
+    /// of draws written copies no command (`crate::command_functions`).
+    KeptCommands,
 }
 
 /// How many kinds [`Lives`] names.
-const KINDS: usize = Lives::WordBuffer as usize + 1;
+const KINDS: usize = Lives::KeptCommands as usize + 1;
 
 impl Lives {
     /// Whether a texture of it asks a content of its own, and so counts in [`Lives::Asking`] too.
     fn asks(self) -> bool {
         !matches!(
             self,
-            Lives::Asking | Lives::BorderSampler | Lives::WordBuffer
+            Lives::Asking | Lives::BorderSampler | Lives::WordBuffer | Lives::KeptCommands
         )
     }
 
@@ -137,8 +141,9 @@ enum Kind {
     Everyone(Mutex<Common>),
     /// One program's, with [`Everyone`](Self::Everyone)'s.
     One(Arc<Program>),
-    /// The consumer's own, whose objects no handle of any program names.
-    Host,
+    /// The consumer's own, whose objects no handle of any program names, with
+    /// [`Everyone`](Self::Everyone)'s.
+    Host(Arc<Program>),
 }
 
 /// What every program counts.
@@ -161,11 +166,11 @@ impl Program {
         })
     }
 
-    /// The consumer's own.
-    pub(crate) fn host() -> Arc<Program> {
+    /// The consumer's own, where `self` is [`everyone`](Self::everyone)'s.
+    pub(crate) fn host(self: &Arc<Program>) -> Arc<Program> {
         Arc::new(Program {
             live: Counts::default(),
-            kind: Kind::Host,
+            kind: Kind::Host(Arc::clone(self)),
         })
     }
 
@@ -186,7 +191,7 @@ impl Program {
     fn common(&self) -> Option<MutexGuard<'_, Common>> {
         match &self.kind {
             Kind::Everyone(common) => Some(common.lock().unwrap_or_else(PoisonError::into_inner)),
-            Kind::One(_) | Kind::Host => None,
+            Kind::One(_) | Kind::Host(_) => None,
         }
     }
 
@@ -226,7 +231,7 @@ impl Program {
     /// made meanwhile count it once.
     fn each(&self, count: impl Fn(&Counts)) {
         match &self.kind {
-            Kind::Host => {}
+            Kind::Host(_) => {}
             Kind::One(everyone) => {
                 count(&self.live);
                 count(&everyone.live);
@@ -239,6 +244,15 @@ impl Program {
                     count(&program.live);
                 }
             }
+        }
+    }
+
+    /// Whose an indirect command buffer made through a handle of this program is, and whose a
+    /// function of its queues that copies commands looks at: every program's for the consumer's own.
+    pub(crate) fn of_commands(self: &Arc<Program>) -> &Arc<Program> {
+        match &self.kind {
+            Kind::Host(everyone) => everyone,
+            Kind::Everyone(_) | Kind::One(_) => self,
         }
     }
 
@@ -266,7 +280,7 @@ impl Lent {
         let everyone = match &program.kind {
             Kind::Everyone(_) => program,
             Kind::One(everyone) => everyone,
-            Kind::Host => return None,
+            Kind::Host(_) => return None,
         };
         for &kind in &kinds {
             program.each(|counts| counts.rise(kind));

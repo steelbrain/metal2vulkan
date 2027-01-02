@@ -2017,7 +2017,7 @@ impl Device {
     /// ID, in a program that took none or of this handle's own queues, does not read it as Metal does
     /// where its kind asks a content of its own.
     pub fn for_host(&self) -> Device {
-        self.of_program(Program::host())
+        self.of_program(self.shared.core.everyone.host())
     }
 
     /// A handle of the runtime's own, which keeps the core and not the device: for a recording that

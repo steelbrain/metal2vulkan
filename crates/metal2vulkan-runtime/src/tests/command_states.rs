@@ -327,6 +327,7 @@ mod on_device {
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::engine_dir;
 
+    use crate::command_functions::undeclared_copies;
     use crate::tests::command::on_device::{finished, ran, shared_event, within};
     use crate::tests::draw::on_device::{
         floats, library, pass, read, stage, state, target, Buffers,
@@ -833,6 +834,69 @@ mod on_device {
             e.end_encoding();
             ran(name, &command_buffer);
             println!("{name}: a command's own state is refused by its cause");
+        });
+    }
+
+    /// A kernel that copies commands, in an encoder that declares no buffer, is refused while a
+    /// buffer of its own program, or of the device's own handle or the consumer's, holds commands
+    /// with states of their own, and taken while only another program's does.
+    #[test]
+    fn every_device_takes_a_program_s_copies_beside_another_s_commands() {
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        let copier = library(&engine_dir().join("icb_command_copies.ll"));
+        each_form(|name, _, device| {
+            let (holder, other) = (device.for_program(), device.for_program());
+            let states = states(name, &device, &indexed);
+            let Some(held) = commands(name, &holder, &own(), N) else {
+                return;
+            };
+            set(name, &held, &states, &[0, 1, 0, 1]);
+            // The copy of a command that holds no state, encoded and run by a queue of `of`'s.
+            let copies = |of: &Device| {
+                let copy = kernel(name, of, &copier, "icb_copies_render");
+                let [into, from] = [(); 2]
+                    .map(|()| ok(name, of.new_indirect_command_buffer(&descriptor(3, 1), N)));
+                let mut ids = into.gpu_resource_id().to_le_bytes().to_vec();
+                ids.extend(from.gpu_resource_id().to_le_bytes());
+                let mut buffers = Buffers::new(of);
+                let (ids, pairs) = (buffers.of(of, &ids), buffers.of(of, &words(&[0, 1])));
+                let queue = of.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(
+                    name,
+                    command_buffer.compute_command_encoder(DispatchType::Serial),
+                );
+                ok(name, e.set_compute_pipeline_state(&copy));
+                ok(name, e.set_buffer(Some(&ids), 0, 0));
+                ok(name, e.set_buffer(Some(&pairs), 0, 1));
+                let taken = match e.dispatch_threads([1, 1, 1], [1, 1, 1]) {
+                    Ok(()) => true,
+                    Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                        kind: IndirectCommandsKind::UndeclaredCommands,
+                    })) => false,
+                    other => panic!("{name}: a copy, no buffer declared: {other:?}"),
+                };
+                e.end_encoding();
+                ran(name, &command_buffer);
+                taken
+            };
+            let host = device.for_host();
+            let of = [&holder, &other, &device, &host];
+            let taken = || of.map(&copies);
+            assert_eq!(
+                taken(),
+                [false, true, false, false],
+                "{name}: one program's"
+            );
+            drop(held);
+            assert_eq!(taken(), [true; 4], "{name}: none");
+            for everybody in [&device, &host] {
+                let held = commands(name, everybody, &own(), N).expect("commands");
+                set(name, &held, &states, &[0, 1, 0, 1]);
+                assert_eq!(taken(), [false; 4], "{name}: every program's");
+                drop(held);
+            }
+            assert_eq!(taken(), [true; 4], "{name}: none again");
         });
     }
 
@@ -1423,7 +1487,6 @@ mod on_device {
                 let written = Resource::IndirectCommandBuffer(&commands);
                 e.use_resource(written, ResourceUsage::WRITE)
             };
-            let indirect = device.core().indirect.as_ref().expect("a form");
             let queue = device.new_command_queue(4).expect("a queue");
             {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -1433,14 +1496,14 @@ mod on_device {
                 );
                 ok(name, write(&mut e));
                 ok(name, draw(1, PrimitiveType::Triangle));
-                ok(name, indirect.undeclared_copies());
+                ok(name, undeclared_copies(device.program()));
                 ok(name, draw(1, PrimitiveType::Line));
                 e.end_encoding();
                 ran(name, &command_buffer);
             }
             encode_band(name, &commands, &s, 1);
             refused(
-                indirect.undeclared_copies(),
+                undeclared_copies(device.program()),
                 IndirectCommandsKind::UndeclaredCommands,
                 "a function's copy beside lines, no buffer declared",
             );

@@ -651,8 +651,8 @@ render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shad
   (above), and copies of an indexed strip read the indices their records name (below); where one of the
   commands has a barrier, every command that
   may be a copy waits for the ones before it. An encoder that declares no buffer of draws written is
-  refused the function (`UndeclaredCommands`) while an indirect command buffer lives on the device whose
-  commands hold any of these.
+  refused the function (`UndeclaredCommands`) while an indirect command buffer lives in its queue's
+  program ([`Device::for_program`](DEVICE.md#what-the-consumer-implements)) whose commands hold any of these.
 - An execution of commands that may be indexed strips a function encoded or copied
   (`render_command::draw_indexed_primitives` of a strip, or of a primitive type the function finds as it
   runs; `render_command::copy_command`) parts its pass and waits for the GPU once, as one whose states

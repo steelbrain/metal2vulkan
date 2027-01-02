@@ -2434,9 +2434,10 @@ pub enum IndirectCommandsKind {
     /// indirect command buffer of that kind with a write (`useResource:usage:`): which buffer it
     /// writes only the GPU reads, and an execution of it would leave out a size or a type the
     /// runtime was not told of. And one of a function that copies render commands
-    /// (`render_command::copy_command`) by such an encoder, while an indirect command buffer lives on
-    /// the device whose commands set their own pipeline state, or of which one has a barrier or was
-    /// given another primitive type than triangles.
+    /// (`render_command::copy_command`) by such an encoder, while an indirect command buffer lives in
+    /// its queue's program ([`Device::for_program`](crate::Device::for_program)) whose commands set
+    /// their own pipeline state, or of which one has a barrier or was given another primitive type
+    /// than triangles.
     UndeclaredCommands,
 }
 

@@ -32,7 +32,7 @@ fn an_object_counts_for_its_program_or_for_every_one_or_for_none() {
         ]
         .map(|kind| program.live(kind))
     };
-    let (early, host) = (everyone.one(), Program::host());
+    let (early, host) = (everyone.one(), everyone.host());
     early.rise(&counters, Lives::TwoPlane);
     assert_eq!(counts(&early), [1, 1, 0, 0], "its own");
     assert_eq!(counts(&everyone), [1, 1, 0, 0], "the device's own handle's");
@@ -93,7 +93,7 @@ fn a_texture_taken_counts_until_it_goes_or_its_program_has() {
     for of in [&other, &late, &everyone] {
         assert_eq!(counts(of), [0; 3]);
     }
-    assert!(Lent::new(&Program::host(), kinds()).is_none());
+    assert!(Lent::new(&everyone.host(), kinds()).is_none());
 }
 
 #[test]

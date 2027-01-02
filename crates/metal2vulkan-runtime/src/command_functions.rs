@@ -63,6 +63,7 @@ use crate::device::lock;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
 use crate::indirect::{IndirectCommandBuffer, Records};
 use crate::pipeline::ComputePipelineState;
+use crate::program::{Lives, Program};
 
 /// The primitive types functions may give the draws of a buffer: a bit for each
 /// `MTLPrimitiveType`. And whether one may be an indexed strip, and whether they may give one its
@@ -340,18 +341,16 @@ impl Written {
     /// encoder declares to any it declares written.
     ///
     /// Err: [`IndirectCommandsKind::UndeclaredCommands`] where it declares no buffer of draws
-    /// written while one lives that holds what no record does ([`Indirect::undeclared_copies`]);
+    /// written while one lives in the encoder's program that holds what no record does
+    /// ([`undeclared_copies`]);
     /// [`IndirectCommandsKind::CommandCopies`] where one declared written is of mesh draws, whose
     /// sizes, object threadgroup memory and state the copy would leave behind; as
     /// [`CommandStates::takes_copies`](crate::command_states::CommandStates::takes_copies).
-    ///
-    /// [`Indirect::undeclared_copies`]: crate::indirect::Indirect::undeclared_copies
     pub(crate) fn copies_draws(&mut self, building: &mut Building) -> Result<(), Error> {
         self.copies_draws = true;
         self.no_mesh_copies()?;
         if !(self.buffers.iter()).any(|commands| commands.check_draws().is_ok()) {
-            let indirect = building.device.core().indirect.as_ref();
-            return indirect.map_or(Ok(()), |indirect| indirect.undeclared_copies());
+            return undeclared_copies(building.device.program());
         }
         self.copied(building.uncommitted())
     }
@@ -421,6 +420,21 @@ impl Written {
         }
         self.stated.join(stated);
         Ok(())
+    }
+}
+
+/// Whether a function of `program` that copies render commands may run where its encoder declares no
+/// buffer of them written: what a buffer the encoder declares takes of the commands copied to it,
+/// nothing takes there.
+///
+/// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::UndeclaredCommands`] while a
+/// buffer the program may name lives whose commands hold what no record does.
+pub(crate) fn undeclared_copies(program: &Arc<Program>) -> Result<(), Error> {
+    match program.of_commands().live(Lives::KeptCommands) {
+        0 => Ok(()),
+        _ => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+            kind: IndirectCommandsKind::UndeclaredCommands,
+        })),
     }
 }
 
