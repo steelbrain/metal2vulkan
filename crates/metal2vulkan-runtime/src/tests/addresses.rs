@@ -1,9 +1,10 @@
 //! Which block a GPU address lies in ([`crate::BlockAddresses`]): over ranges made up here, that an
 //! address is found in the one block that holds it, that a block's end is the next one's start,
 //! that a block given back is not found and one taken later at the same address is, on another
-//! thread too, and that a change costs a reader one copy of the list and no call more; and on every
-//! device of the cfg's kind the same for blocks of the pool, imported host memory and exported
-//! blocks. `block_moves` asks for blocks of dma-bufs, before and after a move.
+//! thread too, that a change costs a reader one copy of the list and no call more, and that changes
+//! no reader asks for leave no long list; and on every device of the cfg's kind the same for blocks
+//! of the pool, imported host memory and exported blocks. `block_moves` asks for blocks of
+//! dma-bufs, before and after a move.
 
 use crate::addresses::Table;
 use crate::{BlockAddress, BlockId};
@@ -92,6 +93,33 @@ fn a_reader_takes_the_lock_once_after_a_change() {
     assert_eq!((reader.copies, other.copies), (2, 1));
     all(&mut other);
     assert_eq!((reader.copies, other.copies), (2, 2));
+}
+
+/// Changes no reader asks for, in no order of the addresses: the device's list stays as long as the
+/// blocks are many, and a reader made then finds what is there.
+#[test]
+fn a_list_no_reader_asks_for_stays_short() {
+    let table = Arc::<Table>::default();
+    let (held, last) = (500, 10_000);
+    // Every start once in `held`, out of order.
+    let at = |block: u64| (1 + block * 7 % held) * LEN;
+    for block in 0..last {
+        if block >= held {
+            table.released(at(block - held), BlockId(1 + block - held));
+        }
+        table.claimed(at(block), LEN, BlockId(1 + block));
+        assert!(table.held() <= 2 * held as usize + 257, "{}", table.held());
+    }
+    let mut reader = table.reader();
+    for block in last - held..last {
+        assert_eq!(reader.find(at(block)), place(1 + block, 0, LEN));
+    }
+    assert_eq!(table.held(), held as usize);
+    for block in last - held..last {
+        table.released(at(block), BlockId(1 + block));
+        assert_eq!(reader.find(at(block)), None);
+    }
+    assert_eq!(table.held(), 0);
 }
 
 /// Blocks given back and taken in turn at one address by one thread, and looked up on another that
@@ -199,18 +227,26 @@ mod on_device {
         });
     }
 
-    /// Imported host memory and a block of each handle the device exports, whose info states no
-    /// address.
+    /// Imported host memory, whose block's info states no address.
     #[test]
-    fn every_device_finds_an_imported_and_an_exported_block() {
+    fn every_device_finds_an_imported_block() {
         each_device(|name, _, device| {
             let mut reader = device.block_addresses();
-            if let Some(import) = HostImport::sized(name, &device, LEN) {
-                let address = import.buffer.gpu_address();
-                found(name, &mut reader, &import.block, address);
-                import.end(&device);
-                assert_eq!(reader.find(address), None, "{name}: an import let go");
-            }
+            let Some(import) = HostImport::sized(name, &device, LEN) else {
+                return;
+            };
+            let address = import.buffer.gpu_address();
+            found(name, &mut reader, &import.block, address);
+            import.end(&device);
+            assert_eq!(reader.find(address), None, "{name}: an import let go");
+        });
+    }
+
+    /// A block of each handle the device exports, whose info states no address.
+    #[test]
+    fn every_device_finds_an_exported_block() {
+        each_device(|name, _, device| {
+            let mut reader = device.block_addresses();
             let mut exports = 0;
             for handle in ExportHandle::ALL {
                 if !device.core().exports.offers(handle) {

@@ -1,16 +1,18 @@
 //! Which block a GPU address lies in ([`Device::block_addresses`]).
 //!
-//! The device keeps the ranges of the blocks the consumer holds in one list, sorted by address
-//! ([`Table`]), which changes as a claim of a block starts and ends ([`crate::block::Claim`]). A
-//! reader looks an address up in a copy of the list that no one writes, and takes the list's lock
-//! only for a new copy, once the list's count of changes has moved.
+//! The device keeps the ranges of the blocks the consumer holds in one list ([`Table`]). A claim of
+//! a block ([`crate::block::Claim`]) writes one entry at the list's end as it starts, and one as it
+//! ends, however many blocks there are; the list is put in the order of addresses where a reader
+//! asks for it. A reader looks an address up in a copy of it that no one writes, and takes the
+//! list's lock only for a new copy, once the list's count of changes has moved.
 
 use crate::device::{lock, Device};
 use crate::memory::BlockId;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// A claimed block's range of device addresses.
+/// A claimed block's range of device addresses, or, of no bytes, the end of a claim of the block
+/// that began at `start`.
 #[derive(Clone, Copy)]
 struct Span {
     start: u64,
@@ -49,16 +51,43 @@ pub(crate) struct Table {
 
 #[derive(Default)]
 struct Spans {
-    /// By their starts. Two live blocks share no address.
-    sorted: Vec<Span>,
-    /// The copy of `sorted` the readers share, made by the first that asks after a change.
+    /// The blocks by their starts, `sorted` of them, then what changed since, in its order.
+    all: Vec<Span>,
+    sorted: usize,
+    /// The copy of the sorted list the readers share, made by the first that asks after a change.
     shared: Option<Arc<[Span]>>,
 }
 
+impl Spans {
+    /// The changes the list holds, past as many as it has sorted blocks, before they are put in
+    /// their places though no reader asks: so it stays as long as the blocks are many, and a change
+    /// costs its share of a sorting.
+    const LATE: usize = 256;
+
+    /// Puts every change in its place.
+    fn sort(&mut self) {
+        // The sort is stable: of those at one start the last says how it is now. Two live blocks
+        // share no address, and a claim ends before its memory is another's.
+        self.all.sort_by_key(|span| span.start);
+        self.all.dedup_by(|next, last| {
+            let same = next.start == last.start;
+            if same {
+                *last = *next;
+            }
+            same
+        });
+        self.all.retain(|span| span.len != 0);
+        self.sorted = self.all.len();
+    }
+}
+
 impl Table {
-    fn change(&self, edit: impl FnOnce(&mut Vec<Span>)) {
+    fn change(&self, span: Span) {
         let mut spans = lock(&self.spans);
-        edit(&mut spans.sorted);
+        spans.all.push(span);
+        if spans.all.len() > 2 * spans.sorted + Spans::LATE {
+            spans.sort();
+        }
         spans.shared = None;
         // Under the lock, so that a reader's count is of the copy it takes.
         self.changes.fetch_add(1, Ordering::Release);
@@ -66,25 +95,26 @@ impl Table {
 
     /// A claim starts of the block `block`, `len` bytes at `start`.
     pub(crate) fn claimed(&self, start: u64, len: u64, block: BlockId) {
-        self.change(|sorted| {
-            let at = sorted.partition_point(|span| span.start < start);
-            sorted.insert(at, Span { start, len, block });
-        });
+        self.change(Span { start, len, block });
     }
 
     /// The claim of `block`, at `start`, has ended.
     pub(crate) fn released(&self, start: u64, block: BlockId) {
-        self.change(|sorted| {
-            let at = sorted.partition_point(|span| span.start < start);
-            if sorted.get(at).is_some_and(|span| span.block == block) {
-                sorted.remove(at);
-            }
-        });
+        let len = 0;
+        self.change(Span { start, len, block });
     }
 
     /// The device's teardown: no address is in a block from here on.
     pub(crate) fn close(&self) {
-        self.change(|sorted| sorted.clear());
+        let mut spans = lock(&self.spans);
+        *spans = Spans::default();
+        self.changes.fetch_add(1, Ordering::Release);
+    }
+
+    /// The entries of the list.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> usize {
+        lock(&self.spans).all.len()
     }
 
     /// A reader of the table.
@@ -165,7 +195,8 @@ impl BlockAddresses {
     ///
     /// Cost: no lock and no locked instruction, and a few instructions where the address is in the
     /// block the last one was in; otherwise a binary search of the blocks. The first call after a
-    /// block was taken or given back takes one short lock for the new list.
+    /// block was taken or given back takes one lock and puts the device's list in order, which costs
+    /// by how many blocks there are; taking a block does not.
     #[inline]
     pub fn find(&mut self, address: u64) -> Option<BlockAddress> {
         if self.table.changes.load(Ordering::Acquire) != self.changes {
@@ -189,8 +220,11 @@ impl BlockAddresses {
     #[cold]
     fn renew(&mut self) {
         let mut spans = lock(&self.table.spans);
-        let Spans { sorted, shared } = &mut *spans;
-        self.spans = Arc::clone(shared.get_or_insert_with(|| Arc::from(sorted.as_slice())));
+        if spans.shared.is_none() {
+            spans.sort();
+        }
+        let Spans { all, shared, .. } = &mut *spans;
+        self.spans = Arc::clone(shared.get_or_insert_with(|| Arc::from(all.as_slice())));
         self.changes = self.table.changes.load(Ordering::Relaxed);
         self.last = Span::EMPTY;
         #[cfg(test)]

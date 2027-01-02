@@ -28,6 +28,7 @@ mod bind_without_index;
 mod blit;
 mod blit_options;
 mod block_moves;
+mod block_takes;
 mod border;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod budget;
