@@ -2,7 +2,7 @@
 
 The checklist around the library: the tools each piece needs, caching, failures, isolating a
 compile, host memory a driver refuses, and checking an integration. The API itself is
-[API.md](API.md); the runtime's is [its README](../crates/metal2vulkan-runtime/README.md).
+[API.md](API.md); the runtime's is [its guide](README.md).
 
 ## 1. Tools
 
@@ -43,7 +43,7 @@ driver's subgroup width instead.
 
 How a `half` rounds, keeps its denormals and encodes a NaN on each device is in the notes
 `NativeHalfConversion`, `DeviceHalfDenormals`, `NativeHalfQuantize` and `NativeNanEncoding`
-([API.md](API.md), section 9).
+([Precision notes](PRECISION-NOTES.md)).
 
 To read AIR without translating it (list a metallib's functions, decode a module into typed IR,
 read its entry points' bindings, canonicalize an entry under function-constant values), depend on
@@ -65,8 +65,7 @@ The translator keeps no cache; it gives you keys and encodings to keep one
 
 The runtime keeps its lowered functions and its pipeline cache in the directory
 `DeviceOptions::pipeline_cache_dir` names, from one device to the next; with none, every boot
-lowers every function and compiles every pipeline cold ([its README](../crates/metal2vulkan-runtime/README.md), "The cache
-directory").
+lowers every function and compiles every pipeline cold ([The cache directory](runtime/COMPUTE-PIPELINES.md#the-cache-directory)).
 
 ## 4. Handle failures
 
@@ -120,23 +119,21 @@ The runtime imports a no-copy buffer's memory as a block, and the consumer place
 it: host memory by its address (`Device::import_host_memory`) or, on Linux, a dma-buf
 (`Device::import_dma_buf`) or several (`Device::import_dma_bufs`). Which to try first, and what to
 do where they refuse, is the consumer's; every refusal comes before any allocation is attempted,
-with nothing imported ([its README](../crates/metal2vulkan-runtime/README.md), "Imported blocks").
+with nothing imported ([Imported blocks](runtime/SHARED-WITH-OTHERS.md#imported-blocks)).
 
 A consumer that will take an import's device address again in a later process pads its dma-bufs to a
 multiple of `Device::dma_buf_replay_granule`, where that is `Some`, with pages of its own, and names
-the memory's own length apart (the same README, "Replaying a block's address").
+the memory's own length apart ([Replaying a block's address](runtime/MEMORY.md#replaying-a-blocks-address)).
 
 A consumer that keeps many small dma-buf imports may move them into one
-(`Device::move_blocks`, the same README, "Moved blocks"), where the driver's submission costs more
+(`Device::move_blocks`, "Moved blocks" in [Imported blocks](runtime/SHARED-WITH-OTHERS.md#imported-blocks)), where the driver's submission costs more
 the more imports live.
 
 ## 7. Memory another API writes
 
 A block the consumer exports (an opaque fd or a dma-buf on a Unix host, an NT handle on Windows)
 is the memory another API writes in place, and an exported surface's planes are textures over its
-own exported memory; the contract for each is in
-[the runtime's README](../crates/metal2vulkan-runtime/README.md), "Exported blocks" and "Exported
-surfaces".
+own exported memory; the contract for each is in [Exported blocks](runtime/SHARED-WITH-OTHERS.md#exported-blocks) and [Exported surfaces](runtime/SHARED-WITH-OTHERS.md#exported-surfaces).
 
 ### Submission handlers
 
@@ -188,4 +185,4 @@ suspending with GPU work of its own, at its own power cost, or make such calls f
 afford to block.
 
 A host note: drop the runtime's devices before the process exits; what a device kept to the exit
-meets on NVIDIA's driver is in [the runtime's README](../crates/metal2vulkan-runtime/README.md).
+meets on NVIDIA's driver is in [Teardown](runtime/DEVICE.md#teardown).

@@ -135,7 +135,7 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
   Metal feature and what would make it translatable. A missing pipeline input (a stage-input or
   vertex descriptor, a storage texture's format, a linked function) is `Error::NeedsInput`, asked
   for and never guessed; a function constant left undefined is no such input, as in Metal
-  ([API.md](API.md), "Accepted differences"). A deterministic cap is `Error::LimitExceeded`. Only a deadline
+  ([Accepted differences](ACCEPTED-DIFFERENCES.md)). A deterministic cap is `Error::LimitExceeded`. Only a deadline
   (`Error::Budget`) or a cancellation (`Error::Cancelled`) is transient.
 - **Recorded differences.** Where the output gives a near-equivalent of Metal's answer, the stage
   records a `PrecisionNote`.

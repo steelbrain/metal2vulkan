@@ -36,12 +36,12 @@ Presenting runs on the runtime's own device.
 | `VK_KHR_shader_quad_control` | device, where listed | a fragment function's group operations over other lanes, through the quad-control feature below |
 | `VK_EXT_fragment_shader_interlock` | device, where listed | a fragment function's raster order groups on memory it reads and writes, through the pixel-interlock feature below |
 | `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it takes the output through a colour, and draws a blit's copy into a multisample texture's stencil by bits (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
-| `VK_EXT_post_depth_coverage` | device, where listed | a fragment function's `[[sample_mask, post_depth_coverage]]`, the coverage after the early depth and stencil tests; a device without it refuses the function (Known gaps of render pipeline states) |
+| `VK_EXT_post_depth_coverage` | device, where listed | a fragment function's `[[sample_mask, post_depth_coverage]]`, the coverage after the early depth and stencil tests; a device without it refuses the function ([Known gaps of render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)) |
 | `VK_KHR_portability_enumeration` | instance, where offered | listing portability devices, each checked against the floor as any other |
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |
-| `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout (Render encoders) |
-| `VK_EXT_attachment_feedback_loop_dynamic_state` | device, with the feedback loop | the loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect where it reads an attachment through the loop and to none elsewhere (Render encoders) |
-| `VK_KHR_dynamic_rendering_local_read` | device, with the feedback loop | a by-region barrier inside a dynamic rendering, which orders a draw's read through the loop at its fragments' own pixels after the draws before it, and before a later draw's write where the reading draw writes no colour, the rendering not ended (Render encoders) |
+| `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout ([Render encoders](RENDER-ENCODERS.md)) |
+| `VK_EXT_attachment_feedback_loop_dynamic_state` | device, with the feedback loop | the loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect where it reads an attachment through the loop and to none elsewhere ([Render encoders](RENDER-ENCODERS.md)) |
+| `VK_KHR_dynamic_rendering_local_read` | device, with the feedback loop | a by-region barrier inside a dynamic rendering, which orders a draw's read through the loop at its fragments' own pixels after the draws before it, and before a later draw's write where the reading draw writes no colour, the rendering not ended ([Render encoders](RENDER-ENCODERS.md)) |
 | `VK_EXT_rasterization_order_attachment_access` | device, without the feedback loop, where colour access is reported | the own inputs subpass's and its input-reading pipelines' rasterization-order colour flags, which order an in-place read after the colour writes of earlier primitives of its own draw (Attachment reads, below) |
 | `VK_EXT_shader_tile_image` | device, with the feedback loop, where listed with its colour read and coherent reads accelerated | a fragment function's colour read (`[[color(n)]]`) in place through the attachment's tile image, coherent, through the colour read feature below (Attachment reads, below) |
 | `VK_KHR_unified_image_layouts` | device, where listed with its feature | every image kept in the general layout, through the unified-layout feature below (Image layouts, below) |
@@ -63,7 +63,7 @@ Presenting runs on the runtime's own device.
 | `VK_EXT_shader_image_atomic_int64` | device, where listed | `atomic_min` and `atomic_max` of a `ulong` texture, with `shaderImageInt64Atomics` (64-bit image atomics, below); `sparseImageInt64Atomics` stays off, as no image is sparse |
 | `VK_EXT_custom_border_color` | device, where reported from the image | Vulkan requires it of a device that enables the border swizzle below; none of its features is enabled |
 | `VK_EXT_border_color_swizzle` | device, where reported from the image | an opaque-black border sampled through a view whose component mapping is not the identity, defined and read through that mapping (Border swizzle, below) |
-| `VK_EXT_device_generated_commands` | device, with indirect command buffers | an indirect command buffer's execution, through `deviceGeneratedCommands`, enabled where the device reports it with the limits an execution needs (Indirect command buffers, above) |
+| `VK_EXT_device_generated_commands` | device, with indirect command buffers | an indirect command buffer's execution, through `deviceGeneratedCommands`, enabled where the device reports it with the limits an execution needs ([Indirect command buffers](INDIRECT-COMMAND-BUFFERS.md)) |
 | `VK_KHR_fragment_shader_barycentric` | device, where reported | a fragment function's `[[barycentric_coord]]`, through the barycentric feature below; `Device::extensions` names it only where that feature is enabled |
 | `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
 | `VK_EXT_primitive_restart_index` | device, where it is reported with its feature | an indexed strip that restarts at an index the encoder names (`RenderCommandEncoder::set_primitive_restart`), through the restart-index feature below (Restart index, below) |
@@ -115,7 +115,7 @@ Presenting runs on the runtime's own device.
 | `robustImageAccess2` | `VkPhysicalDeviceRobustness2FeaturesEXT` | an image read or fetch out of range, past the view's levels included, answering Metal's texel (zero, alpha 1 for a format without alpha), with no check in the shader; a texel buffer's read is still checked in the shader |
 | `independentBlend` | `VkPhysicalDeviceFeatures` | each color attachment of a render pipeline blended by its own state, as Metal's are |
 | `fragmentStoresAndAtomics` | `VkPhysicalDeviceFeatures` | a fragment function's writes and atomics on device memory |
-| `logicOp` | `VkPhysicalDeviceFeatures` | a render pipeline's logic operation (private render state), the device's own; without it the state is refused (Known gaps of render encoders) |
+| `logicOp` | `VkPhysicalDeviceFeatures` | a render pipeline's logic operation (private render state), the device's own; without it the state is refused ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)) |
 | `bresenhamLines` | `VkPhysicalDeviceLineRasterizationFeaturesEXT` | a line drawn by Metal's rule at one sample a pixel, the pixels whose diamond it exits (`VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`), where Vulkan's default rule is the device's own: the rectangle of the line's width on a device whose `strictLines` is set (lavapipe, NVIDIA's driver); Vulkan 1.4 requires it |
 | `fullDrawIndexUint32` | `VkPhysicalDeviceFeatures` | an indexed draw's 32-bit indices past `2^24 - 1`; Vulkan 1.4 and Roadmap 2022 require it |
 | `imageCubeArray` | `VkPhysicalDeviceFeatures` | a cube array texture and a view as one, a cube array image view; Vulkan 1.4 and Roadmap 2022 require it |
@@ -143,7 +143,7 @@ Presenting runs on the runtime's own device.
 | `synchronization2` | `VkPhysicalDeviceVulkan13Features` | barriers, layout changes and submission |
 | `maintenance4` | `VkPhysicalDeviceVulkan13Features` | nothing of the runtime's own; Vulkan 1.3 requires it, and the translator's description states it enabled, so its modules are valid under it (`spirv-val --allow-localsizeid`) |
 | `dynamicRendering` | `VkPhysicalDeviceVulkan13Features` | render passes |
-| `pipelineCreationCacheControl` | `VkPhysicalDeviceVulkan13Features` | a kernel past the stage bound created from its helper's cache data alone, never compiled in the process (Kernels past the stage bound); Vulkan 1.3 requires it |
+| `pipelineCreationCacheControl` | `VkPhysicalDeviceVulkan13Features` | a kernel past the stage bound created from its helper's cache data alone, never compiled in the process ([Kernels past the stage bound](COMPUTE-PIPELINES.md#kernels-past-the-stage-bound)); Vulkan 1.3 requires it |
 
 ## Portability features
 
@@ -194,7 +194,7 @@ changes.
 A sample's `min_lod_clamp` other than 0 has one form, SPIR-V's `MinLod` image operand. Where the
 device reports the feature below, device creation enables it, and the translator builds the
 sample; elsewhere it refuses the function at creation, an `Error::Translation` naming
-`MinLodClamp` and `shaderResourceMinLod` (Known gaps of render pipeline states).
+`MinLodClamp` and `shaderResourceMinLod` ([Known gaps of render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)).
 
 | Min-LOD feature | Structure | Used for |
 |---|---|---|
@@ -206,7 +206,7 @@ An `atomic_min` or `atomic_max` of a `ulong` texture has one form, a 64-bit imag
 `R64_UINT` view of the texture. Where the device lists `VK_EXT_shader_image_atomic_int64` and reports
 the feature below, device creation enables it, and the translator builds the function; elsewhere it
 refuses the function at creation, an `Error::Translation` naming `ImageAtomics` and
-`shaderImageInt64Atomics` (Known gaps of pipeline states). Those of a texture buffer are 64-bit
+`shaderImageInt64Atomics` ([Known gaps of pipeline states](COMPUTE-PIPELINE-GAPS.md)). Those of a texture buffer are 64-bit
 buffer atomics (Chosen by a query).
 
 | Image-atomic feature | Structure | Used for |
@@ -221,8 +221,8 @@ form, `POINT`. Where the device reports the feature below, device creation enabl
 render encoder sets either mode; on a portability-subset device `POINT` also asks its
 `pointPolygons`, and a mesh function's triangles and a patch's ask `maintenance5`, which sizes a
 point whose module writes no size 1 pixel. Elsewhere `set_triangle_fill_mode` refuses `Lines`,
-`Gap::Draw` of `DrawKind::FillMode` (Known gaps of render encoders), and draws raw value 2 as `Fill`
-(docs/API.md, accepted differences). `Device::supports_triangle_fill_mode` answers for each mode.
+`Gap::Draw` of `DrawKind::FillMode` ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)), and draws raw value 2 as `Fill`
+([Accepted differences](../ACCEPTED-DIFFERENCES.md)). `Device::supports_triangle_fill_mode` answers for each mode.
 
 | Fill-mode feature | Structure | Used for |
 |---|---|---|
@@ -239,7 +239,7 @@ rotates or blends, the blend factors are those of a source alpha of 1, and the p
 feature. At every other format, where
 the device reports the feature below, device creation enables it, and the translator builds the
 state; elsewhere it refuses the state at creation, an `Error::Translation` naming `AlphaToOne` and
-`alphaToOne` (Known gaps of render pipeline states).
+`alphaToOne` ([Known gaps of render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)).
 
 | Alpha-to-one feature | Structure | Used for |
 |---|---|---|
@@ -251,7 +251,7 @@ A fragment function whose group operations read, combine or count other lanes ha
 quads run whole under `RequireFullQuadsKHR`, helpers included, as Metal runs them. Where the
 device lists `VK_KHR_shader_quad_control` and reports the feature below, device creation enables
 both, and the translator builds the function; elsewhere it refuses the function at creation, an
-`Error::Translation` naming `SubgroupOperations` (Known gaps of render pipeline states).
+`Error::Translation` naming `SubgroupOperations` ([Known gaps of render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)).
 
 | Quad-control feature | Structure | Used for |
 |---|---|---|
@@ -264,11 +264,11 @@ texture or an argument buffer's member) has one form: its body runs inside the o
 interlock (`PixelInterlockOrderedEXT`), after every earlier fragment of its pixel, as Metal orders
 the group. Where the device lists `VK_EXT_fragment_shader_interlock` and reports the feature below,
 device creation enables both, and the translator builds the function; elsewhere it refuses the
-function at creation, an `Error::Translation` naming `RasterOrderGroups` (Known gaps of render
-pipeline states). The interlock chooses no other form: a framebuffer fetch, a stencil output, an
+function at creation, an `Error::Translation` naming `RasterOrderGroups` ([Known gaps of render
+pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)). The interlock chooses no other form: a framebuffer fetch, a stencil output, an
 imageblock and a blend the function computes take the forms, or the refusals, they take on a device
-without it, and a group on a colour attachment alone takes the fetch's own ordering (Known gaps of
-render encoders). No other feature of the extension is enabled.
+without it, and a group on a colour attachment alone takes the fetch's own ordering ([Known gaps of
+render encoders](RENDER-ENCODER-GAPS.md)). No other feature of the extension is enabled.
 
 | Pixel-interlock feature | Structure | Used for |
 |---|---|---|
@@ -280,8 +280,8 @@ A fragment function that reads `[[barycentric_coord]]` has one form: it reads th
 weights, `BaryCoordKHR` or `BaryCoordNoPerspKHR`. Where the device lists
 `VK_KHR_fragment_shader_barycentric` and reports the feature below, device creation enables both,
 and the translator builds the function; elsewhere it enables neither, and the translator refuses
-the function at creation, an `Error::Translation` naming `Barycentrics` (Known gaps of render
-pipeline states). So `Device::extensions` names the extension only with its feature.
+the function at creation, an `Error::Translation` naming `Barycentrics` ([Known gaps of render
+pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)). So `Device::extensions` names the extension only with its feature.
 
 | Barycentric feature | Structure | Used for |
 |---|---|---|
@@ -293,7 +293,7 @@ The descriptor limits are what the runtime's fixed arrays need: 65,536 sampled t
 65,536 second elements, 65,536 storage textures and 65,536 level elements, 65,536 read and 65,536
 written texture buffers, and four arrays of 8,000 samplers, one per use (plain, depth comparison,
 integer texture, plain with another border colour): 4,000 indices and 4,000 variant elements each
-(Set 1 and index grants). A read texture buffer (a uniform texel buffer) counts against the
+([Set 1 and index grants](SET-1.md)). A read texture buffer (a uniform texel buffer) counts against the
 sampled-image limits and a written one (a storage texel buffer) against the storage-image limits.
 Vulkan requires at least 500,000 of each texture and sampler limit and of the two resource totals on
 a device that supports `descriptorIndexing`, as every lab device does. 4,000 is Vulkan's minimum
@@ -312,7 +312,7 @@ public device reports with Vulkan 1.3 or 1.4, of the UHD 630 to the Arc B series
 window, and the pipeline layout's one push range, is the device's `maxPushConstantsSize` up to 256
 bytes (`metal2vulkan::device::DeviceProfile::push_window`), at least Vulkan's least, 128, and a
 function's fields past it go to a parameter block whose address the window holds. On a device below
-256 an indirect command's vertex function pushes fewer slot words (Known gaps of indirect command buffers).
+256 an indirect command's vertex function pushes fewer slot words ([Known gaps of indirect command buffers](INDIRECT-COMMAND-BUFFERS.md#known-gaps-of-indirect-command-buffers)).
 
 | Limit | Minimum | Used for |
 |---|---|---|
@@ -342,7 +342,7 @@ The runtime submits to the first queue family with `VK_QUEUE_GRAPHICS_BIT` and
 types, each the first with its flags that a buffer of `floor::BUFFER_USAGE` can use: every buffer
 usage Vulkan 1.3 defines, and device addresses. Of the types with Shared's flags, the first that is
 also host-coherent is taken where the device has one; where the type taken is not, the runtime
-flushes and invalidates Shared memory (Shared memory's coherence). Vulkan guarantees such a buffer a device-local
+flushes and invalidates Shared memory ([Shared memory's coherence](MEMORY.md#shared-memorys-coherence)). Vulkan guarantees such a buffer a device-local
 type, so of the three only Shared and the ring can be missing on a conforming device. Vulkan answers which memory types a buffer can use
 only for a created device, so `PhysicalDevice::check` finds a type with each set of flags, and
 `Device::new` chooses on the device (`Device::memory_types` answers `floor::MemoryTypes`). A device
@@ -357,17 +357,17 @@ the device lists.
 | ring | `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT`, `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`, `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` | the parameter ring and the zero source, which the host writes with no flush and the GPU reads |
 
 The Private blocks taken for buffers alone are of the ring's type on the drivers of the driver-bug
-row `floor::DriverBug::AliasCompression`, where that type is of the Private type's heap (Memory
-blocks and buffers), and the host maps none of them.
+row `floor::DriverBug::AliasCompression`, where that type is of the Private type's heap ([Memory
+blocks and buffers](MEMORY.md)), and the host maps none of them.
 
 Where the device also lists a memory type carrying `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`
 without `HOST_VISIBLE` or `PROTECTED`, eligible standalone `Memoryless` render-target attachments
-take a dedicated allocation from that type, preferring a device-local one (Textures, Known gaps of
-textures).
+take a dedicated allocation from that type, preferring a device-local one ([Textures](TEXTURES.md#textures), [Known gaps of
+textures](TEXTURE-GAPS.md)).
 
 Vulkan's device type, not the Shared type's flags, decides a Managed buffer's form: on a device
-that is neither integrated nor a CPU, shaders reach a device copy in Private memory (Memory blocks
-and buffers). A 780M's Shared type lacks `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT`, and its Managed
+that is neither integrated nor a CPU, shaders reach a device copy in Private memory ([Memory blocks
+and buffers](MEMORY.md)). A 780M's Shared type lacks `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT`, and its Managed
 buffers are their Shared ranges all the same.
 
 On a discrete GPU the Shared type is system memory, as Metal keeps a shared resource on a discrete
@@ -414,7 +414,7 @@ blending, the width of lines, clock calibration, and unified image layouts (ever
 the general layout where the device has them, else in its use's layout, with the moves between;
 Image layouts, below). Beside them, a device without the attachment feedback loop reads an
 attachment of its own pass in place through an input attachment where the read is at the fragment's
-own pixel, and through a copy otherwise, which is a known gap (Known gaps of render encoders); its
+own pixel, and through a copy otherwise, which is a known gap ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)); its
 in-place colour reads see the colour writes of earlier primitives of their own draw where the device
 lists `VK_EXT_rasterization_order_attachment_access` and reports
 `rasterizationOrderColorAttachmentAccess`, and those of earlier draws alone elsewhere (Attachment
@@ -423,13 +423,13 @@ answers that form's query and at their addresses elsewhere (Bound kernel buffers
 render content's `VkPipeline`s are fast links of a front and a back library where the device answers
 that form's query and whole elsewhere (Pipeline libraries below). An ASTC texture of 8 bits a channel
 is an image of its format where the format query offers it sampled, and its blocks beside an image the
-GPU unpacks them into where it does not (Textures). `floor::Capabilities` holds each
+GPU unpacks them into where it does not ([Textures](TEXTURES.md#textures)). `floor::Capabilities` holds each
 answer the floor reads, and the features and extensions to enable: the floor's, and each optional
 one the device has.
 
 | Feature | Queries | Used for |
 |---|---|---|
-| Clock calibration | `VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, listed, with its own `vkGetPhysicalDeviceCalibrateableTimeDomainsKHR` (or the EXT's) holding both of `floor::TIME_DOMAINS` | GPU times placed by a calibration read as the device starts and again at a completion once 100 ms have passed; on a device whose query qualifies neither, by its completions, whose times may trail the GPU's and cross (Queues, command buffers and events: Known gaps) |
+| Clock calibration | `VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, listed, with its own `vkGetPhysicalDeviceCalibrateableTimeDomainsKHR` (or the EXT's) holding both of `floor::TIME_DOMAINS` | GPU times placed by a calibration read as the device starts and again at a completion once 100 ms have passed; on a device whose query qualifies neither, by its completions, whose times may trail the GPU's and cross ([Queues, command buffers and events](QUEUES.md): Known gaps) |
 | SIMD groups | `minSubgroupSize`, `maxSubgroupSize` and `requiredSubgroupSizeStages` (`VkPhysicalDeviceVulkan13Properties`); `subgroupSupportedStages` and `subgroupSupportedOperations` (`VkPhysicalDeviceVulkan11Properties`); `shaderMaximalReconvergence` (`VK_KHR_shader_maximal_reconvergence`) and `shaderSubgroupUniformControlFlow` (`VK_KHR_shader_subgroup_uniform_control_flow`) | the translator's choice of how a function's SIMD groups run in its stage (its tier), and their reconvergence mode: maximal where offered, else subgroup-uniform control flow where offered |
 
 The others, but unified image layouts, are one feature each:
@@ -443,9 +443,9 @@ The others, but unified image layouts, are one feature each:
 | `shaderFloat64` | `VkPhysicalDeviceFeatures` | 64-bit floats |
 | `shaderMaximalReconvergence` | `VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR` | SIMD groups that reconverge as Metal's do |
 | `shaderSubgroupUniformControlFlow` | `VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR` | SIMD groups' reconvergence where maximal reconvergence is not offered |
-| `maintenance8` | `VkPhysicalDeviceMaintenance8FeaturesKHR` | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand; where it is false, the sample branches over the offset's values, each branch with its value as `ConstOffset`, which costs compile time (Known gaps of pipeline states) |
-| `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0, either Metal's `[[color(0), index(1)]]` for `Source1` factors or an output the translator adds for `ARGB8Unorm`, an RGBX format, `BGR10_XR` or `BGRA10_XR`. Without it, a blend requiring that added output on either linear XR format runs in the fragment function (Known gaps of textures). Other states that require a second output are refused (Known gaps of render pipeline states) |
-| `wideLines` | `VkPhysicalDeviceFeatures` | lines at the encoder's line width (`set_line_width`), at most the widest of `lineWidthRange`, as dynamic state of the pipelines that draw lines; without it every line draws 1 pixel wide (Render encoders) |
+| `maintenance8` | `VkPhysicalDeviceMaintenance8FeaturesKHR` | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand; where it is false, the sample branches over the offset's values, each branch with its value as `ConstOffset`, which costs compile time ([Known gaps of pipeline states](COMPUTE-PIPELINE-GAPS.md)) |
+| `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0, either Metal's `[[color(0), index(1)]]` for `Source1` factors or an output the translator adds for `ARGB8Unorm`, an RGBX format, `BGR10_XR` or `BGRA10_XR`. Without it, a blend requiring that added output on either linear XR format runs in the fragment function ([Known gaps of textures](TEXTURE-GAPS.md)). Other states that require a second output are refused ([Known gaps of render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)) |
+| `wideLines` | `VkPhysicalDeviceFeatures` | lines at the encoder's line width (`set_line_width`), at most the widest of `lineWidthRange`, as dynamic state of the pipelines that draw lines; without it every line draws 1 pixel wide ([Render encoders](RENDER-ENCODERS.md)) |
 
 On a device without `shaderFloat16` the translator rounds a `half` by the device's
 `OpQuantizeToF16`. NVIDIA's driver below 581.29 is one of the driver-bug row
@@ -462,11 +462,11 @@ compiler left a loop, is the device's 64-bit addition on every driver but NVIDIA
 of the driver-bug row `floor::DriverBug::CounterSums` (`src/driver_bugs.rs`) at every version: there
 the translator adds the two halves of such a sum apart, to the same number, as making a pipeline with
 the plain loop ended the process in the driver's compiler on an RTX 5080 Laptop GPU at 615.71.09
-(Known gaps of pipeline states).
+([Known gaps of pipeline states](COMPUTE-PIPELINE-GAPS.md)).
 
 `sparseBinding` (`VkPhysicalDeviceFeatures`) chooses no form: device creation enables it only
-where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, Imported
-blocks), and only the imports of dma-bufs make a sparse buffer. Elsewhere that call refuses.
+where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, [Imported
+blocks](SHARED-WITH-OTHERS.md#imported-blocks)), and only the imports of dma-bufs make a sparse buffer. Elsewhere that call refuses.
 
 ## Attachment reads
 
@@ -479,8 +479,8 @@ them otherwise (`floor::Capabilities::feedback_loop`). A device without them, on
 layout's extension alone, or the loop's two without `VK_KHR_dynamic_rendering_local_read`,
 included, renders every pass through a render pass object, and reads an attachment of its pass in
 place through the subpass's input attachment where the read is at the fragment's own pixel
-(Render encoders, "In place, on a device without the feedback loop"), and through a copy of the
-image into its shadow otherwise (Render encoders), a known gap. No Windows driver was read for the
+([Render encoders](RENDER-ENCODERS.md), "In place, on a device without the feedback loop"), and through a copy of the
+image into its shadow otherwise ([Render encoders](RENDER-ENCODERS.md)), a known gap. No Windows driver was read for the
 three extensions.
 
 | Attachment-read feature | Structure | Used for |
@@ -494,9 +494,9 @@ and reports the feature below, device creation enables the extension and that fe
 extension's depth and stencil features (`floor::Capabilities::raster_order`): the own inputs
 subpass takes `VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT` and its
 pipelines the matching colour-blend flag, so an in-place colour read sees the colour writes of
-earlier primitives of its own draw at its pixel, as Metal orders a `[[color(n)]]` read (Render
-encoders, "In place, on a device without the feedback loop"). A device without them orders such a
-read after earlier draws alone (Known gaps of render encoders).
+earlier primitives of its own draw at its pixel, as Metal orders a `[[color(n)]]` read ([Render
+encoders](RENDER-ENCODERS.md), "In place, on a device without the feedback loop"). A device without them orders such a
+read after earlier draws alone ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)).
 
 | Rasterization-order feature | Structure | Used for |
 |---|---|---|
@@ -507,7 +507,7 @@ feature and reports `shaderTileImageCoherentReadAccelerated` (that device's pref
 coherent tile-image reads), and whose driver is not one of the driver-bug row
 `floor::DriverBug::ShaderTileImageColorRead`, device creation enables the extension and the feature
 (`floor::Capabilities::tile_image_color_read`), and a fragment function's colour read takes the
-attachment's tile image (Render encoders, "In place through tile images"); a device without one
+attachment's tile image ([Render encoders](RENDER-ENCODERS.md), "In place through tile images"); a device without one
 of them, without the loop, or matching that row enables neither and reads as above. Neither
 `shaderTileImageReadFromHelperInvocation` nor `shaderTileImageReadSampleFromPixelRateInvocation`
 chooses anything: every such read notes its helper invocations alike, and a multisampled read is
@@ -534,8 +534,8 @@ Where the device lists `VK_KHR_unified_image_layouts` and reports `unifiedImageL
 creation enables the extension and that feature, never `unifiedImageLayoutsVideo`
 (`floor::Capabilities::unified_layouts`), and every image's home is the general layout, except an
 `RGB10A8_2P_XR10` render target's alpha plane at home in the feedback layout on a device with the
-attachment feedback loop (Render encoders): a pass, a blit, a copy and a staging write use an image
-in its home, with no move out and back (Textures). A device
+attachment feedback loop ([Render encoders](RENDER-ENCODERS.md)): a pass, a blit, a copy and a staging write use an image
+in its home, with no move out and back ([Textures](TEXTURES.md#textures)). A device
 without either enables neither, and each image's home is its use's own layout (shader-read-only,
 depth and stencil read-only, the attachment layout or general), with those moves (`Metrics::home_moves` counts them). On both,
 a read through the attachment feedback loop moves the image to the feedback layout, never through
@@ -561,26 +561,26 @@ Where the device reports `bufferDeviceAddressCaptureReplay` and its driver is no
 driver-bug row `floor::DriverBug::CaptureReplay`, device creation enables the feature
 (`floor::Capabilities::buffer_device_address_capture_replay`), every allocation of the pool and its
 buffer are made with the capture-replay flags, and a block of the pool can be taken again at its
-device address in a later process (Replaying a block's address). A device without either makes its
+device address in a later process ([Replaying a block's address](MEMORY.md#replaying-a-blocks-address)). A device without either makes its
 memory without the flags, and refuses a replay.
 
 Where it is enabled, the device's external buffer query
 (`vkGetPhysicalDeviceExternalBufferProperties`) for a dma-buf and a buffer with
 `VK_BUFFER_CREATE_SPARSE_BINDING_BIT` and
 `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` decides the same for imports of dma-bufs: where
-it answers importable and not dedicated-only, and the granule of such buffers holds (Imported
-blocks), `Device::dma_buf_replay_granule` is `Some`, and an import can be made again at its address.
+it answers importable and not dedicated-only, and the granule of such buffers holds ([Imported
+blocks](SHARED-WITH-OTHERS.md#imported-blocks)), `Device::dma_buf_replay_granule` is `Some`, and an import can be made again at its address.
 RADV answers so (Mesa 26.2.6, on every card measured); Mesa's Intel driver does not.
 
 The row (`src/driver_bugs.rs`) holds NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`) at every
 version. At 620.70.06 and 620.85.02 memory made with the flag was read wrong through a linear image;
-the other versions are off because the fault is not ruled out there (Known gaps of memory blocks
+the other versions are off because the fault is not ruled out there ([Known gaps of memory blocks](MEMORY-GAPS.md)
 has the counts). A second row holds Intel's driver for Windows
 (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`) at every version, where a process's second live device
 makes no buffer with the flag. A third holds AMD's proprietary driver
 (`VK_DRIVER_ID_AMD_PROPRIETARY`) at every version, where devices are reported lost at addresses that
 join ordinary memory's low bits to the flagged memory's high ones; the cause is inferred, and no
-minimal repro shows it (Known gaps of memory blocks). `floor::Capabilities::driver_bugs` names the
+minimal repro shows it ([Known gaps of memory blocks](MEMORY-GAPS.md)). `floor::Capabilities::driver_bugs` names the
 row. The minimal repro of the first two is
 `crates/metal2vulkan-devtools/examples/capture_replay_repro/`, whose `makes` mode is the second
 row's.
@@ -597,7 +597,7 @@ the feature below, and answers `graphicsPipelineLibraryFastLinking` and
 (`VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT`), device creation enables both extensions
 and the feature, and none of them otherwise (`floor::PIPELINE_LIBRARY_EXTENSIONS`,
 `floor::Capabilities::pipeline_libraries`). That answer chooses the form of every render content's
-`VkPipeline`s (Render pipeline states): with it, a content is made as two graphics pipeline
+`VkPipeline`s ([Render pipeline states](RENDER-PIPELINES.md)): with it, a content is made as two graphics pipeline
 libraries for each `VkPipeline`, a front (the vertex input interface and the pre-rasterization
 shaders) and a back (the fragment shader and the fragment output interface), and each
 `VkPipeline` is a link of a front and a back with no link-time optimization; without it, each is
@@ -612,7 +612,7 @@ identity) keep the whole form on drivers that answer yes: AMD's open-source driv
 `VK_DRIVER_ID_AMD_OPEN_SOURCE`), at every version, where linked libraries draw fragments their
 fragment shader demoted, and AMD's proprietary driver (`VK_DRIVER_ID_AMD_PROPRIETARY`), at every
 version, where fast-linked libraries hang the GPU queue on multi-pass render-pass-object
-workloads (Known gaps of render pipeline states). There
+workloads ([Known gaps of render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)). There
 `floor::Capabilities::pipeline_libraries` is false, device creation enables neither extension nor
 the feature, and `floor::Capabilities::driver_bugs` names the row
 (`floor::DriverBug::PipelineLibraries`). Its minimal repro is
@@ -632,7 +632,7 @@ feature below and answers `provokingVertexModePerPipeline`
 render pass, device creation enables the extension and the feature, never the extension's transform
 feedback one, and `Device::supports_provoking_vertex_mode` answers yes. Elsewhere it enables
 neither, and `set_provoking_vertex_mode` refuses the last vertex, `Gap::Draw` of
-`DrawKind::ProvokingVertex` (Known gaps of render encoders). A pipeline for the first vertex names
+`DrawKind::ProvokingVertex` ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)). A pipeline for the first vertex names
 no mode, on every device. The translator is told of neither.
 
 | Provoking-vertex feature | Structure | Used for |
@@ -669,7 +669,7 @@ Where the device lists `VK_EXT_pipeline_robustness`, reports the feature below, 
 `maxPerStageUpdateAfterBindResources` holds set 1's arrays of the compute stage with set 0's 31
 storage buffers (`floor::kernel_buffers_fit`), device creation enables the feature, and none of
 it otherwise. The translator's profile then answers its query from the rest
-(`DeviceProfile::binds_kernel_buffers`, docs/API.md section 1): `robustBufferAccess2` and
+(`DeviceProfile::binds_kernel_buffers`, [The forms](../FORMS.md#the-forms)): `robustBufferAccess2` and
 `robustBufferAccessUpdateAfterBind` supported (`robustBufferAccess2` is not enabled), the
 storage-buffer limits of set 0 at 31 or more, and `maxStorageBufferRange` at least
 `MAX_BUFFER_LENGTH` plus the buffer base alignment less 1. Where it answers yes:
@@ -688,7 +688,7 @@ storage-buffer limits of set 0 at 31 or more, and `maxStorageBufferRange` at lea
   dispatch of another size than the last binds, beside its own set 0, sets 1 and 2 again where its
   kernel reads them;
 - a kernel reaches each buffer argument through its binding there, but the four kinds of slot that
-  keep their address by structure (docs/API.md section 1: a slot a wide pointer, a typed atomic
+  keep their address by structure ([The forms](../FORMS.md#the-forms): a slot a wide pointer, a typed atomic
   or the stage-in fetch reaches, and one bound at a multiple of 4 below its argument's
   alignment). Its compute pipeline is made with `VkPipelineRobustnessCreateInfo` naming robust
   buffer access 2 for storage buffers, under which a load outside a descriptor's range reads
@@ -733,14 +733,14 @@ storage-buffer limits of set 0 at 31 or more, and `maxStorageBufferRange` at lea
   otherwise leave the command buffer that bound the set invalid
   (`VUID-vkQueueSubmit2-commandBuffer-03874`).
 
-The dispatches by form, and the sets written and held, are counted (Counters). The containment
+The dispatches by form, and the sets written and held, are counted ([Counters](DEVICE.md#counters)). The containment
 differs from the address form's by bytes the queries state: before a buffer whose first byte is not
 a multiple of 16 (a no-copy buffer), up to 15; past a length that is not a multiple of 4, up to 3
 where `robustStorageBufferAccessSizeAlignment` is 4 (RADV, ANV, AMDVLK, KosmicKrisp), none where it
 is 1 (NVIDIA). A read there reads those bytes and a write lands in them: the same process's memory,
 its own or shared with it by name; past a buffer the consumer placed in a block as
 `Device::heap_buffer_size_and_align` answers, the block's padding before the next buffer, zero or
-the same device's earlier bytes, never another device's (docs/API.md section 10). A kernel's
+the same device's earlier bytes, never another device's ([Accepted differences](../ACCEPTED-DIFFERENCES.md)). A kernel's
 `set_bytes` copy has no such bytes past it: its bound, its length rounded up to a multiple of the
 larger of `robustStorageBufferAccessSizeAlignment` and 4, is its descriptor's range in this form
 and its pushed length in the address form, and the ring zeroes its tail up to that bound, so each
@@ -767,7 +767,7 @@ there. lavapipe (`maxStorageBufferRange` 128 MiB; no dispatch bound in a run the
 
 Where a device binds kernel buffers, a kernel the runtime lowers reads its constant-space buffer
 arguments through uniform buffers of set 0 (`Core::constant_views`) where the translator's profile
-answers `DeviceProfile::binds_constant_buffers` (docs/API.md section 1: the uniform-buffer limits
+answers `DeviceProfile::binds_constant_buffers` ([The forms](../FORMS.md#the-forms): the uniform-buffer limits
 of set 0 at 31 or more, `maxPerStageResources` at 62 or more, and
 `minUniformBufferOffsetAlignment` and `robustUniformBufferAccessSizeAlignment` each at most 64
 bytes) and `maxPerStageUpdateAfterBindResources` holds set 1's arrays with set 0's 31 storage
@@ -800,7 +800,7 @@ buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There
 A read past a short binding's end reads zero but within its range rounded up to
 `robustUniformBufferAccessSizeAlignment`, up to 63 bytes past it, where it reads the bytes there:
 the binding's own block's, never past it, since a view in memory of a length off 64 bytes takes the
-storage variant (docs/API.md section 10). A device where `Core::constant_views` is false reads
+storage variant ([Accepted differences](../ACCEPTED-DIFFERENCES.md)). A device where `Core::constant_views` is false reads
 every buffer argument as the section above does.
 
 An argument with an access at an offset the translator does not emit as a constant (a loop's or a
@@ -825,7 +825,7 @@ every argument through its storage buffer):
 | RTX 3090 | 3 | 17.419 µs | 19.309 µs | -9.8% |
 | RX 7900 XTX (RADV, Mesa 26.2.6) | 1 | 27.266 µs | 27.532 µs | -1.0% |
 | RX 7900 XTX | 2 | 51.638 µs | 51.998 µs | -0.7% |
-| RX 7900 XTX | 3 | 7.400 µs | 7.118 µs | +4.0% (Known gaps of pipeline states) |
+| RX 7900 XTX | 3 | 7.400 µs | 7.118 µs | +4.0% ([Known gaps of pipeline states](COMPUTE-PIPELINE-GAPS.md)) |
 
 Each kernel's outputs are the same in both forms, and a dispatch writes the same sets in both.
 
@@ -839,7 +839,7 @@ which the extension requires (none of its features), and none of them otherwise
 meets every view and that structure names one mapping. With the feature, an opaque-black border
 sampled through a view whose component mapping is not the identity (a texture's swizzle, or the
 mapping its pixel format takes) reads through that mapping, as Metal's border reads through the
-swizzle. Without it Vulkan leaves that texel undefined (Known gaps of textures).
+swizzle. Without it Vulkan leaves that texel undefined ([Known gaps of textures](TEXTURE-GAPS.md)).
 
 | Border-swizzle feature | Structure | Used for |
 |---|---|---|
@@ -853,13 +853,13 @@ feature below where the device reports it, which Vulkan requires of a device tha
 exported surface's plane takes one of the surface's two forms by the device's queries, and with
 the feature an opaque handle's `LINEAR` image whose format's linear tiling features carry
 `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` in place of the colour attachment bit holds
-the plane in place, marked (Exported surfaces). The format query then chooses one of two forms for
+the plane in place, marked ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces)). The format query then chooses one of two forms for
 a pass over the plane: a device whose linear tiling offers the format as a colour attachment
 renders the plane in place in every pass; on one that offers it only through that bit, a pass of
 marked planes alone renders them in place, and a pass that mixes one with another attachment
 renders it through its stand-in, an optimal image of the runtime's, with a counted copy into the
 plane at the pass's end and, where the pass loads the plane, a counted copy out of it at its
-begin (Known gaps of render encoders). The RTX 3090 and the RTX 5080 Laptop GPU list it; their
+begin ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)). The RTX 3090 and the RTX 5080 Laptop GPU list it; their
 linear tiling carries that bit, not the colour attachment bit, for every plane format measured, and
 so does their `DRM_FORMAT_MOD_LINEAR` modifier for each of those formats it is listed for.
 
@@ -1044,7 +1044,7 @@ no size is one pixel wide.
 
 Where the device does not list both `VK_EXT_device_generated_commands` and `VK_KHR_maintenance5`
 and reports both features below, device creation enables the two, and an indirect command buffer's commands run as
-multi-draws over their records (Draws over the records, above); where it lacks either, creation
+multi-draws over their records ([Draws over the records](INDIRECT-COMMAND-BUFFERS.md#draws-over-the-records)); where it lacks either, creation
 enables neither for them, and an indirect command buffer is refused
 (`IndirectCommandsKind::Extension`).
 
@@ -1059,7 +1059,7 @@ Where the device lists `VK_EXT_primitive_restart_index` and reports the feature 
 creation enables both, and neither otherwise (`floor::RESTART_INDEX_EXTENSIONS`). With them an
 encoder's indexed strips restart at any index
 (`Device::supports_primitive_restart_index`); without them an index other than the type's all-ones
-one is refused, `Gap::Draw` of `DrawKind::PrimitiveRestartIndex` (Known gaps of render encoders),
+one is refused, `Gap::Draw` of `DrawKind::PrimitiveRestartIndex` ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)),
 and no answer chooses a second form. The translator is told of neither. These devices list it
 (vulkaninfo on each): the Radeon RX 7900 XTX, RX 550 and 780M (RADV, Mesa 26.3.2), the RTX 3090 and
 RTX 2080 (NVIDIA 620.85.02), the RTX 5080 Laptop (NVIDIA 615.71.09), the Iris Xe (ANV, Mesa 26.2.6)
@@ -1130,7 +1130,7 @@ all three features, under these limits (vulkaninfo on each):
 A stage's thread maximum is Metal's capped by its invocations and width, so on the NVIDIA cards a
 state answers at most 128 for each stage where Metal answers up to 1,024, and a draw of a larger
 threadgroup is `Limit::MeshThreadgroupThreads`; on the AMD cards the mesh stage's cap is 256. An
-object grid past the task count or total is drawn in pieces (Known gaps of render pipeline states).
+object grid past the task count or total is drawn in pieces ([Known gaps of render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)).
 
 ## Enabled, not stated
 
@@ -1140,7 +1140,7 @@ creation enables that the translator names, the description states.
 
 | Item | Kind | Why it is not stated |
 |---|---|---|
-| `maintenance5` | feature (`VkPhysicalDeviceMaintenance5FeaturesKHR`) | enabled where the device lists the extension (Render area granularity). Stated, the translator would hold `A8Unorm` in `A8_UNORM` where a device has it and in `R8_UNORM` read as `(0, 0, 0, r)` where it does not, a second form chosen by a query; it is held in `R8_UNORM` on every device (Known gaps of textures) |
+| `maintenance5` | feature (`VkPhysicalDeviceMaintenance5FeaturesKHR`) | enabled where the device lists the extension (Render area granularity). Stated, the translator would hold `A8Unorm` in `A8_UNORM` where a device has it and in `R8_UNORM` read as `(0, 0, 0, r)` where it does not, a second form chosen by a query; it is held in `R8_UNORM` on every device ([Known gaps of textures](TEXTURE-GAPS.md)) |
 | `VK_KHR_maintenance5` | extension | as `maintenance5` |
 
 `tests::feature_enables` holds this table to the code: an item creation enables that the

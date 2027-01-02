@@ -12,10 +12,10 @@
   wrote Shared memory (a Shared buffer bound or declared for writing, a write through an address
   outside the dispatch's resources, or a blit copy or fill into a Shared buffer) or signals an
   event, so the host reads those writes once the
-  command buffer completes or it sees the event, after the flushes and invalidates of Shared
-  memory's coherence (Memory blocks and buffers); a segment that wrote only Private memory leaves
+  command buffer completes or it sees the event, after the flushes and invalidates of [Shared
+  memory's coherence](MEMORY.md#shared-memorys-coherence) ([Memory blocks and buffers](MEMORY.md)); a segment that wrote only Private memory leaves
   the host out. No segment starts with a barrier of its own; a blit copy records its own two
-  (see "Blit encoders").
+  (see [Blit encoders](BLIT-ENCODERS.md)).
   `enqueue` takes the command buffer's place in its queue, which one dropped with no commit keeps,
   as Metal keeps it, holding no handle of the device: what is behind it waits until an `abandon`
   or the device's teardown ends it. `commit` hands a command buffer to the submit
@@ -81,7 +81,7 @@
   driver may tell a lost device to a later submission alone (Known gaps, below).
   Waiting for a place in the queue sends nothing. A segment that signals
   an event ends its group, which goes at once as it is staged, and so does a presenting command
-  buffer's last (see "Presenting"); so a command buffer that signals an event, in any segment, is
+  buffer's last (see [Presenting](PRESENTING.md)); so a command buffer that signals an event, in any segment, is
   staged only once its queue has room for it, as one held for room behind it is, and a wait for its
   signal waits with it, while a presenting one has its queue go at once, through to it. The driver
   runs a submission's command buffers as one kernel job, which a job timeout ends as a whole
@@ -90,7 +90,7 @@
   retires (a longer one raises it at once, a shorter one halves the way toward it), and a command
   buffer joins a group only while the group's expected runs, summed, stay within 16 ms. One whose
   queue has no run yet, or that would take the sum past the bound, goes alone, the group held going
-  first. The copies a commit makes into Managed buffers' device copies (Memory blocks and buffers)
+  first. The copies a commit makes into Managed buffers' device copies ([Memory blocks and buffers](MEMORY.md))
   are in no command buffer's GPU times, so their bytes add to the run expected of the command buffer
   they go ahead of, 16 MiB as 16 ms, here and in the room above (a fixed bound, Known gaps,
   below). The bound is tested again as the group goes, with the expected run as it then stands: a
@@ -127,7 +127,7 @@
   these two GPUs alone were measured for: where Macs differ, the runtime takes the faster.
   `Scheduled` means the last segment is in a submission: passed to `vkQueueSubmit2`, or held, in a
   group or for room; a command buffer that presents a drawable is never held, and is scheduled once
-  its submission has passed `vkQueueSubmit2` (see "Presenting"). One that waits for an event's value
+  its submission has passed `vkQueueSubmit2` (see [Presenting](PRESENTING.md)). One that waits for an event's value
   whose signal is submitted, of an `Event` or a `SharedEvent`, is scheduled so too, while its
   commands wait on the GPU for the signaller's: every queue submits on the device's one `VkQueue`,
   so the signal's submission is earlier in its submission order, and the barrier ending each segment
@@ -139,8 +139,7 @@
   Max does more for a shared event: recorded there, a command buffer behind a signal still running
   reads `Committed` with no handler where it waits for an `MTLSharedEvent`, and its queue's next
   command buffer with it, and `Scheduled` with its handler run where it waits for an `MTLEvent`. No
-  documented Metal states that hold, and rt keeps none, so do not bring it back from a recording: it
-  is an accepted difference (docs/API.md). A wait for a value that neither the host has set nor a
+  documented Metal states that hold, and rt keeps none, so do not bring it back from a recording: it is an [accepted difference](../ACCEPTED-DIFFERENCES.md). A wait for a value that neither the host has set nor a
   submitted signal promises is held by the submit thread, its command buffer `Committed`, until one
   does: on the one `VkQueue` every queue submits to, a wait submitted ahead of its signal would hold
   the signal too. `Metrics::event_holds` counts those holds by length. A command buffer whose
@@ -148,7 +147,7 @@
   thread schedules it as it reaches it, and it completes with its queue's command buffer before it,
   in flight, or at once where that one has completed. Where that one is in a group held, it joins
   the group, which goes at once, so its completion waits only on submitted work. One that a Managed
-  buffer's copy-in waits for as it reaches it ("Memory blocks and buffers" above) takes the copy-in
+  buffer's copy-in waits for as it reaches it ([Memory blocks and buffers](MEMORY.md)) takes the copy-in
   as its submission instead, and completes after it.
 - `CommandBuffer::add_submitted_handler` has no Metal counterpart. A consumer that wants
   to commit a read on another queue can use it to learn when a writer's last segment has
@@ -247,12 +246,12 @@
   submission, or for one that presents a drawable, just before the `vkQueueSubmit2` calls that
   schedule it. `gpu_start_time` and `gpu_end_time` are two timestamp queries, one written where
   its first commands begin (its first segment's copies that go ahead of its commands, where it has
-  any: Render encoders) and one as the last command of its last segment, after the copies back of
+  any: [Render encoders](RENDER-ENCODERS.md)) and one as the last command of its last segment, after the copies back of
   the images its commands wrote and its end barrier,
   so the two span all the GPU work done for it, read once it completes with no wait, and placed
   on the host clock by the device's last pairing of a GPU tick with a host time. A device with
   clock calibration (`VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, whose
-  query holds both time domains: Floor, Chosen by a query) pairs by one calibrated timestamps call
+  query holds both time domains: Floor, [Chosen by a query](FLOOR.md#chosen-by-a-query)) pairs by one calibrated timestamps call
   reading the GPU's clock and the host's together, made as the device starts and again at a
   completion once 100 ms have passed since the last, never for each command buffer. A device
   without it pairs by the completion itself: the latest end timestamp of the command buffers the
@@ -364,7 +363,7 @@
 - `barrier_after_queue_stages` on compute, render and blit encoders is
   `barrierAfterQueueStages:beforeStages:`, taking no stages. It closes a blit encoder's run of
   fills or of copies between buffers and has a render pass wait that would have run beside the
-  passes before it (see "Render encoders"); it adds no other barrier. Every other encoder already runs
+  passes before it (see [Render encoders](RENDER-ENCODERS.md)); it adds no other barrier. Every other encoder already runs
   after all the queue's earlier work, all stages after all stages. An encoder that wrote owes a
   barrier at its end. A `Serial` dispatch takes one at a hazard and a `Concurrent` encoder begins
   with one. A render pass, a run of fills or of copies between buffers and each other blit command
@@ -386,7 +385,7 @@
   was (Vulkan 1.4, `vkQueueSubmit2`), and the device lives. The submit thread drops the queue's
   lock, waits for the work submitted before the part that failed (a host wait on the progress
   semaphore, polled for a loss as the completion thread's waits are), frees every idle allocation
-  itself, as an allocation short of memory does (Memory blocks and buffers), and calls once more
+  itself, as an allocation short of memory does ([Memory blocks and buffers](MEMORY.md)), and calls once more
   for that part and each after it (`Metrics::submit_retries`).
   Where a call of the retry answers out of memory too, that part and each after it go with rt's
   work alone: the uploads, the copy-ins, the makings and hand-overs of memory another API shares,
@@ -396,7 +395,7 @@
   and its later ones never run: no commands, no GPU times (they stay 0), no signal. Its event
   signals are withdrawn, so each event keeps its value and the submit thread holds its waiters
   until a later signal; a presenting one is never scheduled and signals nothing, its drawable left
-  acquired (see Presenting). Its segments in an earlier submission ran. Where its commands moved
+  acquired (see [Presenting](PRESENTING.md)). Its segments in an earlier submission ran. Where its commands moved
   heap textures from undefined in place, a command buffer of rt's makes those moves in its place,
   so the next use finds each in its home layout; such a texture's bytes are undefined. A texture
   over a buffer in an image of its own that one was to write whole still holds the buffer's bytes:
@@ -527,7 +526,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   resource ID it handed out. Every later commit ends `DeviceLost`. The consumer may make a new device
   on the same instance and make its resources again there; nothing carries over by itself, and an
   address or resource ID from the lost device names nothing on the new one. The one way to take a
-  block at a recorded address is a device's capture and replay (Replaying a block's address), for
+  block at a recorded address is a device's capture and replay ([Replaying a block's address](MEMORY.md#replaying-a-blocks-address)), for
   the blocks that hold a `Block::capture_info`. A failed `vkQueueSubmit2` ends the
   device, but for an out-of-memory one whose retry or rt's own call after it goes, and so does a
   failed recording of rt's own, but for one out of memory once where rt records it again (see
@@ -563,7 +562,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   synchronized), all of them made by the device's one submit thread. A command buffer is
   scheduled (its status, its scheduled handlers, `wait_until_scheduled`) by that thread once it
   is free: its earlier calls have returned, whichever queue they were for. So one long driver call
-  delays every queue's scheduling by its length (docs/API.md, accepted differences). Measured on an Iris Xe
+  delays every queue's scheduling by its length ([Accepted differences](../ACCEPTED-DIFFERENCES.md)). Measured on an Iris Xe
   (RPL-P, Mesa's ANV): the device's first submission, one command buffer filling a new 256 MiB block
   192 times, spent 27 to 30 ms in the call, and another queue's command buffer whose wait that
   submission's signal met, committed 0.05 ms after it, was scheduled 0.02 ms after the call
@@ -735,7 +734,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   compute and blit work before its first render pass: one with no render pass reports
   `gpu_start_time` equal to its `gpu_end_time`, a length of zero, and one that dispatches before
   its first render pass reports a start after those dispatches; so too does one whose copies go
-  ahead of its first render pass (Render encoders). Its `gpu_end_time` is its work's end. Measured
+  ahead of its first render pass ([Render encoders](RENDER-ENCODERS.md)). Its `gpu_end_time` is its work's end. Measured
   on an M3 Max with Mesa 26.3.1, in Vulkan alone, around a 16 ms dispatch: two timestamps read one
   value with a pipeline barrier or a buffer fill between them too, 43-56 µs apart with an empty
   render pass after the dispatch, and the end one came 51-213 µs before the host's calibration
@@ -839,7 +838,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the consequence of one device and direct addresses.
 - A pointer the guest supplies, loaded from memory or made from an integer, is a device address
   used as given: no binding bounds its accesses. A null pointer, and a member of one up to 64 KiB
-  past it, is the exception on every device (docs/API.md, section 5): a load there reads zeros
+  past it, is the exception on every device ([docs/API.md section 5](../API.md#5-the-interface)): a load there reads zeros
   and a store or an atomic does nothing (an atomic answers 0). Its measured cost, frame GPU time
   of two card replays alternated with the form before it, is -0.33% to +0.88% a stream (+1.80%
   the worst run, an Iris Xe) on an RTX 3090, an Iris Xe, a Radeon 780M and an RX 7900 XTX. Metal
@@ -865,8 +864,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   UHD Graphics 630 at 101.2140, in a program of plain Vulkan calls, 2,723 ran and the 2,724th did
   not, 1,360 and the 1,361st in a command buffer that holds a direct dispatch too, and 65,536 direct
   ones ran. It keeps the multi-draws whose counts a buffer holds in another such block, and 409 ran:
-  where an execution of an indirect command buffer draws over the commands' records (Draws over the
-  records, below), a Vulkan command buffer holds at most 256 of those, and at the next one the pass
+  where an execution of an indirect command buffer draws over the commands' records ([Draws over the
+  records](INDIRECT-COMMAND-BUFFERS.md#draws-over-the-records)), a Vulkan command buffer holds at most 256 of those, and at the next one the pass
   ends, stores, and goes on in another, loading what it stored. The bounds are the same on every
   device.
 - A `Serial` encoder whose dispatches come in pairs, the second of each reading what the first
@@ -903,7 +902,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - A buffer argument's access at a byte offset that is not a translation-time constant is checked
   against its buffer, from the buffer's start to its end, as Metal's domain is the buffer: a
   dispatch or draw pushes, beside the argument's address, the bind offset and the buffer's length
-  (a draw's `set_bytes` copy: 0 and its length; a kernel's: 0 and its bound, Bound kernel buffers;
+  (a draw's `set_bytes` copy: 0 and its length; a kernel's: 0 and its bound, [Bound kernel buffers](FLOOR.md#bound-kernel-buffers);
   nil, and a bind offset past `MAX_BUFFER_LENGTH`: 0 and 0). An offset before the bind offset reads
   and writes the buffer's bytes there. Outside the buffer, a load reads zero, from zeros the
   device keeps in a ring chunk of their own, taken at the first dispatch or draw that checks a
@@ -921,8 +920,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   where nothing maps there that is a fault, which loses the device on NVIDIA's driver and on RADV
   (above). An access through a pointer loaded from memory or made from an integer is not checked
   against a binding either: no binding bounds it, and only the null floor (above) holds it. The
-  check's measured cost, in GPU time and in cold pipeline makes, is in docs/API.md, section 5
-  (`PushField::SlotBounds`). A kernel on a device that binds its buffers (Bound kernel buffers)
+  check's measured cost, in GPU time and in cold pipeline makes, is in [docs/API.md section 5](../API.md#5-the-interface)
+  (`PushField::SlotBounds`). A kernel on a device that binds its buffers ([Bound kernel buffers](FLOOR.md#bound-kernel-buffers))
   carries no such check on its views, which its pipeline's robust buffer access 2 contains; the
   check stays, by structure and not by device, on four kinds of its slots, which keep their
   addresses: one a wide pointer may reach, one a typed atomic reaches, one the stage-in fetch reads,
@@ -935,7 +934,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   answers with room for a partial threadgroup's vote word. A kernel's access past its threadgroup
   memory stays inside the module's workgroup memory: a store past it meets the arena's sink, or,
   past a local array the translator holds as a typed object, that object's, and a load's value is
-  unspecified (docs/API.md, "Threadgroup memory", in section 3 and in the accepted differences).
+  unspecified ("Threadgroup memory" in [What a compile makes of the code](../FORMS.md#other-compute-features) and in [Accepted differences](../ACCEPTED-DIFFERENCES.md)).
 - Each threadgroup memory length set is then rounded up to a multiple of 512 bytes, where the
   device's limit holds every one so rounded, and else none is; 0 stays 0. A program may set a
   threadgroup memory length a little below what its kernel reaches. AMD's GFX7 to GFX12 hand the
@@ -947,7 +946,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   runs at its own bytes, and a function's own threadgroup variables are not rounded, as no call sets
   their sizes. Tests: `tests::threadgroup_step`.
 - A threadgroup access whose index the translation does not prove in range at the dispatch's
-  threadgroup size and threadgroup memory lengths (docs/API.md, "Threadgroup memory", names what
+  threadgroup size and threadgroup memory lengths ("Threadgroup memory" in [What a compile makes of the code](../FORMS.md#other-compute-features) names what
   it reads the proof from) is contained, and the containment costs GPU time. A typed threadgroup
   object's flat index takes one `umin` to the object's sink leaf, and an arena access one `umin` to
   the arena's sink; a proven index stays bare. Against
@@ -963,8 +962,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   clamped loads no longer pair into the driver's two-address LDS loads.
 - Threadgroup memory, a function's declared threadgroup variables and its `[[threadgroup(n)]]`
   arguments, reads zero in every threadgroup until the program writes it, as an Apple GPU reads it
-  (the translator's null initializers, docs/API.md, "Threadgroup memory before the program writes
-  it").
+  (the translator's null initializers, "Threadgroup memory before the program writes it" in [What a compile makes of the code](../FORMS.md#other-compute-features)).
 - On the Intel UHD 630 under Windows (driver 101.2145), a kernel whose thread memory is in the
   private arena can return 1 or 2 wrong results in 512 from one long dispatch of its whole grid,
   intermittently: 2 failing runs of 31 alone at one build and 0 of 31 at the next, and 1 failing

@@ -235,7 +235,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   pipeline the execution binds (the depth clip and triangle fill modes choose the state's
   pipeline, and so does a texture buffer held as words, its words twin's), layout, kind of draw
   and capacity.
-- A command whose fragment function reads a colour of the pass (`[[color(n)]]`, Attachment reads)
+- A command whose fragment function reads a colour of the pass (`[[color(n)]]`, [Attachment reads](FLOOR.md#attachment-reads))
   reads what every command before it left, as Metal orders the read. Where the device orders it
   (through a tile image, or in place through an input attachment where
   `floor::Capabilities::raster_order` holds), such commands are one execution, as any others are.
@@ -283,7 +283,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   `Metrics::preprocess_regions_remade` counts the regions made within a second after one was freed
   past the bound. Nothing waits and no execution is refused for the pool's sake; a region whose
   allocation fails for want of memory has the pool's idle memory freed and is made once more, as an
-  allocation of the pool is (Memory blocks and buffers). The gauges
+  allocation of the pool is ([Memory blocks and buffers](MEMORY.md)). The gauges
   `indirect_command_buffers`, `preprocess_used_bytes` and `preprocess_idle_bytes` count them, each
   zero once the device is dropped.
 - Of `VK_KHR_maintenance5` they use one structure, `VkBufferUsageFlags2CreateInfoKHR`, for
@@ -293,7 +293,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
 
 A device that does not list both extensions runs an execution as multi-draws over the same
 records where it reports `multiDrawIndirect` and `drawIndirectCount`, which creation then enables
-(Indirect draws, in the Floor; `floor::INDIRECT_DRAWS`, `floor::IndirectCommandForm`). The floor's
+([Indirect draws](FLOOR.md#indirect-draws); `floor::INDIRECT_DRAWS`, `floor::IndirectCommandForm`). The floor's
 `shaderDrawParameters` and `drawIndirectFirstInstance` are the form's other two. The records, their encoding by a kernel, a
 render function or the CPU, their resets, copies and places, the pipeline states kept beside them
 and the count kernel are the same in both forms.

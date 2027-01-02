@@ -118,8 +118,7 @@ set, from the border texels of the format its code names, as an argument buffer'
 held as words does from the code its handle carries. A `float` or `half` sample, gather or read of a
 sampled colour image tests the word's format for `BGR10_XR` (554), `BGRA10_XR` (552) and
 `RGB10A8_2P_XR10` (550), whose
-images hold their codes as UNORM, and maps each lane that bits 0-11 mark as a channel's
-(docs/API.md); at a slot `LoweringInputs::xr_srgb_slots` names the test also takes
+images hold their codes as UNORM, and maps each lane that bits 0-11 mark as a channel's ([The forms](FORMS.md#the-forms)); at a slot `LoweringInputs::xr_srgb_slots` names the test also takes
 `BGR10_XR_sRGB` (555) and `BGRA10_XR_sRGB` (553), whose colours the site then decodes; a function that makes such a read of an
 argument buffer's texture carries the
 test in bit 30 of the texture's handle, beside the word's bits 0-13. The runtime writes a slot's ID, so its index is an element;
@@ -132,7 +131,7 @@ a plain sample, 3 for a depth comparison, 4 for a texture of an integer format, 
 nearest, and 7 beside 2 for a sample of an extended-range texture that reads a border, the plain
 one's sampler with another border color. The consumer makes each from the descriptor (its reduction
 mode and anisotropy included); a min or mag filter of `Cubic`, Metal's undeclared raw value 2, is
-made as nearest (`docs/API.md`, accepted differences). A shader takes a runtime sampler slot's ID
+made as nearest ([Accepted differences](ACCEPTED-DIFFERENCES.md)). A shader takes a runtime sampler slot's ID
 from the slot's push field, samples through the element its low word indexes, and reads the word's
 fields where a sample depends on them (pixel coordinates, a nearest pixel sampler).
 
@@ -263,7 +262,7 @@ word's bits, bit 30 clear, and its reads answer the image's raw UNORM fields. It
 `metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer(pixelFormat, width, usage)`:
 the texture word of its format under each channel's own swizzle, whatever the swizzle it was made
 with, which no word of a texture buffer carries: a function that applies it finds it by the ID's
-index (`PushField::TexelSwizzles`, docs/API.md section 5). Where the format has a word layout,
+index (`PushField::TexelSwizzles`, [API.md](API.md#5-the-interface) section 5). Where the format has a word layout,
 bit 13 is set and bits 0-11 hold the layout's fields in place of the border texels; a read
 through a sampler of such a texture buffer takes its format's border texels from its code. Every
 other texture buffer's word is its texture word, border texels included:

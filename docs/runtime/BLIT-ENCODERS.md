@@ -46,8 +46,8 @@
   layout to the transfer layout after every earlier command, and makes every earlier write visible
   to every later command; it pays a barrier an encoder owed, and the hazard sets start again. The
   second moves them home once the copy has run. Where the copy wrote an image whose memory is its
-  own, it names the copy's images alone, moved or not, as the barrier after a pass does (Render
-  encoders). Where it wrote a buffer, or a texture placed in a heap, over a buffer in place, of a
+  own, it names the copy's images alone, moved or not, as the barrier after a pass does ([Render
+  encoders](RENDER-ENCODERS.md)). Where it wrote a buffer, or a texture placed in a heap, over a buffer in place, of a
   surface or of an import, it holds one global memory barrier beside the image barriers, so its
   writes are visible to every later command through any resource over the
   same bytes, a heap's aliases among them, not through the image alone (Vulkan's memory aliasing
@@ -61,7 +61,7 @@
 - A texture of `Memoryless` storage on either side of any blit, of any size, and its mipmaps of
   more than one level, record nothing and fail the command buffer with
   `CommandBufferError::InvalidResource`, as plain Metal fails it (`MTLResource.h`: "Blit
-  operations are disallowed"; Textures above).
+  operations are disallowed"; [Textures](TEXTURES.md#textures)).
 - A region between two textures that starts inside the destination and ends past its edge lands the
   texels inside it and changes no other, along each axis: past the bottom, the right, the images of
   a 3D texture, and the one image of a 2D slice. The edge of a compressed level is its last block's.
@@ -234,7 +234,7 @@
   lie no whole number of a compressed format's blocks apart. Counted in `Metrics::aside_copies` and
   `Metrics::aside_copy_bytes`; a known gap below. Not built: what `replace_region` and `get_bytes`
   refuse (`Gap::TextureBytes`), but for a plane option's copy of a format of depth and stencil both.
-- A copy of an ASTC texture the runtime unpacks (Textures) moves its blocks between buffers, so none
+- A copy of an ASTC texture the runtime unpacks ([Textures](TEXTURES.md#textures)) moves its blocks between buffers, so none
   goes aside for its offset or its stride; one onto blocks of its own source does, through a Private
   block (`Metrics::aside_copies`). Copies into such textures that meet no block of one another
   share their barriers, as copies between buffers do.
@@ -273,7 +273,7 @@
   that go on where another ends counted as one, and the copy past them starts the next run (Known
   gaps of blit encoders). Two ranges meet where they share a byte of one block, through one buffer
   or two. A copy between two render encoders goes ahead of both where its order does not matter
-  (Render encoders, "One rendering for render encoders in a row").
+  ([Render encoders](RENDER-ENCODERS.md), "One rendering for render encoders in a row").
 - `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each whole 4-byte
   word of the range in the bytes shaders reach (in one shape the first word by a
   `vkCmdUpdateBuffer`, in the known gaps below), and, where the range starts or ends off a word, one
@@ -413,7 +413,7 @@
   delta colour compression on AMD's GFX10 and GFX10.3 under Mesa's radv (26.3.2, as its source
   reads) wherever the two formats differ in channels or one is a float, in every pass of a program
   that never makes the copy. That device copy may write another code of the same value, as it does
-  in a program's own blits (A texture's contents, saved and restored): on a Radeon RX 7900 XTX (RADV, Mesa 26.3.2)
+  in a program's own blits ([A texture's contents, saved and restored](TEXTURES.md#a-textures-contents-saved-and-restored)): on a Radeon RX 7900 XTX (RADV, Mesa 26.3.2)
   an `R8Snorm` sample of `0x80` came in as `0x81`, both -1.
 - So does one into a multisample depth or stencil texture made without `RenderTarget` usage, whose
   image takes no attachment usage for the draw to write through, and one out of a texture made

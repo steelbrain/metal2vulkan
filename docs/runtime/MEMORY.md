@@ -25,8 +25,8 @@ in its memory.
   type: on an RTX 5080 Laptop GPU the 21 kinds of optimal image asked list the first two memory
   types alone, so a block a heap may lie in stays in the Private type.
   `Device::keeps_buffer_blocks_apart` answers whether the device does so. Where it is false the word
-  changes no memory, so a consumer that pools blocks needs no pool apart for buffers there. Known
-  gaps of memory blocks says what the word is for. A consumer that knows what a block will hold says
+  changes no memory, so a consumer that pools blocks needs no pool apart for buffers there. [Known
+  gaps of memory blocks](MEMORY-GAPS.md) says what the word is for. A consumer that knows what a block will hold says
   it; the runtime's own buffers are in such blocks too.
 - A block is a range of one of the device's allocations of its class: the length asked rounded up
   to 64 KiB (to `bufferImageGranularity` where that is larger), at an offset that is a multiple of
@@ -201,7 +201,7 @@ in its memory.
   `Metrics::recorder_releases` counts the recorders reset so, those of a burst past the 48
   included.
 - An allocation (one of the pool, a texture's own, a parameter ring block, a staging region, the
-  zero source or an execution's preprocess region (Indirect command buffers), or an import of host
+  zero source or an execution's preprocess region ([Indirect command buffers](INDIRECT-COMMAND-BUFFERS.md)), or an import of host
   memory) whose call in its own memory type fails for want of memory (out of device memory; one the
   host maps, out of host memory too; or the device's `maxMemoryAllocationCount` reached, below)
   first has the pool free its idle allocations whose work completed, at once, whatever their age,
@@ -222,8 +222,8 @@ in its memory.
   allocation, a parameter ring block or the zero source, out of device memory, spill (below), and
   any other fail with the call's error. Where none did, no second call is made. The consumer's call
   so spends its own thread on those frees, each idle allocation's `BlockMappings::unmap` and
-  `vkFreeMemory`, each free after the submits it waits out as the block-maker thread's do (Known
-  gaps of memory blocks), and only where its allocation already failed.
+  `vkFreeMemory`, each free after the submits it waits out as the block-maker thread's do ([Known
+  gaps of memory blocks](MEMORY-GAPS.md)), and only where its allocation already failed.
 - A Private allocation takes the first device-local type. It moves to the parameter ring's type
   (below), which the host can map too, only where nothing Vulkan answers tells the two apart but
   that map: on an integrated GPU or a CPU (`Device::has_unified_memory`) with exactly one memory
@@ -306,7 +306,7 @@ in its memory.
   no clear writes, and for both planes of a depth and stencil texture that is no render target, whose
   clear on a Polaris card (RADV, Mesa 26.3.2) left other bytes. A multisample one, which no buffer
   copies into, has an image a pass could render to, and is cleared. The blocks of a texture the
-  runtime unpacks (Textures) are filled with zeros and its image cleared to what those unpack to,
+  runtime unpacks ([Textures](TEXTURES.md#textures)) are filled with zeros and its image cleared to what those unpack to,
   opaque magenta, as Metal reads an ASTC block of zeros. This is the runtime's answer, not Metal's
   rule: Metal does not say what a new texture holds (`newTextureWithDescriptor:` is "Allocate a new
   texture with privately owned storage."). The runtime answers zero because programs read textures
@@ -376,7 +376,7 @@ in its memory.
   buffer that may reach past what it keeps and waits at an event
   (`CommandBuffer::encode_wait_for_event`) holds every such free released after its commit until it
   retires, as a free waits for those command buffers committed before it in commit order; one that
-  reaches only what it keeps holds none (Known gaps of memory blocks). The harness's own rows
+  reaches only what it keeps holds none ([Known gaps of memory blocks](MEMORY-GAPS.md)). The harness's own rows
   hold the rule: `idle_frees`, with no commits, the first free to begin within 25 ms past the
   quiet second after the last take, none before it; `idle_frees_under_commits`, with a commit
   every 2 ms, so the device is never quiet, each free to begin only once 1,024 events have passed,
@@ -423,7 +423,7 @@ in its memory.
   `surface_import_bytes` the imports', the exports' (exported blocks, and an opaque handle's
   surfaces in place) and the surface plane imports' bytes; `releases_waiting`
   counts the releases not yet done: those of textures and sampler states that wait for work in
-  flight (Set 1 and index grants), a released texture's image while an upload or a command buffer
+  flight ([Set 1 and index grants](SET-1.md)), a released texture's image while an upload or a command buffer
   still holds it (one its buffer keeps for a copy back counts in `managed_overs_released` until an
   upload takes it), then each object until the reaper thread has freed it, and
   each imported or exported block given back until the block-maker thread has freed it. So once
@@ -465,14 +465,14 @@ in its memory.
 - The block-maker thread frees what was given back (an imported or an exported block's memory, a
   released texture's own, a surface plane's import) at a moment when no command buffer records and
   none committed is due to be submitted, as a driver may hold a submission made during a free for
-  the rest of it (Known gaps of memory blocks): right behind a submission in a program that draws
+  the rest of it ([Known gaps of memory blocks](MEMORY-GAPS.md)): right behind a submission in a program that draws
   without a pause, and at once in one that records nothing. It frees one at a time and asks for the
   moment again before each. The wait is bounded: a block whose last holder went a second ago, or any
   while more than 64 MiB or more than 32 pieces wait, is freed at any moment
   (`Metrics::frees_past_moment` counts them): the blocks first, then the rest, the oldest of each
   first. The count is bounded as each live import costs every submission host time on Mesa's AMD
   driver: 32 dma-bufs about 16 µs on a Radeon 780M, and 32 host pointers of 1 MiB each about 105 µs
-  (the table under Imported blocks).
+  (the table under [Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)).
   **An import's pages so stay pinned, and its `release` waits, for up to a second after the block's
   last holder went (a handle, a buffer or a command buffer that keeps it).** Where work that may
   reach past what it keeps runs on past that second, they go as it ends, at any moment.
@@ -587,7 +587,7 @@ in its memory.
   fewer, never others. `Metrics::managed_bytes_captured` counts the bytes the copies take. After
   them, the same copy-in copies each live texture over the buffer in an image of its own whose range
   meets those ranges in from the device copy, whether or not a command buffer of its submission uses
-  the texture (Textures), counted in `Metrics::over_copies` and `Metrics::over_copies_captured`. A
+  the texture ([Textures](TEXTURES.md#textures)), counted in `Metrics::over_copies` and `Metrics::over_copies_captured`. A
   command buffer keeps each device copy it uses, and the consumer's blocks its copies read, until it
   retires. A range named and not yet taken keeps neither block: once the buffer's last handle is
   gone (a command buffer, an encoder or a texture that could read the copy would hold the buffer),
@@ -613,7 +613,7 @@ buffer's `gpuAddress` again in a later process. For a consumer that ends its pro
 another under the same guest (a VM's suspend and resume), rt takes a block of the pool again at
 the device address it had, and imports dma-bufs again at the address an import had, through
 Vulkan's `bufferDeviceAddressCaptureReplay`, on a device that
-enables it (Chosen by a query, "Capture and replay"):
+enables it ([Chosen by a query](FLOOR.md#chosen-by-a-query), [Capture and replay](FLOOR.md#capture-and-replay)):
 `Device::buffer_device_address_capture_replay` answers true there.
 
 - On such a device every allocation of the pool, and the `VkBuffer` that spans it, is made with
@@ -692,8 +692,8 @@ enables it (Chosen by a query, "Capture and replay"):
   texture's image, a sampler state and every other object is made again by the consumer. A texture or
   a sampler state made at the index it had, of the same grant (`Device::grant_indices`), with the
   same descriptor has its resource ID again, and so has an object made in a block (next). What a
-  texture's image held is saved and given back by its own calls (A texture's contents, saved and
-  restored).
+  texture's image held is saved and given back by its own calls ([A texture's contents, saved and
+  restored](TEXTURES.md#a-textures-contents-saved-and-restored)).
 - A pipeline state's `gpuResourceID` is a number of the process, one set for compute and render
   states and for every device. A consumer that makes a program's states again gives each the number
   it had: `Device::grant_pipeline_state_ids(ids)` grants its whole list, in any order and with gaps,
@@ -801,8 +801,8 @@ A consumer that maps the pool's memory itself, into a guest for instance, passes
   stops as a panic of `map` on the block-maker thread stops it; the panic goes on, to the end of
   the block-maker thread or out of the consumer's call; the submit thread catches it and goes on to
   its retry.
-- Neither runs under the pool's lock, calls into the runtime or drops a runtime handle. Imported
-  blocks are not the pool's, and neither runs for them. An allocation made after a quiesce is
+- Neither runs under the pool's lock, calls into the runtime or drops a runtime handle. [Imported
+  blocks](SHARED-WITH-OTHERS.md#imported-blocks) are not the pool's, and neither runs for them. An allocation made after a quiesce is
   neither mapped nor unmapped.
 - A handler or a listener that panics (`add_scheduled_handler`, `add_submitted_handler`,
   `add_completed_handler`, `notify_listener`) has returned as far as the runtime goes: the panic
@@ -895,7 +895,7 @@ On a device whose Shared type is not host-coherent, a range that a command buffe
 through an address, with no binding or `use_resource` declaration naming its buffer, is neither
 flushed nor invalidated: the consumer declares what its commands reach. The consumer's own host
 reads and writes, through its own mappings (The consumer's mappings) or between those points, are
-its own. Imported blocks (below) take no call: a pointer import is host-coherent memory by its
+its own. [Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks) (below) take no call: a pointer import is host-coherent memory by its
 type's flag, and such a device imports no dma-buf (`Limit::ImportCoherence`), whose pages the
-consumer writes through its own cached mapping, which no flush reaches. Exported blocks and
+consumer writes through its own cached mapping, which no flush reaches. [Exported blocks](SHARED-WITH-OTHERS.md#exported-blocks) and
 surfaces are Private memory with no host mapping, and take none either.

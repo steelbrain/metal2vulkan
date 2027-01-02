@@ -18,15 +18,15 @@
   and on the Iris Xe), and its dispatches run. `Device::max_threadgroup_memory_length` tells a
   program 32,768 at most, and Metal answers nil for such a state (the same case).
 - Before the process's first pipeline that takes a shader, the runtime makes and destroys a small
-  kernel of its own, alone (the pipeline cache, above). Metal makes none. It costs one small
+  kernel of its own, alone ([The cache directory](COMPUTE-PIPELINES.md#the-cache-directory)). Metal makes none. It costs one small
   creation's time, once for a process, and pipelines begun meanwhile on other threads wait for it.
   Where the driver keeps a disk cache of its own, each process leaves that kernel's entry in it.
 - On an AMD Radeon RX 7900 XTX (RADV, Mesa 26.2.6, Linux 7.3.3), one guest compute kernel whose two
-  small constant-space arguments are read through uniform buffers (Constant views) runs 4.0% slower
+  small constant-space arguments are read through uniform buffers ([Constant views](FLOOR.md#constant-views)) runs 4.0% slower
   in GPU time than through storage buffers (7.400 against 7.118 µs a dispatch); its compiled code is
   the same in both forms but for four scalar instructions fewer in the uniform form, so the cause is
   outside the kernel's code and not identified. The variant a dispatch lowers where no uniform range
-  holds a binding (Constant views) is a compile at that dispatch.
+  holds a binding ([Constant views](FLOOR.md#constant-views)) is a compile at that dispatch.
 - Mesa's Intel driver (ANV) can lose a value a kernel computed just before it left a loop, where
   the driver's compiler keeps that value in scratch memory, as it does in a kernel whose values
   fill the registers. The thread then goes on with the word the scratch memory held before. On an
@@ -91,7 +91,7 @@
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose
   explicit imageblock argument that constant gates, and whose body still reaches the imageblock,
   carries the translator's `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. What Metal
-  computes from such a constant is undefined (docs/API.md, "Function constants").
+  computes from such a constant is undefined ([Accepted differences](../ACCEPTED-DIFFERENCES.md), "Function constants").
 - A function that chooses at run time between a sampler its argument buffer holds and a constexpr
   sampler of its own is refused (`Error::Translation`, its cause
   `ArgumentBufferCause::StaticAndHeap`) where the constexpr sampler has a level bias or Metal's
@@ -218,7 +218,7 @@
   runs a relaxed form of the kernel, whose accesses of that buffer claim 4-byte alignment. A build
   that took that form for every such argument, bound so or not, ran the harness's four `constant_*`
   rows on an RTX 3090 in 234-252 us against 99-122 us.
-- On a device that binds a kernel's buffers (Bound kernel buffers), a dispatch whose buffers
+- On a device that binds a kernel's buffers ([Bound kernel buffers](FLOOR.md#bound-kernel-buffers)), a dispatch whose buffers
   differ from those its command buffer bound last writes a descriptor set for them and binds it,
   and a kernel whose accesses through a bound storage buffer cost the device more than through an
   address runs slower than at its addresses. The harness's rows, GPU time of a build with the form
@@ -247,11 +247,11 @@
   robustness, which may check it as 32-bit accesses (lavapipe, RADV) or as one access (the RTX
   2080, and the address form's check in the shader), as the `set_bytes` tail tests in
   `tests::compute` record; Metal defines nothing there.
-- On a device without the bound form (Bound kernel buffers: lavapipe, the UHD 630's Windows driver
+- On a device without the bound form ([Bound kernel buffers](FLOOR.md#bound-kernel-buffers): lavapipe, the UHD 630's Windows driver
   and the 780M under AMDVLK 2025.Q2.1 among the lab's, each with the query it fails), on a kernel's
   slots that keep their addresses by structure, and on every render stage, a buffer argument is
   reached at its device address, with its accesses at an offset that is not a constant checked in
-  the shader (Compute encoders, above), where a native Vulkan program binds the buffer as a storage
+  the shader ([Compute encoders](COMPUTE-ENCODERS.md)), where a native Vulkan program binds the buffer as a storage
   buffer and the device's own range check applies. A build that reached every kernel's buffer
   arguments at their addresses took, over a native Vulkan build of the same kernel on the same
   device (device-local buffers, release, two runs each):
@@ -272,8 +272,8 @@
   not enable). `finish_pipeline` returns the failure as `Error::Vulkan`, keeps nothing and counts
   it (`Metrics::failed_finishes`); the first dispatch or draw that needs the pipeline makes it
   again, and where that make fails too, that dispatch or draw returns the `Error::Vulkan`. A
-  kernel past the stage bound makes its main pipeline at the state's creation (Kernels past the
-  stage bound, above): a make the stage bound refuses fails the creation, and any other failure
+  kernel past the stage bound makes its main pipeline at the state's creation ([Kernels past the
+  stage bound](COMPUTE-PIPELINES.md#kernels-past-the-stage-bound)): a make the stage bound refuses fails the creation, and any other failure
   there is the first dispatch's in the same way, uncounted by `failed_finishes`.
 - A set of pipelines past the pipeline cache's 256 MiB is not kept whole. KosmicKrisp (the Mac host's
   driver) takes about 140 KB of data a pipeline against 3-25 KB on NVIDIA's, RADV's and ANV's drivers
@@ -295,8 +295,8 @@
   translator refuses such a function too (`Unsupported{IdentityDomains}`, not implemented), and on
   every device `get_acceleration_structure(instance)` and a pointer to an instance structure's records
   (`air.get_data_pointer_instance_acceleration_structure`, whose layout Metal documents nowhere).
-- A sample at a texel offset the shader computes, on a device without `maintenance8` (Chosen by a
-  query): the sample branches over the offset's values, one branch per combination of the 16
+- A sample at a texel offset the shader computes, on a device without `maintenance8` ([Chosen by a
+  query](FLOOR.md#chosen-by-a-query)): the sample branches over the offset's values, one branch per combination of the 16
   values of each lane the shader computes (256 for a 2D offset), each with its value as
   `ConstOffset`, where a
   device with the feature takes the offset as the sample's own `Offset` operand. The branch costs
@@ -477,7 +477,7 @@
 - A tensor that a kernel takes, as an argument of its own or in an argument buffer, is refused
   (`Tensors`, not implemented): the program would have it from an `MTLTensor`, and the runtime makes
   none.
-- Every `VkPipeline` is made through the device's `VkPipelineCache` (The cache directory, above),
+- Every `VkPipeline` is made through the device's `VkPipelineCache` ([The cache directory](COMPUTE-PIPELINES.md#the-cache-directory)),
   which is empty on a host's first run. Cold, the driver's time for a recorded session's render
   pipelines made through it, against the same pipelines made past any cache (states-only plays):
   5.8% slower on an RTX 3090 (NVIDIA 620.70.06) and 6.8% slower on a second RTX 3090 with a second
@@ -490,7 +490,7 @@
   3.7 against 845.8 ms on the Radeon 780M.
 - What a state's creation is given is made there, as Metal compiles a state when it is made:
   every lowering, a kernel's variants among them. Each `VkPipeline` whose key the descriptor
-  holds (a kernel's, Compute pipeline states above; a render content's triangle class, and its
+  holds (a kernel's, [Compute pipeline states](COMPUTE-PIPELINES.md); a render content's triangle class, and its
   line or point class where `inputPrimitiveTopology` names that class) is made after the answer,
   by the consumer's `finish_pipeline` call, or by the first dispatch or draw that needs it before
   that call has made it. What only a dispatch or a draw gives waits for it: a kernel's
@@ -499,9 +499,9 @@
   descriptor names that class, at its first draw of it (one `VkPipeline` for every class needs
   `dynamicPrimitiveTopologyUnrestricted`, which the floor does not require, and no second form is
   chosen by it; on a device with graphics pipeline libraries that make is the class's front
-  library, which compiles the vertex stage alone, and a link, Render pipeline states), and its `VkPipeline` under the depth clip mode `Clamp` or the triangle fill mode
-  `Lines` or `Points`, or for the last provoking vertex, at its first draw under it (Known gaps of
-  render pipeline states). Each such make at a dispatch or a draw is a first-use wait, and on a
+  library, which compiles the vertex stage alone, and a link, [Render pipeline states](RENDER-PIPELINES.md)), and its `VkPipeline` under the depth clip mode `Clamp` or the triangle fill mode
+  `Lines` or `Points`, or for the last provoking vertex, at its first draw under it ([Known gaps of
+  render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)). Each such make at a dispatch or a draw is a first-use wait, and on a
   cold cache it compiles in that call, where Metal changes these with no compile: on a cold play,
   `Metrics::first_use_waits` against `Metrics::made_ahead_variants` reads what the consumer's
   pre-pass left to the encoding threads.
@@ -524,7 +524,7 @@
   evicted and made again (release build, no validation layer, the drivers' disk caches off): 313 µs
   and then 104 µs on lavapipe (llvmpipe, LLVM 23.1.4), 2,727 µs and then 5.1 µs on an RTX 3090.
   `Gauges::kernel_variants` counts the live variants. A dispatch's threadgroup memory length is
-  rounded up to a multiple of 512 bytes where the device has room (Compute encoders, above), so the
+  rounded up to a multiple of 512 bytes where the device has room ([Compute encoders](COMPUTE-ENCODERS.md)), so the
   lengths of one step, 32 multiples of 16, run one variant; each threadgroup size is a variant of its own, as a `VkPipeline` fixes its
   workgroup size (30,343 sizes at 1,024 threads), and so is each imageblock size. Tests:
   `tests::kernel_variants`.
@@ -559,7 +559,7 @@
 - A kernel's variants are lowered at their first need, where Metal compiles a state whole when it is
   made: the partial-threadgroups variant a ragged grid runs, the emulated-SIMD-group variant a
   threadgroup that is not whole subgroups runs, and the two in one. A dispatch that no
-  `prepare_dispatch` call came before (Compute pipeline states, above) waits for that translation
+  `prepare_dispatch` call came before ([Compute pipeline states](COMPUTE-PIPELINES.md)) waits for that translation
   on the encoding thread, once a content and variant, beside the driver's create it waits for
   already, and meets the variant's refusal there. For the observing kernel the device tests run, a
   grid template over threadgroup memory, one lowering took 0.61 to 0.63 ms on an RX 7900 XTX in a
@@ -568,7 +568,7 @@
 - On a device whose compiler chooses a kernel's SIMD width between a `minSubgroupSize` below 32 and
   a `maxSubgroupSize` of 32, a kernel that reads across its SIMD group runs pinned to 32 lanes, or
   on emulated SIMD groups where it holds more than 256 instructions and is estimated to hold more
-  than 36 32-bit words at once, or where it is a kernel of 8x8 matrix products (docs/API.md). The
+  than 36 32-bit words at once, or where it is a kernel of 8x8 matrix products ([docs/API.md section 3](../API.md#3-a-compute-pipeline)). The
   first of the two rules does not weigh the kind or the number of the SIMD-group operations, so it
   does not always take the faster form. Measured on one card, an Iris Xe of RPL-P (ANV, Mesa
   26.2.6), with 565 authored kernels run in both forms: of the 176 the rule emulates, 71 are slower
@@ -595,7 +595,7 @@
   render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D array); a
   compute or render state's content for the 4:2:2 textures, those held in two planes, those of
   `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` or the padded 10-bit planes a dispatch or draw reaches; a compute or render
-  state's second content, for a texture whose codes need a map (Known gaps of textures); and a render content's twin for a
+  state's second content, for a texture whose codes need a map ([Known gaps of textures](TEXTURE-GAPS.md)); and a render content's twin for a
   viewport or a vertex stride. Each is made once and kept in the device's map of contents, so a
   reuse makes nothing; a content the map forgot is made again where its state does not keep it. Each
   state keeps the last two contents it took for its passes, draws or dispatches (a 4:2:2 texture
@@ -638,8 +638,8 @@
 - On a device whose Shared type is not host-coherent, the entries of a table a command buffer reaches
   only through its resource ID are flushed where the consumer made the table in a block it names
   (`new_visible_function_table_in`) and declares that block (`CommandBuffer::declare_read_block`). A
-  table in a block of its own is flushed only where the command buffer also binds it (Shared
-  memory's coherence).
+  table in a block of its own is flushed only where the command buffer also binds it ([Shared
+  memory's coherence](MEMORY.md#shared-memorys-coherence)).
 - A state whose kernel the consumer compiled (`StageSource::Compiled`), and a render state's stage
   the consumer compiled, holds no linked functions and answers no handle (`function_handle` is
   `None` for every function), so its tables hold only null entries.
@@ -647,7 +647,7 @@
   the dispatch's first thread runs, and the runtime's threads each read it: the threads of a kernel
   that writes the very region its own dispatch reads may see the words it wrote.
 - A kernel that encodes plain or indexed triangle draws, plain or indexed patch draws, or dispatches
-  into an indirect command buffer is built (Indirect command buffers, below); one that encodes
+  into an indirect command buffer is built ([Indirect command buffers](INDIRECT-COMMAND-BUFFERS.md)); one that encodes
   anything else the translator refuses
   (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
 - A threadgroup that is not whole SIMD groups of a kernel whose SIMD groups run one per subgroup
@@ -672,7 +672,7 @@
   a structure of the kernel's the variant does not take (`Structure`, its
   `PartialThreadgroupsCause`: a tile function), or another refusal of the variant's
   (`Translator`).
-  The cache directory keeps the site with the refusal.
+  [The cache directory](COMPUTE-PIPELINES.md#the-cache-directory) keeps the site with the refusal.
 - A kernel whose barriers in a loop vote on its partial-threadgroups variant takes a 4-byte word
   beside its threadgroup memory in `maxComputeSharedMemorySize`, which
   `Device::max_threadgroup_memory_length` leaves room for. Where its own memory leaves no room for
@@ -701,8 +701,8 @@
   than in tiles or in wide workgroups. Over a 2048x2048 grid of `RGBA16Float` texels, a kernel
   reading one texel and storing 16 bytes per thread took 7,775 µs in 16x16 workgroups, against
   3,721 µs in tiles and 3,735 µs in 128x2 workgroups; one reading 16 bytes and writing one texel
-  took 6,554 µs, against 4,634 and 4,735 µs. That driver does not offer the bound form (Bound kernel
-  buffers).
+  took 6,554 µs, against 4,634 and 4,735 µs. That driver does not offer the bound form ([Bound kernel
+  buffers](FLOOR.md#bound-kernel-buffers)).
 - A kernel that does not observe its threadgroup partition and is not image-only runs every grid,
   one more than one deep and one a single line alike, in the tiles its regions carry, not in
   workgroups of the threadgroup size the dispatch gives: its position comes from the pushed tile
@@ -712,8 +712,8 @@
   kernel's own 256x1 threadgroup 0.90 over a line of 2^20 threads.
 - A dispatch of a size other than the descriptor's `requiredThreadsPerThreadgroup`, which Metal's
   validation stops, runs at the size it gives.
-- A kernel past the stage bound is made only from its helper's compile (Kernels past the stage
-  bound, above). On a device with no cache directory, or whose driver writes no pipeline cache
+- A kernel past the stage bound is made only from its helper's compile ([Kernels past the stage
+  bound](COMPUTE-PIPELINES.md#kernels-past-the-stage-bound)). On a device with no cache directory, or whose driver writes no pipeline cache
   header (lavapipe in Mesa 26.2.4), on a driver that answers compile-required for its helper's
   cache data, and where the helper passed the consumer's cap, or its time in two device lives, it
   is refused (`Gap::StageSize`) where Metal makes it. A dispatch of it waits for the consumer's
@@ -721,13 +721,13 @@
   consumer's time in one device life is asked of the helper once more by the next device, which
   waits up to that time again, and is refused in every life once that helper passes it too.
 - A kernel past 131,072 inlined instructions whose calls merge can take longer to make than with
-  one body for each shared function (Kernels past the stage bound, above, gives the figures), and
+  one body for each shared function ([Kernels past the stage bound](COMPUTE-PIPELINES.md#kernels-past-the-stage-bound), gives the figures), and
   its one body can weigh more: past the stage bound it is made from its helper's compile, where the
   other form would compile in the process. No dispatch measured is slower for it on the Iris Xe of
   RPL-P, an RX 7900 XTX or an RTX 2080.
 - A kernel past 131,072 inlined instructions with a barrier, a simdgroup or quad operation or a call
   through a function pointer keeps every copy of each function that has one, and every copy of the
-  others that no merge of calls takes (Kernels past the stage bound, above): one for each stretch
+  others that no merge of calls takes ([Kernels past the stage bound](COMPUTE-PIPELINES.md#kernels-past-the-stage-bound)): one for each stretch
   of the program between two of these operations, and more where a loop's turns do not all call. One
   that inlines past the
   translator's instruction limit is refused (`Limit::InlinedInstructions`), and one under it can be

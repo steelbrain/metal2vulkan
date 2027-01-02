@@ -81,8 +81,7 @@ device build, in one target directory. No product code reads either variable: th
 and the cfg is a compiler argument, as it is from `RUSTFLAGS`, which works too and compiles every
 crate again.
 
-Shared memory's coherence needs no cfg. Its flushes and invalidates (the runtime README, "Shared
-memory's coherence") run only on a device whose Shared type is cached and not coherent, which none
+Shared memory's coherence needs no cfg. Its flushes and invalidates ([Shared memory's coherence](runtime/MEMORY.md#shared-memorys-coherence)) run only on a device whose Shared type is cached and not coherent, which none
 of ours is, and a test run reaches them on a real GPU through devtools' driver shim
 `cached_types_incoherent_icd`
 (`crates/metal2vulkan-devtools/examples/cached_types_incoherent_icd.rs`, Linux alone): a driver
@@ -723,10 +722,10 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `LoweringInputs::kernel_variant`); variants that contain a target differently refuse the case,
   `not_supported{uncontained:variant ...}` naming the one that differs. The facts are the identity
   domains': a buffer reached through a pointer loaded from an argument buffer is
-  the address the pointer holds, which nothing checks (the runtime's README states it), so such a
+  the address the pointer holds, which nothing checks (the runtime's guide states it), so such a
   case is refused as `not_supported{uncontained:unchecked loaded_pointer}`; threadgroup memory,
   whose accesses past it the arena's sink keeps in it but no check bounds as the read rule
-  states (docs/API.md, "Threadgroup memory"), is refused the same way as `not_supported{uncontained:unchecked threadgroup}`; and an argument
+  states ("Threadgroup memory" in [Accepted differences](ACCEPTED-DIFFERENCES.md)), is refused the same way as `not_supported{uncontained:unchecked threadgroup}`; and an argument
   buffer's texture array is the descriptor arrays its resource ids' masked indices read
   (`resource-id:shader`), a read past it a texel of a bound texture or zero. Each buffer target,
   and the buffer a texture-buffer target is made over, sits between guards of its declared reach

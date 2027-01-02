@@ -13,7 +13,7 @@
   `Refusal::TextureWithoutIndex` for a texture reached through its views alone, which has no
   index a slot could push) and `set_sampler_state` (16 slots, `Refusal::SamplerArgumentIndex`)
   bind as Metal's calls do; a dispatch whose kernel uses a texture slot whose texture lacks the
-  usage the kernel's access there asks is `Refusal::TextureUsageAtSlot` (Textures: Texture slots
+  usage the kernel's access there asks is `Refusal::TextureUsageAtSlot` ([Textures](TEXTURES.md#textures): Texture slots
   and usage); `use_resource` takes a
   texture as it takes a buffer. A dispatch pushes, for each texture and sampler slot its kernel
   reads, the bound object's `gpuResourceID` (0 for none), whose index names its elements of set
@@ -149,9 +149,9 @@
   until it retires, as it keeps a used buffer's block, so a heap given back while the work runs
   stays valid under it. It declares no access (Metal states no retention for it; keeping is the
   safe reading). It is a first use of each texture of the heap placed over another resource's
-  bytes and not yet moved from undefined (Textures), which a kernel may reach next through an
+  bytes and not yet moved from undefined ([Textures](TEXTURES.md#textures)), which a kernel may reach next through an
   address: those move there. It is a declared read of each texture over a buffer of the heap that
-  takes copies of the buffer's bytes (Textures).
+  takes copies of the buffer's bytes ([Textures](TEXTURES.md#textures)).
 - A dispatch of a kernel that writes no memory (the translator's `PipelineInterface::writes_memory`:
   no store to a buffer or through a device address, no texture write and no atomic update, in the
   kernel or any function it calls) records nothing, binds nothing and reads no indirect buffer,
@@ -206,7 +206,7 @@
   offset, is not a multiple of the kernel argument's alignment (`air.arg_type_align_size`, at
   most 16) is refused (`Refusal::BufferOffsetAlignment`) before anything is recorded, as Metal's
   API validation refuses the bind offset. Plain Metal runs such a dispatch at addresses of its
-  own; `docs/API.md` section 10 says which. A function kernel's argument of 8- or 16-byte
+  own; [Accepted differences](../ACCEPTED-DIFFERENCES.md) says which. A function kernel's argument of 8- or 16-byte
   alignment bound at a multiple of 4 is not refused: plain Metal reaches each element at its own
   address there, and the dispatch runs the state's variant that holds those buffers to 4
   (`LoweringInputs::word_bound_buffers`), lowered at its first such dispatch and kept in the
@@ -222,7 +222,7 @@
 - Parameters: fields in the push window, `[0, W)`, are pushed, `W` the device's
   `maxPushConstantsSize` up to 256 bytes (`DeviceProfile::push_window`: 256 on every lab device,
   128 on a device that reports Vulkan's least): the dispatch region and up to 24 buffer addresses
-  below the kernel's tail at 256 bytes, 8 at 128 (`docs/API.md` section 5), each
+  below the kernel's tail at 256 bytes, 8 at 128 ([docs/API.md section 5](../API.md#5-the-interface)), each
   kernel pushing only the bytes it reads.
   Fields past the window go to a 16-byte aligned block in the parameter ring, whose address is a
   field in the window. A kernel whose buffers' bounds do not all fit beside its addresses rings one:

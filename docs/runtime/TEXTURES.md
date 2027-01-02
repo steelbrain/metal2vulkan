@@ -4,7 +4,7 @@
 
 - `Device::new_texture(descriptor, index)` is `newTextureWithDescriptor:` at `index`: an
   optimal-tiling image of the descriptor in device-local memory, which reads zero until written
-  (Memory blocks and buffers, above). The image is placed in a texture block: a Private block the
+  ([Memory blocks and buffers](MEMORY.md)). The image is placed in a texture block: a Private block the
   device takes from its pool. An image of 16 MiB or less goes at the first place with room at its
   alignment in the 16 MiB texture blocks, in the order they were taken; a longer one in a texture
   block of its own length, which holds no other image, so its memory goes back to the pool with
@@ -34,12 +34,12 @@
   target and pixel-format view.
 - The image's usage is the descriptor's plus transfer source and destination, and, for a colour
   render target, sampled, with the feedback usage where it has
-  the attachment feedback loop (Render encoders). Its home layout is general where it has a storage
+  the attachment feedback loop ([Render encoders](RENDER-ENCODERS.md)). Its home layout is general where it has a storage
   element, shader-read-only where shaders only read it (depth and stencil read-only for a depth or
   stencil render target, a layout a pass attaches it in while its draws read it), and the attachment
-  layout where only render passes use it; on a device with unified image layouts (Floor: Image layouts) it is general
+  layout where only render passes use it; on a device with unified image layouts ([Floor](FLOOR.md): [Image layouts](FLOOR.md#image-layouts)) it is general
   whatever its usage, except an alpha plane that is at home in the feedback layout on a device
-  with the attachment feedback loop (Render encoders).
+  with the attachment feedback loop ([Render encoders](RENDER-ENCODERS.md)).
   Its elements of set 1 are written before the call returns, with that layout, and
   never rewritten; a colour render target shaders neither read nor write leaves both null, so a
   slot that binds it reads Metal's nil texture, and writes only its second element (Set 1). The
@@ -72,12 +72,12 @@
   with every usage, flag and sample count it makes the plain one with; in place over a buffer, its
   linear image too where the linear query makes it and the format's linear tiling holds the
   storage, else, where the plain linear image would hold, the texture is the counted copy
-  (`OverCause::ViewStorage`, Known gaps of textures), whose optimal image is extended. Its home is
+  (`OverCause::ViewStorage`, [Known gaps of textures](TEXTURE-GAPS.md)), whose optimal image is extended. Its home is
   then the general layout, and its own format's views take the usage that format holds. So its
   view of the stored format has a storage element, and `Metrics::extended_view_dispatches` counts
   the dispatches that write such a view at a slot; where the optimal query makes no such image it
   has none (`StorageElementCase::Unextended`), the one query that leaves a view so. A texture
-  written through its storage alias (Known gaps of textures) is extended for the alias in the same
+  written through its storage alias ([Known gaps of textures](TEXTURE-GAPS.md)) is extended for the alias in the same
   way, and its own resource ID's storage element stays null.
 - The sampled element's view is the format's, through its component mapping with the
   descriptor's swizzle composed over it; a depth or stencil format's view takes its depth, else
@@ -102,17 +102,15 @@
   a view of `RGB10A8_2P_XR10` without its second plane, that shaders may read through its index. A
   draw or dispatch that binds such a texture at a slot its functions read as `float`, or, while one
   lives on the device, that runs a function that may reach a `float` colour texture through a
-  handle, runs a content that holds the map whatever the state's own holds (Known gaps of textures,
-  below). A mesh
+  handle, runs a content that holds the map whatever the state's own holds ([Known gaps of textures](TEXTURE-GAPS.md)). A mesh
   state, a state for indirect command buffers and a function compiled outside the runtime hold it
   from the start. A fragment function writes the codes and a pass clears to them. For linear XR a
-  pass can resolve the codes, and a blend whose source the function can correct is Vulkan's blend of
-  the codes (docs/API.md). `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image, and `BGRA10_XR_sRGB`
+  pass can resolve the codes, and a blend whose source the function can correct is Vulkan's blend of the codes ([Precision notes](../PRECISION-NOTES.md)). `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image, and `BGRA10_XR_sRGB`
   `BGRA10_XR`'s. A draw or dispatch that binds a texture or view of either that shaders may read at a slot its functions read, or, while one
   lives on the device, that runs a function that may reach a `float` colour texture through a
   handle, runs the state's content lowered for it (`LoweringInputs::xr_srgb_slots`,
   `xr_srgb_handles`), which takes the signed sRGB transfer after the device's sample, gather or
-  read, or filters the decoded texels itself (Known gaps of textures says at which samples). What is
+  read, or filters the decoded texels itself ([Known gaps of textures](TEXTURE-GAPS.md) says at which samples). What is
   bound at that draw or dispatch picks the filter its content holds
   (`LoweringInputs::xr_srgb_state`, `XrSrgbState::of`), for a vertex, a fragment and a kernel
   function alike:
@@ -126,13 +124,12 @@
   So a state drawn through samplers of more than one of these makes a content for each, once a
   device, at the first draw that needs it; and a constexpr sampler's filter is picked when the
   content is made, from the function. The state's own content, which every other
-  draw and dispatch runs, holds no transfer. Clears, stores and blends of its attachments encode by
-  the same transfer (docs/API.md). A pass that resolves one averages linear values: the resolve is a
+  draw and dispatch runs, holds no transfer. Clears, stores and blends of its attachments encode by the same transfer ([Precision notes](../PRECISION-NOTES.md)). A pass that resolves one averages linear values: the resolve is a
   draw of the runtime's own behind the pass's rendering, one for each layer, with two barriers
   (`Metrics::other_barriers`), which reads the samples through an element of set 1's fetch tail; on
   a device without that tail, or with a full one, it is refused (`RenderPassKind::Resolve`). Such
   samples take the sampled usage, and so no transient memory where the texture is `Memoryless`.
-  Its levels are drawn from the level above in the same way (Known gaps of textures).
+  Its levels are drawn from the level above in the same way ([Known gaps of textures](TEXTURE-GAPS.md)).
   `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32` with the two top bits zero, beside an
   `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
   memory of the runtime's own (over a surface's two planes, a texture of its own, below) or, in a
@@ -155,7 +152,7 @@
   writes and attachment clears leave the low six bits zero. A runtime sampler reads level zero
   for every mip filter, through the minification or the magnification filter Metal takes there.
   Reads and filtered samples use device arithmetic
-  (`DevicePackConversion` and `BicubicFilterArithmetic`, docs/API.md), without anisotropy; the
+  (`DevicePackConversion` and `BicubicFilterArithmetic`, [Precision notes](../PRECISION-NOTES.md)), without anisotropy; the
   texture states the filter's as its static note (`Texture::precision_note`).
   Functions of every stage also read, sample, gather and write these planes through argument
   buffers. Write each plane's full [resource ID](../RESOURCE-ID.md#the-texture-word): the
@@ -189,7 +186,7 @@
   non-transient Private fallback image that borrows its index's second element for attachment
   reads. Otherwise, or where the transient creation fails for want of memory or unfit memory
   types, a texture of `Memoryless` storage is made as a Private one is, an image in device memory
-  of its own (Known gaps of textures), and in a heap of either class it is such an image too, at
+  of its own ([Known gaps of textures](TEXTURE-GAPS.md)), and in a heap of either class it is such an image too, at
   any offset, past the heap's end included, in the heap's use and aliasing nothing there, as plain
   Metal makes one taking none of its heap (`MTLHeap.h` lets a heap of any mode make one; probe
   `memoryless_load_heap.m` in the conformance crate). Metal fails a command buffer that blits it (a copy into or out of it, of any
@@ -206,8 +203,8 @@
   is cube-compatible with six layers a cube, and its view is a cube array view (`imageCubeArray`,
   in the floor). A 3D texture of `RenderTarget` usage and a colour format is made
   2D-array-compatible (`VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT`, in its image format query too),
-  so that a pass renders into one depth plane of a level through a 2D view of it (Render
-  encoders).
+  so that a pass renders into one depth plane of a level through a 2D view of it ([Render
+  encoders](RENDER-ENCODERS.md)).
 - `Texture::gpu_resource_id` is its index (0 without one) and the translator's `TextureWord` of
   its format and swizzle (`docs/RESOURCE-ID.md`), so the guest computes the ID itself. An ID of
   index 0 that a shader reads from bytes (an argument buffer's texture) reads the null descriptor,
@@ -249,14 +246,14 @@
   the last to return leaves its own.
 - A heap is a range of a Private or Shared block the consumer took at the heap's creation
   (`HeapRange`: block, offset, length), of the heap's storage mode. An exported block holds no
-  heap texture's image (`Gap::HeapTexture`, Exported blocks).
+  heap texture's image (`Gap::HeapTexture`, [Exported blocks](SHARED-WITH-OTHERS.md#exported-blocks)).
   `Device::heap_texture_size_and_align(descriptor)` answers Metal's
   `heapTextureSizeAndAlignWithDescriptor:` with the device's own image requirements, not Metal's:
   the size rounded up to, and the alignment raised to, the device's `bufferImageGranularity`, so
   a buffer placed by the same answers never shares a granularity page with the texture, the size
   rounded up to a multiple of 256 bytes too, as a texture's place in a texture block is, and the
   alignment raised to its `nonCoherentAtomSize` too, so no two resources placed by the answers
-  share a line of memory the CPU and the GPU may write at once (Known gaps of memory blocks). The
+  share a line of memory the CPU and the GPU may write at once ([Known gaps of memory blocks](MEMORY-GAPS.md)). The
   answers differ by device, so the consumer places by this device's, and are the same for every
   storage mode. An image the device requires an allocation of its own for, or whose memory types
   leave out the heap's (`VkMemoryRequirements::memoryTypeBits`), is `Gap::HeapTexture`: at the
@@ -281,7 +278,7 @@
   `Texture::replace_region` and `Texture::get_bytes`, whose copies go through the GPU and flush or
   invalidate only their own staging bytes. The block's mapping over the image holds the device's
   own layout, which Metal's texture states nothing of, so the image's range needs no flush or
-  invalidate of its own (Shared memory's coherence). Textures may alias one another and the
+  invalidate of its own ([Shared memory's coherence](MEMORY.md#shared-memorys-coherence)). Textures may alias one another and the
   heap's buffers. A heap texture whose bytes another resource of its
   heap wrote since its last write moves from undefined before its next write, a GPU command's or
   `Texture::replace_region`'s copy (`Metrics::heap_moves`), as Vulkan's memory aliasing asks. A
@@ -327,13 +324,13 @@
   Its image is the device's own linear
   image, bound at the texture's place in the bytes shaders reach (a Managed buffer's device copy,
   where it has one), made preinitialized so its move home keeps the bytes (in a dma-buf's import,
-  made undefined for the dma-buf and acquired from the general layout by its move home: Imported
-  blocks), and kept in the general
+  made undefined for the dma-buf and acquired from the general layout by its move home: [Imported
+  blocks](SHARED-WITH-OTHERS.md#imported-blocks)), and kept in the general
   layout through every use, copies included, so that it and the buffer stay host-accessible
   aliases, which Vulkan's memory aliasing says interpret their bytes alike: a write through the
   image touches only its texels' bytes, and nothing is copied that the buffer does not copy. The
-  one exception is a pass that reads its render target through a texture or a fetch (Render
-  encoders): it moves the image out of the general layout for those reads, to the feedback layout
+  one exception is a pass that reads its render target through a texture or a fetch ([Render
+  encoders](RENDER-ENCODERS.md)): it moves the image out of the general layout for those reads, to the feedback layout
   or, for a copy into its shadow, to the transfer source layout, and back before any later
   command. A colour render target's linear image takes the sampled and feedback usages for
   those reads where the device has the attachment feedback loop, the linear tiling's features
@@ -446,14 +443,14 @@
   row pitch or
   start (`Pitch`), a render target's reach (`RenderReach`), the place off its memory
   alignment (`Alignment`) and its other memory requirements (`ImageMemory`), and of an explicit
-  `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane that ends past the
+  `DRM_FORMAT_MOD_LINEAR` image over a dma-buf ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)) the plane that ends past the
   dma-buf, that its driver refuses, that its driver lays elsewhere or that a driver-bug row says
   its driver misreads (`PlaneLayout`, the four together; each kind's cause
   names its `PlaneLayoutCause`) and its own import
   past half the device's
   allocation count, past that count, or with no fd to spare (`Allocations`). A texture in place
-  over host memory's import counts its one restore pair under `HostMemoryRestore` (Imported
-  blocks). `Counters::over_copy_kinds(from)` names each kind of copied texture
+  over host memory's import counts its one restore pair under `HostMemoryRestore` ([Imported
+  blocks](SHARED-WITH-OTHERS.md#imported-blocks)). `Counters::over_copy_kinds(from)` names each kind of copied texture
   once, at its first copy (an `OverCopyKind`: its `OverCause`, pixel format, width, height, usage
   and `bytes_per_row`, the pitch it was made at), the first 256 kinds in that order; once it holds 256, a copy of a kind not among them
   counts in `Metrics::over_copies_unkept_kind`, and in its cause's `OverCopies::unkept`. When is decided by the buffer's
@@ -592,7 +589,7 @@
   device's memory is unified (rule 2's query): a Private buffer, a Managed buffer's device copy,
   any buffer on an integrated or CPU device. Over a Shared buffer in host memory on another
   device, a slot that writes alone takes them and one that reads keeps the copy; over a Managed
-  buffer's device copy, one that writes keeps the copy (Known gaps of textures). One form a
+  buffer's device copy, one that writes keeps the copy ([Known gaps of textures](TEXTURE-GAPS.md)). One form a
   command a texture: where the dispatch reaches the texture at another slot that does not take
   the rows, or a view of it at any slot, or `use_resource` declares it, every slot of it keeps the
   copy; so does a texture over a heap's buffer where the encoder declared a heap with `use_heap` and
@@ -674,7 +671,7 @@
   as they reach an image `Device::new_texture_for_views` makes, each view at an index of its own.
 - `Buffer::new_texture_in_place_fenced` makes the texture `Buffer::new_texture_in_place` makes, and
   takes the caller's `RestoreFence`, which the runtime calls around the save, move and write-back of
-  a texture in place over host memory's import, and on no other make (Imported blocks).
+  a texture in place over host memory's import, and on no other make ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)).
 - `Buffer::new_tiled_texture(descriptor, index, offset, bytes_per_row)` is
   `newTiledTextureWithDescriptor:offset:bytesPerRow:`, a form of Metal's buffer that is not in
   Metal's public headers. Metal's answers here are those the conformance crate's probe
@@ -692,11 +689,11 @@
   within 1; of an integer format from the one above by one `vkCmdBlitImage` with the nearest
   filter from a source region a texel in, each texel the bottom-right one of its 2x2, and of
   `RGB9E5Float` by a clear to zero, both under the static note
-  `Buffer::TILED_LEVELS_NOTE`, where Metal's are each GPU's own (Known gaps of textures)
+  `Buffer::TILED_LEVELS_NOTE`, where Metal's are each GPU's own ([Known gaps of textures](TEXTURE-GAPS.md))
   (`Gap::MipmapFilter` for another format `generate_mipmaps` refuses or the device's blits do not
   filter, and for an integer format the device's blits do not take);
   `get_bytes` and `replace_region` of such a level reach the image's level, not the buffer, where
-  Metal's `getBytes:` returns bytes of the buffer (Known gaps of textures).
+  Metal's `getBytes:` returns bytes of the buffer ([Known gaps of textures](TEXTURE-GAPS.md)).
   Its texels are a copy, in an optimal image of its own placed as
   `Device::new_texture` places one. It owes a fill from the buffer from its make, and again from
   each `Texture::did_modify_data` and `Texture::replace_region` (which writes the region into the
@@ -826,7 +823,7 @@
   the device's sRGB decode), where Metal interpolates a block's endpoints with 6-bit weights: the
   static note `PrecisionNote::CompressedTexelDecode` (`Texture::precision_note`), decided by the
   pixel format alone on every device. Its blocks' bytes, copies and sizes are Metal's. The
-  largest differences measured are in docs/API.md's catalogue
+  largest differences measured are in [Precision notes](../PRECISION-NOTES.md)
   (`metal2vulkan-degrade-compressed-texel-decode`). Metal accepts `RenderTarget` in the usage of
   a block-compressed texture. The texture keeps that bit, but its image needs no attachment usage.
   A render pass that names it as a colour attachment is refused (`Refusal::AttachmentFormat`).
@@ -856,7 +853,7 @@
   same on every device and ask Vulkan nothing: a format described there may be one this device
   makes no texture of (`Gap::TextureFormat`), and the flags are Apple's GPU's and promise nothing
   about this device (a write to a texture with no storage element here is `Gap::StorageElement`).
-- A texture's handle holds the device; what a command buffer keeps of it does not (Teardown).
+- A texture's handle holds the device; what a command buffer keeps of it does not ([Teardown](DEVICE.md#teardown)).
   Once its last handle and the last command buffer that used it are gone, its elements read null
   and its index is free at once; the reaper frees its image once the last upload that moves or
   copies it has retired, and a view's image views once the view is gone. `Gauges::textures`
@@ -875,7 +872,7 @@
   `ShaderRead | RenderTarget | BlockWritesOnly` lands, Shared and Private, and Metal's validation
   passes it where it stops the same write without the bit: M3 Max, macOS 27.0.1; so does one to a
   texture of the bit alone); and a view's is its texture's, a view made with a swizzle included
-  (Known gaps of textures: its write runs, where Metal's validation stops it). Any texture binds, as
+  ([Known gaps of textures](TEXTURE-GAPS.md): its write runs, where Metal's validation stops it). Any texture binds, as
   Metal's does; a dispatch or a draw whose function uses a slot whose texture lacks the usage is
   `Refusal::TextureUsageAtSlot` (the stage, the slot and the usage), found when the pipeline state
   or a binding changes, and records nothing. Without the usage the slot reaches no element of the
@@ -899,13 +896,13 @@
   declares a read of such a target until the target goes (`Gauges::two_plane_textures` counts one
   held in two planes from there). So too a pass renders into a colour
   texture made without `RenderTarget` usage whose image has the attachment usage, which it takes for
-  the passes that resolve into it, or renders through its word (Known gaps of textures) (Metal's
+  the passes that resolve into it, or renders through its word ([Known gaps of textures](TEXTURE-GAPS.md)) (Metal's
   validation stops both; `Refusal::AttachmentUsage` names why another is refused).
 
 ### A texture's contents, saved and restored
 
-For the consumer that ends a device and makes its textures again on a later one (Replaying a
-block's address), `Texture::contents_info`, `Texture::export_contents` and
+For the consumer that ends a device and makes its textures again on a later one ([Replaying a
+block's address](MEMORY.md#replaying-a-blocks-address)), `Texture::contents_info`, `Texture::export_contents` and
 `Texture::import_contents` move what a texture's image holds, which no block's bytes show. Metal
 has no counterpart. A program that never calls them pays nothing: no pipeline, set, image or memory
 of theirs exists before the first call.
@@ -929,7 +926,7 @@ of theirs exists before the first call.
   (another API's memory), a drawable's texture (the swapchain's image), and a multisample texture whose
   samples the device has no image to pass through (`Limit::TextureContentsSamples`), which is also
   the answer for a multisample texture with a stencil on Intel's driver for Windows from 101.2140
-  on (Known gaps of textures).
+  on ([Known gaps of textures](TEXTURE-GAPS.md)).
 - **Nothing to save.** It answers `None` for a texture that holds nothing a program may rely on: a
   Memoryless one; a tiled one that owes a fill from its buffer, made or announced since its last
   use; and a heap's texture whose bytes another resource of the heap wrote last, or that was placed
@@ -957,7 +954,7 @@ of theirs exists before the first call.
   for that, and the piece's image and its device memory live for the call alone. Of a format of
   depth and stencil both, that image takes the box's texels before the draw and both aspects go
   back. An import into a depth moves every slice to the copies' source and home again first, for
-  the driver's resolve that writes into the next slice (Known gaps of textures).
+  the driver's resolve that writes into the next slice ([Known gaps of textures](TEXTURE-GAPS.md)).
 
 What is not kept: a 32-bit float depth below the least normal `float`, or `-0.0`, may come back as
 `+0.0`, and one outside `[0, 1]` (which only an upload leaves there) as the device's own
@@ -982,7 +979,7 @@ same colour with the larger mantissas.
   integer border colour, and the border array, the plain sampler with another border colour
   (`SamplerUse::with_other_border`: opaque white for a black one, transparent black for a white
   one), through which a sample of an extended-range texture past its edge takes the border's weight
-  (Known gaps of textures). A state that reads no border has its plain sampler there. All are
+  ([Known gaps of textures](TEXTURE-GAPS.md)). A state that reads no border has its plain sampler there. All are
   written at `index` before the call returns.
 - Device samplers are shared: equal create infos, across uses and states, are one `VkSampler`,
   and a border colour no address mode reads is left out of a create info, so a nearest state
@@ -1003,15 +1000,14 @@ same colour with the larger mantissas.
   carries the static note `PrecisionNote::SwizzledOpaqueBlackBorder` (`SamplerState::precision_note`),
   decided by its descriptor alone on every device: sampled through a view whose component mapping
   is not the identity, its border is the device's answer where the device does not report
-  `borderColorSwizzleFromImage` (Known gaps of textures; Floor, Border swizzle). Other states
+  `borderColorSwizzleFromImage` ([Known gaps of textures](TEXTURE-GAPS.md); [Floor](FLOOR.md), [Border swizzle](FLOOR.md#border-swizzle)). Other states
   carry none.
-- A state's handle holds the device; what a command buffer keeps of it does not (Teardown).
+- A state's handle holds the device; what a command buffer keeps of it does not ([Teardown](DEVICE.md#teardown)).
   Once its last handle and the last command buffer that used it are gone, its elements read the
   defaults again and its index is free; a device sampler no other state holds goes to the reaper.
 - Anisotropy is the device's own filter (`samplerAnisotropy` is in the floor). A cubic filter
   (`SamplerMinMagFilter::Cubic`, Metal's undeclared raw value 2) is made and filters as nearest, an
-  x86 Mac's answer, where an Apple-silicon Mac filters it over a wider footprint (`docs/API.md`,
-  accepted differences): its device samplers and its word are the nearest filter's. A descriptor
+  x86 Mac's answer, where an Apple-silicon Mac filters it over a wider footprint ([Accepted differences](../ACCEPTED-DIFFERENCES.md)): its device samplers and its word are the nearest filter's. A descriptor
   the translator makes no device sampler of is `Error::Translation`.
 - A state bound with LOD clamps (`set_sampler_state_with_lod_clamps`, and the render encoder's
   `set_vertex_sampler_state_with_lod_clamps` and `set_fragment_sampler_state_with_lod_clamps`:
@@ -1025,7 +1021,7 @@ same colour with the larger mantissas.
   is), the state itself is bound. Otherwise the slot takes the state's variant of the pair: the
   state's descriptor with the pair as its clamps, its device samplers from the same shared
   samplers (`Limit::DeviceSamplers` bounds them), at one of 4,000 variant elements past the 4,000
-  indices of each sampler array (Set 1 and index grants), whose `gpuResourceID` the slot pushes.
+  indices of each sampler array ([Set 1 and index grants](SET-1.md)), whose `gpuResourceID` the slot pushes.
   No grant and no argument buffer's index reaches a variant element. A state keeps its 16 most
   recently bound variants for its later binds; a new one past them takes the place of the least
   recently bound one no command buffer holds, and where command buffers hold all 16, the new one

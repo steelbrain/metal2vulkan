@@ -1,6 +1,6 @@
 # Known gaps of textures
 
-- An ASTC texture whose blocks the runtime unpacks (Textures) takes the memory of its blocks and of
+- An ASTC texture whose blocks the runtime unpacks ([Textures](TEXTURES.md#textures)) takes the memory of its blocks and of
   an image of 4 bytes a texel, where Metal's takes the blocks' alone: 5 times it for blocks of 4 x 4
   texels, 17 times for 8 x 8 and 37 times for 12 x 12. A program meets this as memory, not as
   slowness: its shaders sample a plain image of 8-bit codes, made with the colour attachment usage
@@ -45,7 +45,7 @@
   between), or where the last image is first written by a copy. `D32_SFLOAT`, `D32_SFLOAT_S8_UINT`
   and `D16_UNORM` showed none, nor did an RTX 5080 (615.71.09), an RX 7900 XTX, a Radeon 780M or an
   Iris Xe. The runtime places images of every depth and stencil format on no byte that held anything
-  else in its allocations, a heap's `Stencil8` textures' among them (Textures). A heap's textures of
+  else in its allocations, a heap's `Stencil8` textures' among them ([Textures](TEXTURES.md#textures)). A heap's textures of
   the other depth and stencil formats lie where the consumer puts them, on what lay there before,
   and the bytes they held count as the other kind's once the heap is gone.
 - Intel's driver for Windows copies part of a multisample stencil between two images
@@ -59,7 +59,7 @@
   is not refused. A blit's copy between two such textures is that command too, and is
   `Gap::TextureCopy` there, as is a copy of such a stencil from a buffer into a texture made without
   `RenderTarget` usage, or to one out of a texture made without `ShaderRead`, whose samples pass
-  through a texture between (Known gaps of blit encoders). Every other copy of such a stencil to and
+  through a texture between ([Known gaps of blit encoders](BLIT-ENCODERS.md#known-gaps-of-blit-encoders)). Every other copy of such a stencil to and
   from a buffer uses no such command and is whole there.
 - Intel's driver for Windows loses the device at a `vkCmdCopyImage` between two multisample images
   of two formats of 4 bytes a texel: `R32_UINT` into `R8G8B8A8_UNORM` and into `B8G8R8A8_UNORM`, on
@@ -112,8 +112,8 @@
 - On a Radeon (RADV of Mesa 26.3.2) a draw can read some bytes in the wrong order where one draw
   reads a buffer and another a texture over the same bytes of it (`Buffer::new_texture`), though
   nothing wrote them between: 8-byte parts of one cache line come out exchanged. The driver-bug row
-  `floor::DriverBug::WordsBesideTexels` mends what a render encoder is told its draws read (Render
-  encoders). Not mended: words or texels a draw reaches through a resource ID or an address that no
+  `floor::DriverBug::WordsBesideTexels` mends what a render encoder is told its draws read ([Render
+  encoders](RENDER-ENCODERS.md)). Not mended: words or texels a draw reaches through a resource ID or an address that no
   `use_resource` declared; a pass whose draws read the bytes both ways by turns through such IDs and
   addresses, as a declaration orders them once, where it is made; the factors and the index buffers
   of a draw of patches; a draw that reads the same bytes both ways itself, as no barrier stands
@@ -121,7 +121,7 @@
   program here has measured. A program that does one of these there can read some of the bytes in
   the wrong place.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
-  attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
+  attachment usage for its zeroing ([Memory blocks and buffers](MEMORY.md)), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
   2048 x 2048 that is 128 to 256 KiB more on an RX 7900 XTX (RADV, Mesa 26.3.2) and 60 KiB to
   2.25 MiB more on an Iris Xe (ANV, Mesa 26.2.6). One sample takes no more.
@@ -206,15 +206,14 @@
   a copy). A program's own passes and copies meet it, and `Texture::export_contents` then reads the
   slice as damaged; an import restores such an array whole. Of the other heights to 33, and of 1,
   2, 4 and 8 samples, none did.
-- Eligible standalone `Memoryless` textures take transient lazily allocated memory (Textures
-  above). On devices without a lazily allocated memory type (lavapipe, the RX 550, the RX 7900
+- Eligible standalone `Memoryless` textures take transient lazily allocated memory ([Textures](TEXTURES.md#textures)). On devices without a lazily allocated memory type (lavapipe, the RX 550, the RX 7900
   XTX, the Radeon 780M, the Iris Xe and the RTX 3090), for heap-placed memoryless textures, for
   textures with other usages or views, or after a transient allocation fallback, it holds device
   memory, a Private texture's image, where Metal's on an Apple GPU holds none: Metal keeps its
   contents in tile memory for its render pass. A rendering interrupted mid-encoder stores every
   attachment so the next rendering can load it. Even a transient lazily allocated attachment
   may then need backing. An uninterrupted colour resolve can omit the final store of the
-  transient colours, depth and stencil (Render encoders below). Each non-transient memoryless
+  transient colours, depth and stencil ([Render encoders](RENDER-ENCODERS.md)). Each non-transient memoryless
   texture alive holds its image's bytes. At 1920 x 1080, one sample and `RenderTarget`
   usage, `RG16Float` and `BGRA8Unorm` take 7.9 MiB (lavapipe) to 8.5 MiB (the RX 7900 XTX),
   `RGBA16Float` 15.8 MiB (lavapipe) to 16.9 MiB (the RTX 3090), and `Depth32Float_Stencil8`
@@ -224,7 +223,7 @@
   switch from a transient image to its lazy non-transient fallback reads undefined contents as in
   Metal (`MTLResource.h`: they do not persist; an Apple M3 Max reads zeros, in a later render
   encoder and in its first, probe `memoryless_load_heap.m`). A command buffer that uses one as
-  Metal fails it for (Textures above) runs the rest of its work: Metal documents nothing of what a
+  Metal fails it for ([Textures](TEXTURES.md#textures)) runs the rest of its work: Metal documents nothing of what a
   failed command buffer ran.
 - Metal lets a program filter an `R32Float`, `RG32Float` or `RGBA32Float` texture only where
   `supports32BitFloatFiltering` answers yes, which
@@ -233,8 +232,7 @@
   texel on the one such GPU measured, a Raspberry Pi 4's (Mesa's V3DV), which is below the runtime's
   floor.
 - A `float` or `half` sample, gather and read of a sampled colour image maps its lanes as
-  `BGR10_XR` and `BGRA10_XR` codes and selects the mapped lanes where its texture's word names one
-  of them (docs/API.md), with no branch: on a texture of any other format the read pays the map's
+  `BGR10_XR` and `BGRA10_XR` codes and selects the mapped lanes where its texture's word names one of them ([The forms](../FORMS.md#the-forms)), with no branch: on a texture of any other format the read pays the map's
   arithmetic and the select, and a read the device's robustness bounds pays its in-range test.
   A state's content without the map pays none of it (the entry after the next).
 - A function with many `float` samples pays that map at each in a content that holds it: one guest
@@ -242,7 +240,7 @@
   KosmicKrisp (Mesa 26.3.1, an Apple M3 Max, macOS 27.0.1; two runs) and 9.2 s on ANV (Mesa 26.2.6,
   an Iris Xe, Linux), where the same function without the map took 14 to 18 s and 4.0 s. Both are
   past the 5 s creation ceiling the corpus tools check, as the function was without the map.
-- A state made while no texture whose codes need the map lives (Textures, above) has none, so it
+- A state made while no texture whose codes need the map lives ([Textures](TEXTURES.md#textures)) has none, so it
   makes a second content, and waits for it, at its first draw or dispatch that binds
   such a texture at a slot, or, where a function of its may reach a `float` colour texture through a
   handle, at its first while one lives, whichever texture the handle names: no draw can tell. Metal
@@ -321,7 +319,7 @@
   filter of the codes, where Metal filters the
   decoded values. Between texels of unlike codes the two lie far apart, by up to 0.66
   (between a code near 93 and code 1023), and can differ in sign (`PrecisionNote::SrgbTexelDecode`,
-  docs/API.md). A read, a gather
+  [Precision notes](../PRECISION-NOTES.md)). A read, a gather
   and a nearest sample inside the texture mix no texels. Every other such sample reads and decodes
   its footprint in the function and filters the decoded values, a lane of one level within 5.5
   steps of `1 / 8192` of Metal's, and Metal's own value at a texel's centre; a lod bias and the
@@ -372,14 +370,14 @@
 - The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture makes the state's
   content for it and waits for it, where Metal makes none (`Metrics::translations_at_encode`), and
   so does the first that needs another of the three filters its samplers and textures may ask
-  (Textures says which): at most three for what else is bound, in a state whose functions hold no
+  ([Textures](TEXTURES.md#textures) says which): at most three for what else is bound, in a state whose functions hold no
   constexpr sampler. The device's map of contents keeps each. Of the times above, translating
   16 samples with the filter for any other state took 0.8 ms on the Radeon 780M's host and 1.4 ms
   on the RTX 5080's.
 - A `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` shader blend decodes any required destination, clamps it and the source to
   `[-0.7529, 1.2510]` in linear light as Metal does, blends in `float`
   and stores the encoded result at each draw. Metal rounds the terms and the sum to `half` and keeps
-  `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`, docs/API.md, has the
+  `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`, [Precision notes](../PRECISION-NOTES.md), has the
   bound). A shader that rounds the source, the terms and the sum so stores Metal's code on every
   texel of the recorded blends over a stored image, but a blend that reads its destination then
   took 9 to 11% more GPU time on the Iris Xe and 7 to 8% on the RTX 3090 (20 full-target draws of
@@ -390,10 +388,10 @@
   and one of the function's own second output is that output, clamped alike. Minimum and maximum ignore the factors.
 - A `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
   (screen: `One` and `OneMinusSourceColor`) reads that factor from a second output, Vulkan's
-  dual-source blend (below), on a device with `dualSrcBlend` (Chosen by a query, under Floor), at
+  dual-source blend (below), on a device with `dualSrcBlend` ([Chosen by a query](FLOOR.md#chosen-by-a-query)), at
   colour attachment 0 of a fragment function that writes no other attachment. On a device without
   it, and on every device at another attachment or beside another written one, the blend is the
-  fragment function's own over its read of the destination (docs/API.md), within one code of Metal's
+  fragment function's own over its read of the destination ([docs/API.md section 4](../API.md#4-a-render-pipeline)), within one code of Metal's
   on every texel of the runtime's device tests, which open each device without the feature: through
   the attachment feedback loop, else in place in rasterization order. A device with neither refuses
   the state, an `Error::Translation` naming `FramebufferFetch`.
@@ -444,9 +442,9 @@
   destination through the attachment feedback loop or an ordered colour input as above.
   Without ordered reads, overlapping fragments in a draw can miss earlier writes.
 - Where Vulkan blends `BGR10_XR` or `BGRA10_XR` codes it rounds to the field at every draw.
-  Within the blend window (`PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md),
+  Within the blend window (`PrecisionNote::ExtendedRangeBlendWindow`, [Precision notes](../PRECISION-NOTES.md)),
   a channel stores Metal's code or one beside it a draw, and a `BGRA10_XR` field's six low bits
-  hold the fraction (`PrecisionNote::ExtendedRangeBlend`, docs/API.md). Where the blend's corrected
+  hold the fraction (`PrecisionNote::ExtendedRangeBlend`, [Precision notes](../PRECISION-NOTES.md)). Where the blend's corrected
   source term can leave the code range (an addition with a negative source; premultiplied
   source-over with a source below `-0.7529` times its alpha), Vulkan clamps it, and a channel stores
   a code up to 386 from Metal's under those two, and up to 770 under the worst blend outside the
@@ -498,7 +496,7 @@
   rewrites the attachment many times in one pass rounds to a code at each draw, where Metal rounds
   once at the store. After one draw or clear a channel reads within half a code (`1 / 1020`) of
   Metal's, a NaN colour channel reads 0 where Metal reads `-0.7529`, and a negative zero reads
-  `+0`; a loaded code reads Metal's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md). A
+  `+0`; a loaded code reads Metal's value (`PrecisionNote::ExtendedRangeFetch`, [Precision notes](../PRECISION-NOTES.md)). A
   read of an `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane reads it
   from the attachment's alpha plane, within `1 / 510 + 2^-11` of Metal's (half a byte step and
   the roundings to `half`), under the same note. On a device with the attachment
@@ -523,7 +521,7 @@
   decodes the code the image holds, where Metal's tile holds the `half` each draw or clear of the
   pass wrote, not clamped to `[0, 1]`: after a load the read is Metal's for every code, after a draw
   or a clear a value inside `[0, 1]` reads within half a code (`1 / 2046`) and one outside it reads
-  `0` or `1` (`PrecisionNote::ExtendedRangeFetch`, docs/API.md).
+  `0` or `1` (`PrecisionNote::ExtendedRangeFetch`, [Precision notes](../PRECISION-NOTES.md)).
 - The runtime makes no texture of a padded 10-bit `_sRGB` format, `RGB10A2Unorm_sRGB`,
   a bfloat format or `RGB10A8_2P_XR10_sRGB` (`Gap::TextureFormat`, above), and
   the translator refuses a fragment function's read (`[[color(n)]]`) of the last two kinds on
@@ -601,7 +599,7 @@
   Metal's own takes an offset or a row stride of no whole word, or rows closer together than the
   region's words are long, which then overlap: that layout is `Gap::TwoPlaneUse` of `TexelPitch`
   (one Vulkan copy region takes no row stride below its width). The words Metal's own copies move
-  outside the region are not emulated (docs/API.md, accepted differences).
+  outside the region are not emulated ([Accepted differences](../ACCEPTED-DIFFERENCES.md)).
 - A texture buffer made with a swizzle, or a view of one made with one, whose swizzle changes its
   format's read is read through it at a texture slot and through a handle (an argument buffer's
   texture, a resource ID): a buffer view maps no swizzle and a `gpuResourceID` carries none, so the
@@ -721,9 +719,9 @@
   through its RGBA twin, alpha read as 1 and green stored in the X field; both `BGR10_XR`
   formats through `R32_UINT` and both `BGRA10_XR` ones through `R16G16B16A16_UINT`, encoded and decoded
   as Metal's codes under the same note. Such a texture's image lists the alias among its view
-  formats and takes the storage usage for it (extended, Textures above) only where its usage has
+  formats and takes the storage usage for it (extended, [Textures](TEXTURES.md#textures)) only where its usage has
   shader write, and only where the device's image format query makes that image. The alias's
-  views lie in the texture's run of level elements (Set 1 and index grants), and a dispatch or a
+  views lie in the texture's run of level elements ([Set 1 and index grants](SET-1.md)), and a dispatch or a
   draw that binds such a texture at such a slot runs a variant of its state's content that
   declares each such slot as its texture's alias and converts there, lowered at the first such
   dispatch or draw and kept in the device's map of contents (2,048 entries, the least recently
@@ -878,7 +876,7 @@
   or `-0.0`, which a device may store as `+0.0`. A value outside `[0, 1]` or a NaN, which Metal
   keeps bit for bit, is the device's own, and so is every read, sample, comparison and copy of it:
   the runtime enables `VK_EXT_depth_range_unrestricted` on no device and reads no uploaded value.
-  docs/API.md, section 9, has the measured answers.
+  [Precision notes](../PRECISION-NOTES.md) has the measured answers.
 - Their bytes are not copied (`Gap::TextureBytes`, its `TextureBytesCause` naming why) for a
   format of depth and stencil both in a copy of both (`replace_region`, `get_bytes`, a blit's
   copy without a plane option), and for the depth of `Depth24Unorm_Stencil8` held in a 24-bit depth.
@@ -904,8 +902,7 @@
   textures has unified memory and the heap's memory is the textures'. So the device memory a
   program's Shared heaps' textures take is the sum of their images' sizes, on top of the heaps'
   blocks, which are system memory the consumer took: their bytes are held twice, once unused.
-  Where device memory runs out, such an image spills as any texture's does (a Private allocation's
-  rule, above): it takes the next memory type the image allows, in the device's order, and its
+  Where device memory runs out, such an image spills as any texture's does (a Private allocation's rule, [Memory blocks and buffers](MEMORY.md)): it takes the next memory type the image allows, in the device's order, and its
   make fails out of device memory only once each of those types is out too, where Metal's
   placement in a heap whose memory it already holds takes no memory. A kernel samples such a
   texture as fast as one in a Private heap (measured on an RX 7900 XTX under RADV, Mesa 26.2.6, and
@@ -970,7 +967,7 @@
 - A texture's memory is device-local; where the device has none left, the call fails
   (`Error::Vulkan`).
 - A texture over a buffer other than 2D of one level, sample and slice is not made
-  (`Gap::TextureOverBuffer`). A tiled texture is made of any number of levels (Textures).
+  (`Gap::TextureOverBuffer`). A tiled texture is made of any number of levels ([Textures](TEXTURES.md#textures)).
 - A tiled texture's levels past the first of an integer format are the bottom-right texel of
   each 2x2 of the level above, the device's nearest blit from a source region a texel in, whose
   every sample lies strictly inside that texel, within the rounding errors Vulkan allows a blit's
@@ -1059,7 +1056,7 @@
   streams we counted, every render target over a buffer starts at its buffer's first byte and its
   rows end at the buffer's end.
 - A program whose pitch the device's linear image does not take has its textures over a buffer
-  copied (`OverCause::Pitch`) at every use the rows (Textures) do
+  copied (`OverCause::Pitch`) at every use the rows ([Textures](TEXTURES.md#textures)) do
   not serve. RADV lays a linear image's rows on GFX9 to GFX11 GPUs at a multiple of 256 bytes
   (Mesa's `ac_surface.c`, the linear pitch's alignment of 256 bytes in elements, and
   `radv_image.c`'s explicit layouts), so `Device::minimum_linear_texture_alignment` answers 256
@@ -1067,7 +1064,7 @@
   and a program that pads its rows to less copies there. It is the driver's documented layout, not
   a driver bug. What keeps the copy:
   - a use that samples, gathers or compares, a draw's use of any kind, and a texture a dispatch
-    reaches both at a slot that takes the rows and through its image (Textures): the rows are
+    reaches both at a slot that takes the rows and through its image ([Textures](TEXTURES.md#textures)): the rows are
     built for kernels' slots alone, and a render pipeline's functions are not lowered for them. In
     the programs we saw, a draw samples such a texture, and its sampler needs an image;
   - over a Shared buffer the copy in is made at each submission that uses the texture, also where
@@ -1104,7 +1101,7 @@
   format Metal does not
   view the texture as is `Refusal::TextureViewFormat`.
 - A texture made without `ShaderRead` usage has a null sampled element, or no index at all, but for
-  the colour render targets above (Textures): a depth or stencil texture, a multisample or
+  the colour render targets ([Textures](TEXTURES.md#textures)): a depth or stencil texture, a multisample or
   memoryless one, one held in another format than its own but an extended-range one of those above
   (`A8Unorm` held as red, `ARGB8Unorm`), an `RGB10A8_2P_XR10` target with a swizzle or, on a
   device with neither the attachment feedback loop nor input attachments of `R8_UNORM`, any (no
@@ -1144,7 +1141,7 @@
   made, as Metal makes it, and takes every use as such a view does. A render pass stores a swizzled
   render target unswizzled; in-place input-attachment and tile-image reads use identity attachment
   views, while feedback-loop and shadow `[[color(n)]]` attachment fetches use set 1's optional
-  fetch tail (Set 1 and index grants) when the swizzle changes the format's read (reusing the
+  fetch tail ([Set 1 and index grants](SET-1.md)) when the swizzle changes the format's read (reusing the
   second element when it does not). A view's descriptor reports
   its base texture's usage, which is what the view may be used with, so a draw into such a view
   and a kernel's write through it run, where Metal reports only `ShaderRead` and
@@ -1177,9 +1174,9 @@
   Metal reads the border through the swizzle. A sampler in the arrays meets every view, so no
   sampler's create info names a view's mapping, and no exact form exists on such a device. The
   sampler state carries the static note `PrecisionNote::SwizzledOpaqueBlackBorder`
-  (`SamplerState::precision_note`), on every device (Sampler states); so does a pipeline whose
+  (`SamplerState::precision_note`), on every device ([Sampler states](TEXTURES.md#sampler-states)); so does a pipeline whose
   function samples through a constexpr sampler of such a border, among its `precision_notes`.
-- A drawable's texture (see "Presenting") has no view of another pixel format
+- A drawable's texture (see [Presenting](PRESENTING.md)) has no view of another pixel format
   (`Gap::TextureView`), and a draw that reads it as an attachment of its own pass is `Gap::Draw`
   of `AttachmentRead` (`ImageWithoutReads`): the swapchain's image lists no other format and has
   no feedback usage.
@@ -1206,7 +1203,7 @@
   decodes 41 sample sites in line, took 111 ms to translate and its pipeline 870 ms to create. A
   second open in the same session waited for nothing, as the device keeps the content.
 - The content's read inside the texture, nearest sample and gather are Metal's values exactly; a
-  read outside it is the accepted difference docs/API.md section 10 lists. A
+  read outside it is an [accepted difference](../ACCEPTED-DIFFERENCES.md). A
   decoded texel reads its own pair and the pair beside it, four fetches, and the two taps of a
   footprint row share six, so a linear sample or a gather reads twelve texels where the device's
   own access reads four, and a bicubic sample sixty-four. A sample through a constexpr sampler
@@ -1243,7 +1240,7 @@
   (`Metrics::over_copies`, of its cause). Only a function lowered for the texture reads its texels
   as Metal's (`LoweringInputs::two_plane_slots`, `two_plane_handles`, made as the set 2 paragraph
   above says): a read inside the texture, a pixel fetch and a nearest sample are Metal's texel
-  exactly, under each format's own addressing (a read outside it, docs/API.md section 10); a linear
+  exactly, under each format's own addressing (a read outside it, [Accepted differences](../ACCEPTED-DIFFERENCES.md)); a linear
   sample is the device's sample of each plane converted or taken as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample reads its sixteen texels from both planes, each
   converted before the sum (the conformance case `bicubic-samples-of-surfaces`). Refused by
@@ -1259,7 +1256,7 @@
   `Texture::get_bytes`, `Texture::replace_region` and a blit between the texture and a buffer
   move the luma plane's bytes, a code a texel, as Metal's do (the conformance case
   `ycbcr-plane-bytes`), and a blit between two such textures both planes'
-  ([docs/API.md](../API.md), section 10, names where Metal's differs). The
+  ([Accepted differences](../ACCEPTED-DIFFERENCES.md) names where Metal's differs). The
   texture is made of any usage and answers it, as Metal's is (the conformance cases
   `two-plane-usage-*`: `RGB8_420_2P` and `YCBCR8_420_2P` over a `420f` surface, made for shader
   read, write and render target, for write and render target, for render target alone and for
@@ -1273,7 +1270,7 @@
   (`StorageImageClass::Planes`) writes each texel's luma code through the luma plane's storage view
   and its Cb and Cr codes through the chroma plane's, the codes a pass's store works
   (`PrecisionNote::DeviceColorConversion`). Those views lie in a run of two level elements
-  (Set 1 and index grants), never at the texture's index. Both planes of a texture made for shader
+  ([Set 1 and index grants](SET-1.md)), never at the texture's index. Both planes of a texture made for shader
   writes so take the storage usage, and a plane whose linear tiling lacks it is the counted copy;
   of Metal's unknown usage they go without it there, and a write is `Gap::StorageElement`. So is,
   of any of these textures, a slot declared `access::read_write`, any write of a 4:2:2 or a 10-bit
@@ -1384,7 +1381,7 @@
   even and the luma past the box keeping its codes; a draw through an empty scissor or one past
   the area adds nothing, and a pass whose draws add nothing stores nothing (the device test
   `every_device_stores_a_loaded_converted_pass_inside_its_draws_box_alone`), where Metal stores
-  whole 32 x 32 tiles (docs/API.md, accepted differences). A
+  whole 32 x 32 tiles ([Accepted differences](../ACCEPTED-DIFFERENCES.md)). A
   blend's result is the device's rounding into the `half`, which its pipeline notes
   (`PrecisionNote::DeviceColorConversion`). The image of floats, the load's draw and the store's
   dispatch are work Metal does not do. A pass into such a texture made for shader write alone, or
@@ -1426,7 +1423,7 @@
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of
   set 2 where its usage has `ShaderRead`, and of a texture of `RenderTarget` usage alone where
-  both planes are at home in a layout an element names (Textures): in place, and as copies on a
+  both planes are at home in a layout an element names ([Textures](TEXTURES.md#textures)): in place, and as copies on a
   device with unified image layouts, or without the attachment feedback loop, whose colour targets
   are input attachments at home in the general layout. As copies on another device it is null, and
   so is the element of its colour words. Each is the image `Buffer::new_texture` makes at its
@@ -1452,7 +1449,7 @@
   those devices.
 - A null write ends every `vkUpdateDescriptorSets` call of set 1 or set 2 that leaves a view the
   last write of an image array: the sampled textures', the storage textures' or the second
-  planes', each at an element of its own that no shader reads (Set 1 and index grants), at one
+  planes', each at an element of its own that no shader reads ([Set 1 and index grants](SET-1.md)), at one
   descriptor write for each such array of a call. On NVIDIA (an RTX 2080 at 620.85.02 and an RTX
   5080 Laptop at 615.71.09, Linux) a precise occlusion query over several draws counts the samples
   of its last draw alone in a command buffer that binds a set whose image array was last written

@@ -9,9 +9,7 @@ numbers from Metal indices, and never classify errors by message text.
 
 This guide walks the flow on the repository's own fixtures. Every `rust` block is quoted from
 [`examples/api_preview.rs`](../crates/metal2vulkan/examples/api_preview.rs), which the test suite
-runs (`tests/api_preview_example.rs` fails when a block here stops matching it). Sections 9 and 10
-also cover the runtime crate (`metal2vulkan-runtime`): the precision notes it carries and its deliberate
-differences from Metal. The runtime's own guide is [its README](../crates/metal2vulkan-runtime/README.md).
+runs (`tests/api_preview_example.rs` fails when a block here stops matching it). [Precision notes](PRECISION-NOTES.md) and [Accepted differences](ACCEPTED-DIFFERENCES.md) also cover the runtime crate (`metal2vulkan-runtime`). The runtime's own guide is [its README](../crates/metal2vulkan-runtime/README.md).
 For recovery after a refused commit, see
 [queues, command buffers and events](runtime/QUEUES.md).
 `CommandBuffer::give_up` retires just that buffer. `CommandQueue::abandon` can end other work too.
@@ -39,8 +37,7 @@ For recovery after a refused commit, see
   this crate re-exports are that crate's types.
 
 `scripts/api-docs` renders the reference of exactly this surface (add `--open` to open it); it
-fails when a page links to a hidden or internal item, and when this guide, `docs/VALIDATION.md`,
-`docs/REPLAY-STREAM.md` or the runtime's README names a lab job's id.
+fails when a page links to a hidden or internal item, and when a page of `docs/`, the README or the runtime's README names a lab job's id.
 
 ## Run the tour
 
@@ -66,7 +63,7 @@ driver's identity. Three ways to get one:
   `with_enabled(&enabled)` so the description states what is enabled. `with_enabled` refuses a set
   that breaks one of Vulkan's co-enable rules, naming its VUID. The recommendation keeps those
   rules itself. It names neither `robustBufferAccess` nor `robustBufferAccess2`: the translator
-  reads neither, and checks a buffer access at a run-time offset in the shader ("The forms" below).
+  reads neither, and checks a buffer access at a run-time offset in the shader ([The forms](FORMS.md#the-forms)).
   If you enable `robustBufferAccess` yourself on a device that does not report
   `robustBufferAccessUpdateAfterBind`, leave out the buffer update-after-bind features the
   recommendation holds (VUID-VkDeviceCreateInfo-robustBufferAccess-10247); a device made without the
@@ -364,7 +361,7 @@ updates every one. The GPU time of a dispatch of 65,536 threads in threadgroups 
 The pinned form spills from an estimate of about 35 to 39 words. Creation
 (`vkCreateComputePipelines`) took at most 40 ms in either form. The rule weighs neither the kind nor
 the number of the simdgroup operations, so it does not always take the faster form: the last row is
-one it slows, and the runtime's README has the figures (Known gaps of pipeline states). The estimate
+one it slows, and the runtime's [Known gaps of pipeline states](runtime/COMPUTE-PIPELINE-GAPS.md) has the figures. The estimate
 costs time linear in the body.
 
 The bounds of the kernels of products were measured on the same card alone, with 307 cases of
@@ -430,7 +427,7 @@ assert!(stats.reachable_blocks <= stats.blocks);
   measured to compile within 512 MiB of its creating process's resident growth on every driver
   measured) is one whose creation may take the host's memory: the translator makes it all the
   same, and `metal2vulkan-runtime` compiles such a kernel only in a helper process the consumer
-  caps (its README, "Kernels past the stage bound", which gives the figures and the render
+  caps (its [Kernels past the stage bound](runtime/COMPUTE-PIPELINES.md#kernels-past-the-stage-bound), which gives the figures and the render
   stages' own bound). A kernel past the bound only because it emulates its SIMD groups is planned
   again keeping the device's widest subgroup mode pinned: the re-plan takes the pinned module
   where it weighs less than the emulated one by the stage weight; otherwise the emulated one goes
@@ -633,7 +630,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   colour read) the read is the attachment's tile image instead, coherent, ordered as Metal's with
   no barrier, and undefined in a helper invocation where the device's
   `shaderTileImageReadFromHelperInvocation` is false (`PrecisionNote::UndefinedFetchInHelpers`). Under
-  the identity domains the read is the pushed texture of section 1 instead, at the fragment's own
+  the identity domains the read is the pushed texture ([The forms](FORMS.md#the-forms)) instead, at the fragment's own
   pixel, with the same note: the consumer reads the attachment's texture there and orders each
   fetching draw after the earlier draws of its pass. Linking refuses an attachment the read
   cannot take: none attached, or one of another numeric class than the read's
@@ -674,7 +671,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   the device's coverage cannot read.
   `RGBX8Unorm`, `RGBX16Float` and `RGBX32Float` (`metal::format::x_channel_renders`) render
   into their RGBA twins (`ColorForm::XChannel`). Stores and clears copy green to X (another X of a
-  texel no draw covers stays: the runtime README's known gaps of textures); a mask of
+  texel no draw covers stays: the runtime's [Known gaps of textures](runtime/TEXTURE-GAPS.md)); a mask of
   alpha alone writes nothing. A blend reads destination alpha as one. Where it needs source
   alpha, a second output supplies it (`dualSrcBlend`) at color 0 of a function that writes no other
   attachment, and elsewhere the function blends in its place (`HeldColor::blend`), as it does by the
@@ -838,7 +835,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
 - A vertex function stores `Layer` or `ViewportIndex` as it writes the index, on a device with
   `shaderOutputLayer` or `shaderOutputViewportIndex`; on a device without the output it is
   refused needing it, as `Unsupported(LayeredRendering)`. Values that differ between the vertices
-  of a primitive are section 10's. An index the function declares and never writes (`undef` in
+  of a primitive are in [Accepted differences](ACCEPTED-DIFFERENCES.md). An index the function declares and never writes (`undef` in
   every value it returns), which Metal gives no value, is stored as 0, the same at every vertex.
   The stored `Layer` is 0 at or past the pass's
   length, which each draw pushes, so in a pass of one layer every index renders slice 0, as
@@ -946,7 +943,7 @@ stage is refused as not implemented (`Unsupported{SimdgroupMatrix}`), as outside
 
 The runtime makes mesh render pipeline states and draws them, and the conformance suite compares
 its draws with Metal's recorded on an M3 Max (`mesh-grid-draws`, `mesh-object-draws`, `mesh-lines`
-and their kin; the runtime's README, known gaps of render pipeline states, says how they compare).
+and their kin; the runtime's [Known gaps of render pipeline states](runtime/RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states) says how they compare).
 What follows is what the lowering emits.
 
 A grid Metal draws nothing for (an axis past 65,535 threadgroups, or more than 1,048,575 of them,
@@ -999,7 +996,7 @@ for dependency in &pipeline.dependencies {
   says whether Metal binds a buffer, a visible-function table or an intersection function table
   there, and its `attributes_alone` that the shader reads the slot for the attributes it fetches
   itself and for nothing else.
-- Under the identity domains (section 1) a buffer slot's `PushField::SlotGuestBase` is its
+- Under the identity domains ([The forms](FORMS.md#the-forms)) a buffer slot's `PushField::SlotGuestBase` is its
   address, the bound buffer's `gpuAddress` plus the bind offset (or the address of its
   `setBytes` copy, or of the consumer's nil buffer where nothing is bound), less 2^31, modulo
   2^64. An access through the slot adds its 32-bit byte offset plus 2^31, modulo 2^32,
@@ -1010,7 +1007,7 @@ for dependency in &pipeline.dependencies {
   program stored) and a pointer made from an integer are the device address the word holds,
   unbiased and used directly, unchecked but for the null floor (below): there is no root table
   and no search. A texture's or sampler's `SlotGuestBase` is its `gpuResourceID`, unbiased.
-- A kernel's bound buffer slot (section 1, `DeviceProfile::binds_kernel_buffers`) is one
+- A kernel's bound buffer slot ([The forms](FORMS.md#the-forms), `DeviceProfile::binds_kernel_buffers`) is one
   storage buffer of set 0, its binding the slot's place among the kernel's bound slots in slot
   order, and pushes `PushField::SlotBindOffset`, a `u32`: the bytes from the descriptor's first
   byte to the slot's bind address (the buffer's first byte's distance past the descriptor's start,
@@ -1019,16 +1016,15 @@ for dependency in &pipeline.dependencies {
   reads its view at that word plus its 32-bit byte offset, read as signed. Its descriptor's bytes
   are congruent to their Metal addresses modulo 16, as the view's `uvec4` and `uvec2` units take
   them. A consumer writes a storage view's descriptor only where a slot's buffer changes: a changed
-  bind offset alone is a new push word. A uniform view (section 1, "A kernel's constant views")
+  bind offset alone is a new push word. A uniform view ([The forms](FORMS.md#the-forms), "A kernel's constant views")
   pushes no word: its descriptor starts at the slot's address, so a changed bind offset is a new
   descriptor, and its range is the bytes from there to the buffer's end rounded up to a multiple of
   4, since the view is read in words.
 - Under the identity domains, a buffer slot that an access may reach at a byte offset that is not a
   translation-time constant (an index the memory plan does not prove one value, a looping `memcpy`
-  or `memset`, a pulled fetch), or that a load reaches where the program did not run it (section
-  1, "The forms"), also reads `PushField::SlotBounds`: a `uvec2`, the bound buffer's bytes before
+  or `memset`, a pulled fetch), or that a load reaches where the program did not run it ([The forms](FORMS.md#the-forms)), also reads `PushField::SlotBounds`: a `uvec2`, the bound buffer's bytes before
   the bind offset (the bind offset), then the buffer's length; 0 and the length of its `setBytes`
-  copy (the runtime pushes a kernel's copy's bound, section 10); 0 and 0 where nothing is bound,
+  copy (the runtime pushes a kernel's copy's bound, [Accepted differences](ACCEPTED-DIFFERENCES.md)); 0 and 0 where nothing is bound,
   and for a bind offset past 2^31, for which the check below is not exact.
   Each such access whose offset the module does not hold as a constant, and each such load, is
   checked against the buffer: for an `n`-byte access at its
@@ -1070,7 +1066,7 @@ for dependency in &pipeline.dependencies {
   a storage texel buffer array declared without a format where it writes it, each needing the
   texel buffer kind's non-uniform indexing and update-after-bind features (a storage one also
   `shaderStorageImageWriteWithoutFormat`, and where it is read `shaderStorageImageReadWithoutFormat`
-  or, without it, the formats' own read bits, section 10). A texture atomic on a texture reached
+  or, without it, the formats' own read bits, [Accepted differences](ACCEPTED-DIFFERENCES.md)). A texture atomic on a texture reached
   so, a texture buffer or not, goes through the `R32ui` or `R32i` class of its shape, declared
   with that format: a second variable of the same storage array, whose element is the texture's
   own view, while the texture's reads and writes stay on the class without a format. A heap set
@@ -1223,7 +1219,7 @@ The translator plans no binding and calls no Vulkan to bind. A runtime binds eac
 what it states: its layout's bindings by Metal slot (`ResourceSlot`, set 0 densely in that order
 and set 1's heap arrays), the push fields its stages read (`PushField`), its specialization
 constants (`SpecKey`), and its `dependencies`. The runtime crate, `metal2vulkan-runtime`, is that
-runtime on every device; its README states what it binds, pushes and refuses.
+runtime on every device; the pages of [its guide](README.md) state what it binds, pushes and refuses.
 
 Textures follow Metal's texel rules: a texture's observed residency (`sparse_color::resident()`)
 reads resident, as Metal's does over a texture that is not sparse on the M3 Max and the Radeon Pro
@@ -1301,7 +1297,7 @@ note's entry in the precision-note catalogue).
 ### Indirect command buffers
 
 An indirect command buffer's commands are records in ordinary buffer storage. A function writes
-the render commands section 1 names, into the records `pipeline::IndirectDrawLayout` states, a
+the render commands [the forms](FORMS.md#the-forms) name, into the records `pipeline::IndirectDrawLayout` states, a
 kernel the compute commands too, and is
 refused any other encoder operation, `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A
 host and a kernel write a dispatch into the records `pipeline::IndirectDispatchLayout` states.
@@ -1422,7 +1418,7 @@ code, with its device condition.
 A compile that needs an input asks for it (`Error::NeedsInput`) instead of guessing: a storage
 texture's format, a linked function, a kernel's stage-input descriptor. Supply it and compile
 again. A function-constant value is no such input: a constant the request leaves undefined
-compiles, as plain Metal's does (section 10, "Function constants").
+compiles, as plain Metal's does ([Accepted differences](ACCEPTED-DIFFERENCES.md), "Function constants").
 
 A storage texture's format (`RuntimeInput::StorageTextureFormat { slot }`) comes from what is
 bound: `metal::format::storage_image_choice(pixel_format, device.profile())`, placed in a
@@ -1446,12 +1442,11 @@ device's own (`DeviceReconvergence`, where the profile lacks maximal reconvergen
 stage holds a group operation or barrier that depends on it; a fragment function's derivative,
 implicit-LOD sample or LOD query, a threadgroup barrier, and a kernel's group operation in a block
 the translator proves uniform for the threadgroup depend on it only in a loop that a back edge
-re-enters from inside a selection). Section 9 lists every note.
+re-enters from inside a selection). [Precision notes](PRECISION-NOTES.md) lists every note.
 
 **The runtime's errors** are its own type, `metal2vulkan_runtime::Error`;
 
-[REFUSALS.md](REFUSALS.md) lists its refusals with their basis, and its
-[README](../crates/metal2vulkan-runtime/README.md) states each known gap.
+[REFUSALS.md](REFUSALS.md) lists its refusals with their basis, and the pages of [its guide](README.md) state each known gap.
 
 ## 9. Degrade notices
 

@@ -27,13 +27,13 @@
   an acquire operation after this without another release is invalid." The other side's release
   is not an operation the APIs that share this memory have (VA-API, NVDEC, Direct3D 11), so the
   runtime acquires at each submission that uses the memory and relies on the consumer's wait for
-  the other side's work (The hand-over contract). Where the other side did nothing between two
+  the other side's work ([The hand-over contract](SHARED-WITH-OTHERS.md#the-hand-over-contract)). Where the other side did nothing between two
   of the runtime's submissions, the pair is a release and an acquire with no external operation
   between them, which the note calls invalid; no validation layer message and no device shows
   it. This is reopened on a layer message, on a device that shows it, or on an API that offers a
   real release.
 
-- On a device whose Shared type is not host-coherent (Shared memory's coherence), the flushes and
+- On a device whose Shared type is not host-coherent ([Shared memory's coherence](MEMORY.md#shared-memorys-coherence)), the flushes and
   invalidates are that device's cost: before each submission over what its command buffers reach,
   and at each completion and each shared event's GPU-raised value seen over what they may write, on
   the submit and completion threads and in the calls that read an event's value. A submission's
@@ -50,9 +50,9 @@
   measure which of those points carries their bytes, and `shared_flush_nanos` and
   `shared_invalidate_nanos` the host time inside them.
 - On a device whose Shared type is not host-coherent, every dma-buf import is refused
-  (`Limit::ImportCoherence`, Imported blocks), so pages that only a dma-buf imports there (a
+  (`Limit::ImportCoherence`, [Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)), so pages that only a dma-buf imports there (a
   mapping no pointer import takes) have no no-copy route. The refusal is a proxy, and where the
-  Shared type is coherent a dma-buf's coherence rests on the driver (Imported blocks).
+  Shared type is coherent a dma-buf's coherence rests on the driver ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)).
 - On such a device, a host write to a range a command buffer may write, made while the command
   buffer runs, may be lost, and so may the GPU's writes to the same atoms. The runtime flushes
   each such range just before it invalidates it, and Vulkan states: "If a range of non-coherent
@@ -66,7 +66,7 @@
   commands reach through an address with no declaration naming it. On every device, a buffer in
   an exported block that a command buffer reaches only through an address, never bound, declared
   or kept, gives its submission nothing to hand over: its part neither acquires nor releases the
-  block (The hand-over contract).
+  block ([The hand-over contract](SHARED-WITH-OTHERS.md#the-hand-over-contract)).
 - On the Iris Xe (ANV, Mesa 26.2.6) a GPU write puts back the whole 64-byte line of memory its
   bytes end in: what the CPU stores into the line's other bytes while the GPU works can be replaced
   by what they held before. Every kind of write does it, into Shared memory, host memory's import
@@ -96,14 +96,14 @@
   writes one such texture on the CPU while the GPU writes the next starts each at a multiple of
   `nonCoherentAtomSize` (64 on the Iris Xe) and leaves the rest of each one's last line unused.
 - On a discrete device, Shared memory is the host's, as on a discrete Mac, so a kernel's reads of a
-  Shared buffer cross the bus at every dispatch (Queue family and memory types, in the Floor, has
+  Shared buffer cross the bus at every dispatch ([Queue family and memory types](FLOOR.md#queue-family-and-memory-types), has
   the measured rates). Shared keeps that memory because the program's CPU reads and writes it
   directly, and a discrete card's device-local, host-visible types are not host-cached. A program
   that wants a kernel's reads at the card's own speed keeps its data Private or Managed, there and
   here.
 - On the Radeon 780M and the RX 7900 XTX (RADV of Mesa 26.3.2) a texture over a buffer in a
   dma-buf's one import is in place as an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its
-  own (Imported blocks): the external image query offers no `LINEAR` image for the dma-buf handle
+  own ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)): the external image query offers no `LINEAR` image for the dma-buf handle
   that binds in the import (on the 780M it answers `VK_ERROR_FORMAT_NOT_SUPPORTED`), and the
   modifier's image requires a dedicated allocation.
   That form costs three things. First, each such texture's making imports the dma-buf once more,
@@ -182,7 +182,7 @@
   read a GPU fill of them, none stale, with no flush or invalidate call, in the same run. That run
   and the Shared type's flag are all that stand for the import's coherence on that device: no Vulkan
   query says whether a driver's GPU mapping of another driver's dma-buf sees the CPU's caches
-  (Imported blocks), and a stale read would show only as a wrong value. On an Xe2 device under the
+  ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)), and a stale read would show only as a wrong value. On an Xe2 device under the
   xe kernel driver the same table as the lab's Iris Xe on types 0 to 2 was read from a reporter's
   log, so the rule takes type 1 there too; it was not run on that chip. Under xe, Mesa's Intel
   driver binds an imported object with its cached-coherent caching entry
@@ -216,19 +216,19 @@
     R8, RG8, R16 and RG16 hold sampling, the colour attachment, both copies and storage. So neither
     in-place form exists there; the Radeon 780M and the RX 7900 XTX answer that query alike. Each
     plane is copied in once a change of its bytes, the other API's writes that
-    `external_writes_done` marks among them (the exported block's rule, Textures over a buffer).
+    `external_writes_done` marks among them (the exported block's rule, [Textures](TEXTURES.md#textures) over a buffer).
   - A dma-buf surface on NVIDIA (`SurfaceCopy::Tiling`): on the RTX 3090 and the RTX 2080 (NVIDIA
     620.85.02) and the RTX 5080 Laptop GPU (615.71.09) the `DRM_FORMAT_MOD_LINEAR` modifier's
     features carry `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, not the colour attachment
     feature, for every format asked: `B8G8R8A8` and `R8G8B8A8` in UNORM and sRGB,
     `A2R10G10B10_UNORM_PACK32`, `A2B10G10R10_UNORM_PACK32`, `R16G16B16A16_SFLOAT`, R8, RG8, R16 and
-    RG16. That bit holds no modifier's image in place (Exported surfaces), and a plane's image in
+    RG16. That bit holds no modifier's image in place ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces)), and a plane's image in
     place takes the colour attachment usage whatever its texture's usage, so every dma-buf surface
     takes the copy form there, a window-sized `BGRA8Unorm` one among them, unless the consumer names
     modifiers: the same drivers list six block-linear modifiers for each of those formats whose
     features hold the colour attachment, and a dma-buf of one plane whose spec names them lies in
-    place in one of them (Exported surfaces, Modifiers). The opaque fd surface of the same planes is
-    in place where its pitch multiple divides the driver's pitch (above), its planes marked.
+    place in one of them ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces), Modifiers). The opaque fd surface of the same planes is
+    in place where its pitch multiple divides the driver's pitch ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces)), its planes marked.
   - An opaque handle's surface on NVIDIA's driver from 580.178.04 to below 615.71.09
     (`SurfaceCopy::DriverBug`, the driver-bug row `floor::DriverBug::OpaqueSurfaceCompression`). A
     linear image over exported device-local memory reads other bytes there than CUDA copied into that
@@ -268,10 +268,10 @@
   it to the foreign queue family (`radv_image_need_retile`, radv_cmd_buffer.c lines 16484-16500 of
   Mesa 26.3.2), so each part that uses a modifier plane with displayable DCC pays that write at
   its release, which no test measured. Which of the DCC modifiers the RX 7900 XTX and the Radeon
-  780M list give an image displayable DCC is unread (Exported surfaces, Modifiers).
+  780M list give an image displayable DCC is unread ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces), Modifiers).
 - A plane of a Direct3D 11 import (`Device::import_d3d11_surface`) is viewed in place only in the
   image's own format, the descriptor's and the descriptor's sRGB sibling, as its image lists no
-  other format (Exported surfaces). A view in another format, which `PixelFormatView` usage lets
+  other format ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces)). A view in another format, which `PixelFormatView` usage lets
   a Metal texture over an IOSurface's plane take, is `Gap::TextureView` of
   `TextureViewKind::SurfacePixelFormat`: the import has no in-place form for it. The consumer
   takes the copy form of the same call for such a texture, a copy of the plane in a texture of
@@ -305,7 +305,7 @@
   address in an exported block is one the consumer read from rt before the commit of the command
   buffer that writes through it (`Buffer::gpu_address` of a buffer in the block, whose
   `BlockInfo` states no address): a write through an address made any other way does not reach
-  the textures over the block, whose copies in owe nothing for it (Textures over a buffer).
+  the textures over the block, whose copies in owe nothing for it ([Textures](TEXTURES.md#textures) over a buffer).
 - rt caps a buffer at 2 GiB (`MAX_BUFFER_LENGTH`), where the M3's Metal allows 38.88 GiB
   (`maxBufferLength`, 41,747,087,360 bytes), about twenty times as much: shaders reach a buffer's
   bytes by 32-bit offsets from its bind address, and lifting the cap would put 64-bit offset
@@ -334,7 +334,7 @@
   more on the RTX 3090, where a 64-bit sum was 8.9% slower on the RX 7900 XTX. Mesa's compilers do
   not follow an address whose two words were added apart, so they do not join neighbouring reads
   made so. A function therefore reads the neighbouring words that one block of it loads at
-  constant offsets of an argument nothing writes from one address (docs/API.md, section 10).
+  constant offsets of an argument nothing writes from one address ([Accepted differences](../ACCEPTED-DIFFERENCES.md)).
   Against an address for each load, over recorded frames with the two forms alternated, that takes
   15.1% off the GPU time of the Iris Xe (4,771 to 4,783 against 5,625 to 5,636 ms), where ANV on
   Gen12 reads fewer than four words at a uniform address once for each lane and four or more once
@@ -403,17 +403,17 @@
 
   The RX 550 was not run.
 
-  In place (Imported blocks) it costs one pair of counted copies in its life, where Metal copies
+  In place ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)) it costs one pair of counted copies in its life, where Metal copies
   nothing: the save and the write-back of its texels' bytes around its image's move out of
   the undefined layout, the layout Vulkan makes such an image start in
   (`VUID-vkBindImageMemory-memory-02989`, `VUID-VkImageCreateInfo-pNext-01443`) and lets that move
   discard the bytes. The make runs the pair in the submit thread's next submission, its own or, in a
   batch of its own ahead of the group's command buffers, a group's, and returns once that batch
-  completed (Imported blocks), so a host write before the make, or after it returns, holds. A
+  completed ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)), so a host write before the make, or after it returns, holds. A
   host write to a texel from another thread while the make runs may be lost, and a host read of
   one then may see it undefined, where Metal's make touches no bytes; the make waits for the
   GPU work already submitted, as well as for its own. A caller that can have such a writer gives
-  the make a `RestoreFence` (Imported blocks) and fences the writer between its `before` and
+  the make a `RestoreFence` ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)) and fences the writer between its `before` and
   `after`, which hold the save, the move and the write-back. The pair copies the texture's bytes
   out and back, so the make's time grows with its size. A make of a 1920 by 1080 BGRA8Unorm texture in
   place takes, in microseconds (the median of 16 makes, then the largest), 848 and 1149 on the
@@ -482,13 +482,13 @@
   MB (92%) of textures with render-target usage; six kinds read by shaders alone, of at most 32 KB
   each, carry the rest, at most 76 MB. Those pages are the Mac and Windows hosts' imports by address
   and, on Linux, pages not imported as a dma-buf (on the RTX 3090, all of them; on the Iris Xe,
-  those one dma-buf cannot hold, Imported blocks). Documented Metal asks for no call before a CPU
+  those one dma-buf cannot hold, [Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)). Documented Metal asks for no call before a CPU
   write to a Shared buffer reaches a texture over it, so the runtime has no call to hold a copy for.
 - A texture over a buffer in a dma-buf's one import is the counted copy too on a device that
   offers no linear image for a dma-buf import without a dedicated allocation and no explicit
   `DRM_FORMAT_MOD_LINEAR` image for it, where the driver refuses that image's plane or lays it
   at another offset or pitch than the one asked, and where
-  the device's allocations are spent (Imported blocks). On the Radeon 780M (RADV) the external
+  the device's allocations are spent ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)). On the Radeon 780M (RADV) the external
   image query refuses the dma-buf handle with linear tiling, and each image of a DRM format
   modifier it offers requires a dedicated allocation, which cannot be bound in the buffer's import:
   "If image requires a dedicated allocation (as reported by vkGetImageMemoryRequirements2 in
@@ -497,13 +497,13 @@
   (`VUID-vkBindImageMemory-image-01445`); such a texture takes the explicit image on an import of
   its own instead (above). On the RTX 3090 (NVIDIA) the runtime imports no
   guest dma-buf: the first type the fd's query offers there is neither a coherent type nor device
-  memory (Imported blocks), so its pages take the host-memory import above. On the Iris Xe (ANV)
+  memory ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)), so its pages take the host-memory import above. On the Iris Xe (ANV)
   a dma-buf is imported into type 1, and a texture over a buffer in that import is in place, its
   move home one acquire and no copy, at a pitch of 256 bytes and as a render target at 32. There the
   consumer's no-copy pages that one dma-buf cannot hold take the host-memory import above: one
   dma-buf holds only what udmabuf's stock limit of 1,024 runs allows (about 4 MiB of a guest
   buffer), and the runtime binds several dma-bufs behind one buffer only where the device has a
-  granule, which the Iris Xe has not (Imported blocks). Each of these is a known gap, reopened only
+  granule, which the Iris Xe has not ([Imported blocks](SHARED-WITH-OTHERS.md#imported-blocks)). Each of these is a known gap, reopened only
   by a measured copied share above 5% of a frame on that card.
 - A texture over a buffer in an import over several dma-bufs (`Device::import_dma_bufs`) is the
   counted copy too: the block's buffer is sparse, bound to one import per dma-buf.
@@ -521,7 +521,7 @@
   memory, 1.05 copies and 16 KB a frame on average over 13,005 frames and 78 copies in the worst
   one; no texture over a block of the runtime's own was copied.
 - A texture over a Private buffer in the counted copy form is copied in once after each event that
-  changes its bytes (Textures over a buffer), where Metal copies nothing. A write through an
+  changes its bytes ([Textures](TEXTURES.md#textures) over a buffer), where Metal copies nothing. A write through an
   address outside a command's bound slots and declared resources may reach any Private block the
   consumer took, whose address its `BlockInfo` states, so each submission that makes one owes
   every such texture its copy in, written or not. One whose bytes meet those a heap texture's image
@@ -546,7 +546,7 @@
   up to about 22 ms on the RTX 3090, a median 1.9 to 2.9 ms from 4 MiB up. On an RTX 2080
   (620.85.02) it took a median 0.49 ms for 1 MiB, 1.9 ms for 4 MiB, 7.8 ms for 16 MiB and 36 ms for
   64 MiB, and a submit made meanwhile as long. Such a free waits for a moment behind a submit
-  (Memory blocks and buffers), so it still holds a submit where the program's next one comes sooner
+  ([Memory blocks and buffers](MEMORY.md)), so it still holds a submit where the program's next one comes sooner
   than the free ends, as one of 64 MiB in a drawing program does, or where a command buffer always
   records.
 
@@ -573,7 +573,7 @@
   the makes of the pool's 16 MiB units and of the runtime's fixed-size internals, and the frees of
   idle allocations, of the imported and exported blocks given back, of textures' allocations of
   their own and of surface planes' imports. The frees an allocation whose first call failed for
-  want of memory makes in its own pass, on the consumer's thread too (Memory blocks and buffers),
+  want of memory makes in its own pass, on the consumer's thread too ([Memory blocks and buffers](MEMORY.md)),
   follow the same rule. On the RTX 3090, giving back 1 GiB of Shared memory in 16 MiB frees held
   the worst submit for 75.3 ms made back to back, and for 20.6 ms with this wait between them.
 
@@ -601,7 +601,7 @@
   a 780M, on a machine with 4 GiB free, one make of 16 MiB took 204 ms and held a submit for 198 ms,
   and the 13 command buffers committed behind it for up to as long. The block-maker thread makes a
   class's next unit off every caller's path, which spares the takes and not the submits. A program
-  that gives a unit back and takes one again meets no make for it (Memory blocks and buffers); one
+  that gives a unit back and takes one again meets no make for it ([Memory blocks and buffers](MEMORY.md)); one
   that grows meets one for each unit.
 
   Having the kernel gather the large pages ahead of the call, outside the driver, made the makes
@@ -672,7 +672,7 @@
   an RX 7900 XTX. The runtime keeps its one unit length on every device, since a shorter unit would
   move makes onto the take path (a take longer than a unit allocates on the caller's thread), and it
   keeps no memory to avoid the call; it makes no unit ahead that its last make showed the program
-  does not need (Memory blocks and buffers).
+  does not need ([Memory blocks and buffers](MEMORY.md)).
 - An allocation, a submission or a recording that fails for want of memory frees only the pool's idle
   allocations whose work completed, and what was given back with no work to wait for, before its
   second call, and an allocation waits for no work: memory that a command buffer in flight
@@ -696,7 +696,7 @@
   would take the same bytes.
 - For a range of a Managed buffer named with `Buffer::did_modify_range`, a copy-in copies more than
   the range: the whole buffer, up to `WHOLE_COPY_IN` bytes (64 KiB, the same on every device), while
-  no command may have written its device copy (Memory blocks and buffers). Metal's documentation
+  no command may have written its device copy ([Memory blocks and buffers](MEMORY.md)). Metal's documentation
   promises the range named alone, and a program that relies on more is one whose bytes Metal leaves
   undefined; a Radeon Pro 5300M gives it the whole buffer, at 64 MiB too. So a longer buffer's
   bytes that a program changed and never named stay old here and are new on that Mac, and so are
@@ -747,14 +747,14 @@
   except the 780M's first in a process. `Metrics::long_take_zero_writes` counts the zeroing of takes
   past the 16 MiB unit. The runtime does not use `VK_EXT_zero_initialize_device_memory`: under RADV
   (Mesa 26.2.6) an RX 7900 XTX's memory allocated with its flag read other processes' bytes.
-- rt takes no block of the pool again at its device address (Replaying a block's address) on Intel's
+- rt takes no block of the pool again at its device address ([Replaying a block's address](MEMORY.md#replaying-a-blocks-address)) on Intel's
   driver for Windows, at any version, by the driver-bug row `floor::DriverBug::CaptureReplay`:
   while one device of a process lives, `vkCreateBuffer` with the capture-replay flag fails on every
   other device of it (`VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`, with no address asked for), so the
   second would hold no memory. Measured on a UHD Graphics 630 at 101.2140, where one device alone,
   and one made after another was destroyed, makes such buffers and takes them again at their
   addresses. ANV, Intel's driver under Linux, is not of the row.
-- rt takes no block of the pool again at its device address (Replaying a block's address) on AMD's
+- rt takes no block of the pool again at its device address ([Replaying a block's address](MEMORY.md#replaying-a-blocks-address)) on AMD's
   proprietary driver (`VK_DRIVER_ID_AMD_PROPRIETARY`), at any version, by the driver-bug row
   `floor::DriverBug::CaptureReplay`: `Limit::NoCaptureReplay`, no allocation made with a
   capture-replay flag. Three reporters lost a device there under Windows, on Radeon RX 6000 cards
@@ -764,7 +764,7 @@
   half of an address is paired with another's is inferred, not proven: no machine here has the
   driver, no minimal repro shows the fault and no fixed version is known,
   so the row holds every version. RADV, which drives the same cards under Linux, is not of the row.
-- rt takes no block of the pool again at its device address (Replaying a block's address) on
+- rt takes no block of the pool again at its device address ([Replaying a block's address](MEMORY.md#replaying-a-blocks-address)) on
   NVIDIA's driver, at any version, by the driver-bug row `floor::DriverBug::CaptureReplay`
   (`src/driver_bugs.rs`): `Limit::NoCaptureReplay`, no allocation made with a capture-replay flag. A
   replay needs `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on every allocation a guest's
@@ -829,11 +829,11 @@
   the buffer elsewhere after a resume there; the consumer asks each block (`Block::capture_info`)
   and decides.
 - A device that replays an import's address binds one dma-buf's import into a sparse buffer whether
-  or not its consumer ever suspends, which costs host time at each import and each free (Imported
-  blocks has the figures).
+  or not its consumer ever suspends, which costs host time at each import and each free ([Imported
+  blocks](SHARED-WITH-OTHERS.md#imported-blocks) has the figures).
 - A device that does not report `bufferDeviceAddressCaptureReplay` takes no block again either
   (`Limit::NoCaptureReplay`): Mesa's lavapipe and KosmicKrisp do not.
-- Where capture and replay is on (Chosen by a query, "Capture and replay"), a device whose
+- Where capture and replay is on ([Chosen by a query](FLOOR.md#chosen-by-a-query), [Capture and replay](FLOOR.md#capture-and-replay)), a device whose
   consumer never suspends makes its memory with the flags too. One measured row pays for them: on a
   Radeon 780M (Phoenix, RADV 26.3.2) the harness's `draw_full`, a synthetic test of 64 draws that
   each cover a 512 by 512 target, takes 216.5 us of GPU time against 215.9 without the flags (0.25%),

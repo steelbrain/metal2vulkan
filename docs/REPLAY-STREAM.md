@@ -701,7 +701,7 @@ contract (below) where the surface is made, and each check matches where the sta
   attachment, a texture over the buffer or a view of one), with the bytes written there by then, as
   Metal on a discrete Mac GPU takes it; a commit that does not name the buffer takes nothing of it,
   and a buffer no encoder names keeps the GPU copy's last bytes. Where the device keeps a GPU copy,
-  the runtime may take the whole buffer with the range (its README, Memory blocks and buffers), with
+  the runtime may take the whole buffer with the range ([Memory blocks and buffers](runtime/MEMORY.md)), with
   the bytes the stream last wrote outside it, which may be older than the program's, as the announce
   invariant covers the range's chunks alone; beside the CPU copy the player keeps itself, the
   range's bytes alone reach the GPU copy, so a program that leaves changed bytes unnamed may draw

@@ -169,7 +169,7 @@ unrecorded case and a stale recording must fail loudly, and a venue that honestl
 the case needs is not a gap of ours at all — that is its own verdict, per site.
 
 A third word is no verdict: **`loses`** names a case, a device and a driver version where the driver
-loses a colour write now and then (RADV on RDNA3; the runtime's README, Known gaps of textures). Where
+loses a colour write now and then (RADV on RDNA3; the runtime's [Known gaps of textures](runtime/TEXTURE-GAPS.md)). Where
 such a case differs there in one or two words of a look and in no other way, `replay` runs it up to four times
 more. Where at least two of those answer as Metal and each other one differs in the same small way, at words
 no replay before it differed at, it prints `lost colour write`, the case, at how many places of its pictures

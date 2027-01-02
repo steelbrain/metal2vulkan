@@ -5,8 +5,7 @@
   made, each from an encoder's default state. What a guest sees is the same (the conformance cases
   `parallel-render-encoders-draw-as-made` and `parallel-render-encoder-store-actions` compare that
   join with Metal), but encoding on several threads is no faster for it.
-- Render encoders in a row, on one set of attachments, share a rendering only as said above (One
-  rendering for render encoders in a row). Each ends in a store, and the next begins with a barrier
+- Render encoders in a row, on one set of attachments, share a rendering only as [Render encoders](RENDER-ENCODERS.md) says (One rendering for render encoders in a row). Each ends in a store, and the next begins with a barrier
   and a load, where a copy between them writes bytes an earlier draw of the segment reads, as a
   program does that updates one range of one buffer between every two draws; where a command of the
   segment may reach a buffer through an address, an argument buffer or an indirect command buffer;
@@ -14,7 +13,7 @@
   fill, a copy of a texture or a dispatch comes between; and where the pass renders a plane of a 3D
   texture, a memoryless texture, a YCbCr one, or in a stand-in. Metal encodes a pass for each such
   encoder too; what the runtime adds is Vulkan's barriers between them.
-- Between passes a barrier has the fragment stages alone wait where that is enough (Render encoders).
+- Between passes a barrier has the fragment stages alone wait where that is enough ([Render encoders](RENDER-ENCODERS.md)).
   On an RX 550 (RADV, Mesa 26.3.2) the harness's `pass_chain`, 64 passes that each read the target of
   the one before, takes 2 to 3% more GPU time so than behind a barrier of every stage, where shaders
   may also write the targets; on an RX 7900 XTX (the same driver) the barrier of every stage takes
@@ -28,7 +27,7 @@
 - On RADV (measured on a Radeon 780M at Mesa 26.3.2), a blended draw can still blend at a few texels
   over what its target held before the clear its pass began with, where the runtime leaves the clear
   to the driver and puts the barrier of the row `floor::DriverBug::UnblendedBetweenBlends` before it
-  (Render encoders): in a plain Vulkan program 2 of 32,000 steps lost an 8x8 target's clear behind
+  ([Render encoders](RENDER-ENCODERS.md)): in a plain Vulkan program 2 of 32,000 steps lost an 8x8 target's clear behind
   that barrier. It takes a clear the driver makes by a draw of its own, which it shades 2x2 pixels
   at a time: a pass of several layers, or a larger image the driver keeps no compression for. Vulkan
   has no way to ask it for another clear.
@@ -45,7 +44,7 @@
   (`[[color(n)]]`) that the device does not read in place, whose attachment there is neither a 2D
   array rendered in layers nor a 3D texture.
 - On a device without the attachment feedback loop, every pass renders through a render pass
-  object (Render encoders). Each render pipeline content's `VkPipeline`s are made against a
+  object ([Render encoders](RENDER-ENCODERS.md)). Each render pipeline content's `VkPipeline`s are made against a
   render pass object in place of dynamic rendering, so a pipeline cache a device without the loop
   wrote before holds none of them. The device keeps the last 256 framebuffers its passes began
   through, each for its views and render pass object while they live; a pass over views it keeps
@@ -65,7 +64,7 @@
   none where `floor::DriverBug::InputAttachmentReads` applies, whose states have both forms made,
   the others, those of a mesh state and those of draws from an indirect command buffer in every
   session. Where `finish_pipeline` makes both forms' it makes them at once, the no inputs form's on
-  one helper thread that lives only for the call (the creating threads, Compute pipeline states),
+  one helper thread that lives only for the call (the creating threads, [Compute pipeline states](COMPUTE-PIPELINES.md)),
   so a wait for it is the longer create's rather than the two creates' sum. On lavapipe through a driver shim that hides the loop, in states-only plays of a recorded stream
   with every cache empty and each state made on one thread, alternated, the longest state make
   (its creation and its `finish_pipeline`) took 445 and 454 ms against 555 and 539 ms with the
@@ -88,7 +87,7 @@
   at the fragment's own pixel (a sample, a gather, or a read at another coordinate, level or
   offset) still takes the copy form where Metal defines what the read finds in the attachment, of a
   loaded level or behind a memory barrier, and where the texture reaches the attachment alone
-  (Render encoders, "Beside what the pass renders"): Vulkan lets a draw read a colour attachment
+  ([Render encoders](RENDER-ENCODERS.md), "Beside what the pass renders"): Vulkan lets a draw read a colour attachment
   other than as an attachment only where neither that draw nor an earlier command of the subpass,
   nor its load, store or resolve, writes it (VUID-vkCmdDraw-None-10795 and
   VUID-vkCmdDraw-None-12338), and an input attachment reads the fragment's own pixel alone. On the
@@ -97,7 +96,7 @@
   its teardown, and 0 bytes a present in steady playback, from about 10 to 13 s into each play.
 
 - A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
-  function reads draws through its state's depth range twin (`set_viewport`, above), whose
+  function reads draws through its state's depth range twin (`set_viewport`, [Render encoders](RENDER-ENCODERS.md)), whose
   lowering and `VkPipeline` compile are a stall of the first such draw of each content: 1.3 to
   1.5 ms on lavapipe (Mesa 26.2.6) and 5.1 to 5.5 ms on an RTX 3090 (NVIDIA 620.70.06), three runs
   each of release builds with the drivers' disk shader caches off, the twin's lowering up to
@@ -117,7 +116,7 @@
   function that writes no per-primitive viewport index is not built. A mesh state lowers none of
   its functions apart from its compile, so its fragment function, from its AIR, is taken to read
   `[[position]]`'s z or w, and its draws under such a range are refused with or without a depth
-  attachment. A viewport twin (`set_viewport`, above) is as much a stall of the first draw through
+  attachment. A viewport twin (`set_viewport`, [Render encoders](RENDER-ENCODERS.md)) is as much a stall of the first draw through
   it of each content, unmeasured, and holds as many `VkPipeline`s; a content whose draws need its
   map, its range and both holds three twins.
 - On a device with the attachment feedback loop, a draw sets the loop's enable to the colour
@@ -135,7 +134,7 @@
   (`Metrics::rendering_interrupts`), where it reads beyond its fragments' own pixels, reads a
   slot in a layered pass or reads in a multisampled one; only a draw whose reads are at its own
   pixels, in a pass of one layer and one sample, or are colour reads, in a layered pass of one
-  sample, takes the by-region barrier inside the rendering (`memory_barrier`, above). In a layered
+  sample, takes the by-region barrier inside the rendering (`memory_barrier`, [Render encoders](RENDER-ENCODERS.md)). In a layered
   pass a slot may read another layer than its fragment's. In a multisampled pass a
   slot may read another sample, but a colour read (`[[color(n)]]`) reads its fragment's own sample,
   which a by-region barrier would order: Vulkan splits a by-region dependency between operations of
@@ -144,7 +143,7 @@
   Such a colour read still ends the rendering, as no test here orders a multisampled read through
   the loop after a barrier inside the rendering.
 - A draw whose reads through the loop are at its own pixels records the by-region barrier where the
-  rectangle it draws meets one that bounds what earlier draws rendered (`memory_barrier`, above),
+  rectangle it draws meets one that bounds what earlier draws rendered (`memory_barrier`, [Render encoders](RENDER-ENCODERS.md)),
   whether or not a pixel of the two does. The rectangles are the scissors', not the primitives', and
   name no attachment, so a draw that wrote another colour of the pass counts too. The encoder keeps
   at most eight, then the one bounding them, the same on every device: a fixed bound. On two desktop
@@ -180,10 +179,10 @@
   pixel of a `BGRA8Unorm` target take 1.03 ms of GPU time, and 0.17 ms through an input attachment,
   which the driver turns into Metal's framebuffer fetch (a plain Vulkan program; one such draw takes
   0.12 ms either way). The runtime keeps the loop: on RADV every input attachment read takes the
-  fragment's layer too, which its fast-linked pipelines (Floor, Pipeline libraries) unpack in every
+  fragment's layer too, which its fast-linked pipelines ([Floor](FLOOR.md), [Pipeline libraries](FLOOR.md#pipeline-libraries)) unpack in every
   fragment: the same 16 draws are 9 to 10% slower so on the RX 7900 XTX (171 against 186 and 190
-  us), and no Vulkan query tells the two drivers apart. Coherent tile images (Floor, Attachment
-  reads), which KosmicKrisp does not list, would give a `[[color(n)]]` read the fetch.
+  us), and no Vulkan query tells the two drivers apart. Coherent tile images ([Floor](FLOOR.md), [Attachment
+  reads](FLOOR.md#attachment-reads)), which KosmicKrisp does not list, would give a `[[color(n)]]` read the fetch.
 - On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), an indirect patch draw
   (`draw_patches_indirect`, `draw_indexed_patches_indirect`) of more than one instance can draw a
   patch of an instance past the first from an earlier instance's data: the patch is missing where it
@@ -240,16 +239,16 @@
   1]` where the draw's pass has a depth attachment or its fragment function may read
   `[[position]]`'s z or w, that no twin draws (for a vertex function the
   consumer compiled, for a mesh draw, or, under the `Clamp` mode, for a depth range all past
-  `[0, 1]` whose `[[position]]`'s z or w is read: above, and the depth range twin's known gap)
+  `[0, 1]` whose `[[position]]`'s z or w is read: [Render encoders](RENDER-ENCODERS.md), and the depth range twin's known gap)
   (`Viewport`); a pipeline state whose formats are not the pass's
-  attachments' (but for colours past the pass's last colour attachment, above), a draw that binds a
+  attachments' (but for colours past the pass's last colour attachment, [Render encoders](RENDER-ENCODERS.md)), a draw that binds a
   texture whose image the pass renders, where neither the feedback loop nor a copy reads it
   (`AttachmentRead`, its `AttachmentReadCause` naming why): on every device, with the attachment
   feedback loop or without it, a written one, one of the
   depth or the stencil of the pass's attachment by a draw whose own depth and stencil state writes
   it, where the pass loaded it or a memory barrier came in the pass (`DepthStencil`; a draw that does
   not write it reads it, and one of a pass that cleared it samples the image's other levels and
-  slices, Render encoders; a texture view of the levels and slices the function reads, without the
+  slices, [Render encoders](RENDER-ENCODERS.md); a texture view of the levels and slices the function reads, without the
   attached ones, reads them in every pass), one of a texture
   that shares its storage with another attachment (`SharedImage`): two planes of one surface, two
   textures in place over one buffer whose bytes meet (one over other bytes of the buffer than the
@@ -273,7 +272,7 @@
   the replay streams read through a texture is a colour render target of `Private` storage, read
   from the fragment function; and their stepped draws (a WebGL stream's, at rates 2 and 3) are all
   at base instance 0.
-- On a device without `wideLines` (Floor, Chosen by a query; of the devices read, MoltenVK and
+- On a device without `wideLines` ([Floor](FLOOR.md), [Chosen by a query](FLOOR.md#chosen-by-a-query); of the devices read, MoltenVK and
   KosmicKrisp on an Apple M3 Max) every line draws 1 pixel wide, whatever width the encoder's
   `set_line_width` was given, where Metal draws it at that width. On a device with it, at one sample
   a pixel, a line's width is a whole number of pixels by Vulkan's rule, at least 1, and at most the
@@ -282,7 +281,7 @@
   them, draws 1 pixel wide on every device: that is the runtime's choice, the least Vulkan's rule
   draws, and not Metal's answer, which on an Apple M3 Max is a line that narrow, down to 1/16 of a
   pixel (`crates/metal2vulkan-conformance/probes/line_widths.m`). Every draw of lines carries the
-  note (`RenderCommandEncoder::LINE_NOTE`; docs/API.md, section 10).
+  note (`RenderCommandEncoder::LINE_NOTE`; [Accepted differences](../ACCEPTED-DIFFERENCES.md)).
 - At more than one sample a pixel, a line covers the samples of the device's own shape, as Vulkan
   has no line mode for Metal's: the samples inside the parallelogram of the line's width along its
   minor axis, between its two ends along its major one. In samples that differ from Metal's, over
@@ -315,14 +314,14 @@
   order: such a fetch may read the texel from before its draw, so overlapping read-modify-writes
   of one draw may leave one application. Exact for a draw whose primitives do not overlap at a
   pixel. In 22 minutes of a macOS 14 desktop, 5 of 59,985 draws that fetch had such an overlap, of
-  at most 112 pixels each. A fetch in place through an input attachment where `raster_order` holds (Attachment
-  reads), and one through a tile image (below), are ordered as Metal's. The note
+  at most 112 pixels each. A fetch in place through an input attachment where `raster_order` holds ([Attachment
+  reads](FLOOR.md#attachment-reads)), and one through a tile image (below), are ordered as Metal's. The note
   (`PrecisionNote::UnorderedFetchWithinDraw`) is static: the translator records it for every
   fetch but a tile image's and one its module requires ordered (a `BGR10_XR` or `BGRA10_XR`
   shader blend without the feedback loop). Since the runtime chooses each draw's form as it records it,
   a state whose reads are ordered carries it too: a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` blend on such a device reads in
   order in a pass of the own inputs form alone, and through a copy in any other.
-- A fetch through a tile image (Render encoders, "In place through tile images") is undefined in a
+- A fetch through a tile image ([Render encoders](RENDER-ENCODERS.md), "In place through tile images") is undefined in a
   helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, where
   the feedback loop's and the input attachment's reads are defined, so a derivative of a value
   computed from it, or an implicit-level sample at a coordinate computed from it, may differ from
@@ -370,8 +369,8 @@
   available, a swizzled attachment whose feedback-loop or shadow fetch needs an unswizzled tail
   slot that the device does not hold or has exhausted, a surface plane the pass renders in its
   stand-in (below), and every attachment on a device without the attachment reads.
-- A pass that mixes a surface plane that renders as a linear colour attachment alone (Exported
-  surfaces: an opaque handle's plane in place through
+- A pass that mixes a surface plane that renders as a linear colour attachment alone ([Exported
+  surfaces](SHARED-WITH-OTHERS.md#exported-surfaces): an opaque handle's plane in place through
   `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, every plane format measured on the RTX 3090
   and the RTX 5080 Laptop GPU) with another attachment (a colour attachment that is not such a
   plane, a depth or stencil attachment, or a multisample attachment resolving into the plane)
@@ -405,8 +404,8 @@
   - a Direct3D 11 plane (`Device::import_d3d11_surface`, on Windows) whose texture is a render
     target shaders read, on every device: its image takes the usage its Direct3D 11 texture's bind
     flags give and no other, and that description has no counterpart for the feedback usage
-    (Exported surfaces);
-  - a colour render target in place over a buffer (Memory blocks and buffers), where the linear
+    ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces));
+  - a colour render target in place over a buffer ([Memory blocks and buffers](MEMORY.md)), where the linear
     image query for the texture's format and usage, with the sampled and feedback usages added,
     refuses those usages, or where its linear image with them does not lie at the texture's pitch.
 - A colour render target, on a device with the feedback loop whose image query
@@ -442,7 +441,7 @@
   same first texel and the same largest difference: where the far pixel's centre lies inside the
   viewport it is not drawn, which Metal draws and the two rules above require (the 780M reports 8
   bits of viewport sub-pixel precision); where the centre lies outside the viewport or on its edge,
-  the difference is inside the accepted difference of docs/API.md section 10. RADV on the same cards
+  the difference is inside the [accepted difference](../ACCEPTED-DIFFERENCES.md). RADV on the same cards
   draws Metal's pixels. The driver's source was not read; it is a driver bug, and the pixels stay
   undrawn on that driver.
 - AMD's open Linux driver (AMDVLK 2025.Q2.1) on the RX 7900 XTX resolves a colour attachment at a
@@ -469,12 +468,12 @@
   colour behind a memory barrier that followed a read of it through the loop beyond its fragments'
   own pixels; an execution of an indirect command buffer over a range a buffer holds, whose count
   kernel runs outside the rendering; the cut of a pass at its command buffer's 256th multi-draw
-  whose count a buffer holds (Queues, command buffers and events); a draw that moves an attachment
+  whose count a buffer holds ([Queues, command buffers and events](QUEUES.md)); a draw that moves an attachment
   to the feedback layout, pays the barrier
   owed before an attachment read, or copies into an attachment's shadow what it reads; and a draw
   that looks at textures over a buffer in images of their own, or reaches a Managed buffer with
   textures over its device copy. A query that counts ends inside the rendering too before a
-  by-region barrier there (`memory_barrier`, above), the reading draw beginning the next, counted
+  by-region barrier there (`memory_barrier`, [Render encoders](RENDER-ENCODERS.md)), the reading draw beginning the next, counted
   in `Metrics::visibility_queries_split`, so no query spans a barrier inside the rendering, on
   every device, at a query, 8 bytes of the ring and a summed result each. Vulkan's query counts
   across such a barrier ("When an occlusion query begins, the count of passing samples always
@@ -502,7 +501,7 @@
   `Accumulate` pass a `Counting` sum is added into the word's low 32 bits, wrapping there, its
   high 32 bits kept, and a `Boolean` one is ORed into the word, as Metal on an Apple M3 Max
   (macOS 27.0.1) does, where Metal on a Radeon Pro 5300M and a UHD Graphics 630 writes each count
-  in place of its word, as a `Reset` pass does (docs/API.md, accepted differences). The copies
+  in place of its word, as a `Reset` pass does ([Accepted differences](../ACCEPTED-DIFFERENCES.md)). The copies
   and the dispatches come before the pass's second barrier, which orders them before every later
   command; the host sees the words once the command buffer completes, as a blit's write. Every
   other byte of the buffer keeps its value, as Metal's pass keeps it; a pass whose encoder
@@ -515,8 +514,7 @@
   of the pass's mode, and in a pass that sets `Disabled` alone. It writes 0 there where a `Reset`
   pass sets a mode and then, as its last, `Disabled` at a word the pass did not count: an older
   pass's count is lost, and so is what the program wrote (the conformance case
-  `visibility-counts-beside-disabled`, whose 27 rows of that shape are accepted differences,
-  docs/API.md). In other passes of that shape, drawn by lot, Metal kept the word, in all but one of
+  `visibility-counts-beside-disabled`, whose 27 rows of that shape are [accepted differences](../ACCEPTED-DIFFERENCES.md)). In other passes of that shape, drawn by lot, Metal kept the word, in all but one of
   them behind a memory barrier right ahead of that `Disabled`, with a draw behind it, so no program
   can rely on either answer; that the driver and no rule of Metal's decides it is our inference. A
   `Boolean` mode writes a nonzero word of the device's choice where a sample passed, else 0 (Metal
@@ -548,11 +546,11 @@
 - A draw at a stride its bind set for a layout of `MTLBufferLayoutStrideDynamic` that Vulkan's
   vertex input does not fetch at, through a state whose vertex function the consumer compiled, is
   refused, `Gap::Draw` of `DrawKind::VertexStride`, where Metal draws it: nothing lowers that
-  function again to fetch in the shader (Render pipeline states).
+  function again to fetch in the shader ([Render pipeline states](RENDER-PIPELINES.md)).
 - Refused by `Gap::RenderPass`, naming its `RenderPassKind`: a depth and a stencil attachment
   that are not one texture's same level and slice (`DepthStencilViews`: Vulkan's rendering takes
-  one view for both; which GPUs Apple lists for it is said of `DepthStencilFormats`, Known gaps of
-  render pipeline states), a `Clear` load of a depth attachment whose clear depth is outside `[0, 1]`
+  one view for both; which GPUs Apple lists for it is said of `DepthStencilFormats`, [Known gaps of
+  render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)), a `Clear` load of a depth attachment whose clear depth is outside `[0, 1]`
   or NaN (`ClearDepth`: Vulkan clears no such depth without `VK_EXT_depth_range_unrestricted`,
   `VUID-VkClearDepthStencilValue-depth-00022`, which the floor does not require), attachments of
   two sample counts (`SampleCounts`: Vulkan renders one count into every attachment of a pass,
@@ -567,9 +565,9 @@
   optimal image takes where its format renders, and a texture's linear image in place over a
   buffer of the runtime's own memory where the device's linear tiling renders its format (where
   it does not, or where its backing reaches past its own rows or its buffer, the pass resolves
-  into the texture's resolve image and copies it into the buffer, above), and a texture in place
+  into the texture's resolve image and copies it into the buffer, [Render encoders](RENDER-ENCODERS.md)), and a texture in place
   over a dma-buf's import does not, nor a view whose format cannot render into the resolve image; a
-  depth or stencil texture has its resolve images and their copies, above). The usage grows a 1920 x 1080 `RGBA8Unorm`
+  depth or stencil texture has its resolve images and their copies, [Render encoders](RENDER-ENCODERS.md)). The usage grows a 1920 x 1080 `RGBA8Unorm`
   optimal image of one level 1.0056 times on the Radeon 780M and changes no linear image's layout,
   `RenderPassKind::ResolveUsage` has the measures; on an RX 7900 XTX a recorded workload whose
   textures took it for resolves alone, and made none, ran in the same GPU time without it, 0.2%
@@ -635,7 +633,7 @@
   function is lowered once more for such passes, at the first `set_render_pipeline_state` there, and
   reads at the position the pass gives the sample (`LoweringInputs::placed_samples`): a content and
   a `VkPipeline` of its own beside the state's. A pass that sets none rasterizes at Vulkan's
-  standard sample locations (`standardSampleLocations`, under Floor), which are Metal's defaults at
+  standard sample locations (`standardSampleLocations`, [Floor](FLOOR.md)), which are Metal's defaults at
   1, 2, 4 and 8 samples and what `Device::default_sample_positions` answers.
 - Layered rendering refuses: in a pass of `renderTargetArrayLength` 2 or more, an attachment or a
   resolve texture with fewer slices from its own `slice` than the pass's length, or a 3D
@@ -647,7 +645,7 @@
   `AttachmentRead` of `LayeredShadow`). A shadow cannot copy a 3D texture's depth plane even
   in a pass of one layer (`DepthPlaneShadow`). A vertex function's
   `[[render_target_array_index]]` and `[[viewport_array_index]]` are stored as the function writes
-  them (docs/API.md, section 10). An index the function declares and never writes,
+  them ([Accepted differences](../ACCEPTED-DIFFERENCES.md)). An index the function declares and never writes,
   which Metal gives no value, is stored as 0, the same at every vertex.
 - A `Clear` pass of one layer that encodes no draw clears Metal's render area rounded up to 32
   pixels a side, where a Mac clears the whole level and slice of a texture it keeps losslessly
@@ -667,10 +665,10 @@
   rounding to nearest gives 16384. An sRGB channel is encoded by the device's own transfer; and a
   half-float or small-float channel is narrowed by the device's own rounding. Metal stores its own
   clear's code at a tie between two codes, by the format and by whether a draw shaded the texel's
-  tile, and through its twelve-bit sRGB table (docs/API.md, section 9;
+  tile, and through its twelve-bit sRGB table ([Precision notes](../PRECISION-NOTES.md);
   `PrecisionNote::DeviceColorConversion`, which `RenderPassDescriptor::precision_notes` announces
   for such a pass, decided by its descriptor).
-- Outside the depth and stencil exception above (Render encoders), a `DontCare` store action
+- Outside the depth and stencil exception ([Render encoders](RENDER-ENCODERS.md)), a `DontCare` store action
   stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does. An `Unknown` one always stores.
   Vulkan fixes a rendering's store operation as the rendering begins, and
   a pass may become several renderings: it ends its rendering before the encoder ends and begins
@@ -682,7 +680,7 @@
   streams of guest programs begin 5.74 and 4.72 passes a frame with a `DontCare` store (6,401 of
   80,906 passes over 1,115 frames, 7.9%, and 4,886 of 73,212 over 1,036 frames, 6.7%); each of
   those passes stores one colour attachment and does not care about a second one or its stencil
-  attachment. The secondary command buffer above (Render encoders) is confined to transient colour
+  attachment. The secondary command buffer ([Render encoders](RENDER-ENCODERS.md)) is confined to transient colour
   resolves, with or without transient depth and stencil. Its contributor measured it on an Adreno
   840; those figures are theirs, and we have not repeated them. A pass that resolves one
   `Memoryless` 4-sample `BGRA8Unorm_sRGB` colour of 1170 x 2532, with no depth or stencil,
@@ -714,7 +712,7 @@
   images must have the format of their views. Outside these conditions the driver can still
   drop the resolve.
 - On a device without unified image layouts (`unifiedImageLayouts`, `VK_KHR_unified_image_layouts`;
-  Floor: Image layouts), an attachment whose home layout is read-only (a texture of
+  Floor: [Image layouts](FLOOR.md#image-layouts)), an attachment whose home layout is read-only (a texture of
   shader-read and render-target usage) is moved to the attachment layout and back by every pass that
   renders into it, once for a level of a 3D texture whichever number of its depth planes the pass
   renders, and a blit, a copy or a staging write moves each image it reads or writes to a
@@ -769,7 +767,7 @@
 - On a device that does not report `attachmentFeedbackLoopLayout`,
   `attachmentFeedbackLoopDynamicState` and `dynamicRenderingLocalRead`, all three (the UHD 630
   under Intel's Windows driver 101.2145), a draw reads an attachment it can neither read in place
-  nor leave out of a sample of its image's other levels and layers (Render encoders) through a copy
+  nor leave out of a sample of its image's other levels and layers ([Render encoders](RENDER-ENCODERS.md)) through a copy
   into the image's shadow, which Metal does not make: at
   the pass's first draw that reads the image, at the first after a memory barrier after draws, of
   what it reads of what those draws rendered (of all it reads where one may have written the
@@ -786,10 +784,10 @@
   and 4,200.8 µs at 3648 × 2038, against 644.2 µs and 2,341.2 µs for the same pass reading
   another texture. At 3648 × 2038 a pass that reads its target after a barrier takes 4,836.4 µs,
   and one that loads its target and reads it at its first draw 3,849.6 µs.
-- On a multisampled target whose blend the fragment function computes (Render encoders), the
+- On a multisampled target whose blend the fragment function computes ([Render encoders](RENDER-ENCODERS.md)), the
   function runs per sample. One that writes device memory or uses atomics repeats those writes as
   often as it runs, which `PrecisionNote::DeviceFragmentRuns` states for every such pipeline of
-  more than one sample, however it blends (docs/API.md, section 9).
+  more than one sample, however it blends ([Precision notes](../PRECISION-NOTES.md)).
 - The shader's blend into a 32-bit float target rounds each product and the sum to `float`, where
   Metal's blend fuses the destination's product into the sum. Computed for a `half` output against
   the words Metal recorded on the M3 Max (`half-output-blends-r32f`, `-rg32f` and `-rgba32f`,

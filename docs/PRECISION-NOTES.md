@@ -35,8 +35,7 @@ the translated module, the pixel format, the descriptor or the state, on every d
   (`DeviceOcclusionCount`, of a `Boolean` or `Counting` visibility result).
 
 A note is never fatal: the work runs on every device. The runtime prints and sends no note; a
-consumer reads them through these items. The translator's own API gives a stage's notes
-(section 8).
+consumer reads them through these items. The translator's own API gives a stage's notes ([docs/API.md section 8](API.md#8-refusals-requested-inputs-and-precision)).
 
 Each entry below is named by a code (`PrecisionNote::code`), `metal2vulkan-degrade-` and the note's
 name in kebab case (`PrecisionNote::NativeFma` is `metal2vulkan-degrade-native-fma`), with its
@@ -346,8 +345,7 @@ category, and says what makes an operation carry the note and what may differ. E
   factor other than zero or one records it too: it rounds each product and then the sum, where
   Metal's blend fuses the destination's product into the sum (for a `half` output, computed against
   an Apple M3 Max's recorded words, at most two units in the last place of a `float` at the largest
-  operand). A kernel that calls one of OpenCL C's maths functions which is not exact (section 3
-  lists them) records it too: the function is computed within OpenCL C's bound, not to Metal's bits.
+  operand). A kernel that calls one of OpenCL C's maths functions which is not exact ([What a compile makes of the code](FORMS.md#other-compute-features) lists them) records it too: the function is computed within OpenCL C's bound, not to Metal's bits.
   In
   `metal2vulkan-runtime` every draw through a depth range twin carries it, statically
   (`RenderCommandEncoder::DEPTH_RANGE_NOTE`), and every draw through a viewport twin
@@ -731,8 +729,8 @@ category, and says what makes an operation carry the note and what may differ. E
   texture is Metal's value of that texel. A `half` result of any read or gather, or of a sample at
   such a centre, is the value's nearest, a tie away from zero, as Metal's is; another sample's is
   the device's narrowing. A draw that samples between texels so takes 1.3 to 2.0 times the GPU time
-  it takes with the device's filter, by the card and the number of samples (the runtime's README,
-  Known gaps of textures, has the figures). A sample through a handle or an argument
+  it takes with the device's filter, by the card and the number of samples (the runtime's
+  [Known gaps of textures](runtime/TEXTURE-GAPS.md), has the figures). A sample through a handle or an argument
   buffer's sampler, of a 1D, 3D or cube texture or through an anisotropic sampler, and each sample of a function of more, decodes the device's filter
   of the codes: one that mixes texels of unlike codes lies far from Metal's and can take the other
   sign (by up to 0.66, between a code near 93 and code 1023). A read, a gather and a nearest sample
@@ -1202,7 +1200,7 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   `YCBCR8_422_2P` and `YCBCR10_422_2P` as `YCBCR8_420_2P`, on both axes though their chroma plane
   halves the width alone, as our own probe found on an Apple M4 and an M3 Max), and a nearest
   sample, a read inside the texture and a pixel fetch are Metal's texel exactly and record nothing
-  (section 10 states a read outside). The bound is the largest difference from Metal's sample,
+  ([Accepted differences](ACCEPTED-DIFFERENCES.md) states a read outside). The bound is the largest difference from Metal's sample,
   recorded on an Apple M3 Max, over 12 x 6 texels of noise codes (the conformance suite's
   `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on lavapipe, the RX 7900 XTX,
   RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and KosmicKrisp on the M3:
@@ -1812,7 +1810,7 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   only touches a diamond's vertex: where a line of the conformance case
   `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0), Metal on an Apple M3
   Max covers the lower pixel and NVIDIA's driver the upper (the accepted difference "A line's
-  tie-break is the device's own", section 10). At more than one sample, Metal covers the samples
+  tie-break is the device's own", [Accepted differences](ACCEPTED-DIFFERENCES.md)). At more than one sample, Metal covers the samples
   inside the parallelogram described below, so a pixel the line crosses in part holds part of its
   samples; Vulkan has no line mode for that shape, and lines draw by the device's default rule,
   whose shape is the device's own and may differ from Metal's by a few samples along the line's
@@ -1852,7 +1850,7 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   unpacked value within 2.5 ulp, a decoded sRGB colour within half a twelve-bit step (`1 / 8190`)
   of Metal's step beyond its `Pow`'s bound. Also a write of an 8-bit sRGB storage texture at a
   slot through its UNORM alias, which encodes by `unorm4x8_srgb`'s pack (an argument buffer's
-  undeclared write of one is dropped: the runtime's README, Known gaps of textures). Recorded on
+  undeclared write of one is dropped: the runtime's [Known gaps of textures](runtime/TEXTURE-GAPS.md)). Recorded on
   every device. The same conversions
   serve an implicit imageblock access of a normalized attachment (a `half` load rounding the
   unpacked `float` once more), a fragment function's read and write of an 8-bit sRGB attachment

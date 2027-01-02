@@ -20,7 +20,7 @@ consumer's.
   one after the refusal in the host-cached type. Its memory is freed, and `release` runs, only once
   a submission begun after the import was made has completed (Settled imports, below). Under
   Linux's amdgpu before 7.3.10 that free can stop the whole machine, so there a consumer hands over
-  a dma-buf of a memfd's pages instead (Known gaps of memory blocks).
+  a dma-buf of a memfd's pages instead ([Known gaps of memory blocks](MEMORY-GAPS.md)).
 - `Device::import_dma_buf((fd, bytes), length, release)` (unix) imports `bytes` of a dma-buf as a
   block of `length` bytes (Padding, below)
   (`VK_EXT_external_memory_dma_buf`) only on a device whose Shared memory type is host-coherent,
@@ -31,7 +31,7 @@ consumer's.
   offers that the requirements list and that is device-local, host-visible and host-coherent, in
   that first type's own heap. A dma-buf of a device's own memory is the one other case (Device
   memory, below). Anything else is refused. A device whose Shared type is not
-  host-coherent (Shared memory's coherence) refuses every other dma-buf with
+  host-coherent ([Shared memory's coherence](MEMORY.md#shared-memorys-coherence)) refuses every other dma-buf with
   `Limit::ImportCoherence`,
   whatever its query offers; anything else is `Limit::ImportType`; nothing is imported after
   either. It takes the fd (the consumer's
@@ -110,11 +110,11 @@ dma-bufs take the block's own `length` apart from the dma-bufs' bytes. The bytes
 a granule, are the consumer's, which backs them with pages the guest does not own. The block's
 length ends every buffer placed in it (`Refusal::BufferPastBlock`), so it ends every descriptor and
 every length the runtime pushes: a shader's read past a buffer over the whole block reads zero, not
-the padding (Bound kernel buffers has the bytes a rounding admits, none where the block's length is
+the padding ([Bound kernel buffers](FLOOR.md#bound-kernel-buffers) has the bytes a rounding admits, none where the block's length is
 a multiple of 4). A length of 0, past the dma-bufs' bytes, or a granule or more below them is
 refused (`Refusal::ImportLength`). The memory gauges count the bytes imported.
 
-On a device that replays an import's address (Replaying a block's address), one dma-buf's import of
+On a device that replays an import's address ([Replaying a block's address](MEMORY.md#replaying-a-blocks-address)), one dma-buf's import of
 a multiple of the granule is bound into a sparse buffer too, by one bind the call does not wait for,
 as several's are. All else of it is as with a plain buffer: its memory is the one import, a texture
 over it lies in place where it did, and its copies are the same (`import_overs`). It costs
@@ -170,7 +170,7 @@ numbers, a few a call.
 - Any other refusal is `Refusal::BlockMove` too and names the block: gone, an offset off the
   granule or past the dma-buf's end, another memory type, named twice, or a buffer that is not a
   sparse one. A block over several dma-bufs always has a sparse one, and a block over one dma-buf
-  where its address can be taken again (Replaying a block's address). A device without a granule
+  where its address can be taken again ([Replaying a block's address](MEMORY.md#replaying-a-blocks-address)). A device without a granule
   refuses the call with `Limit::NoImport`.
 
 On Linux 6.11 to 7.1 a udmabuf made over the pages of a large folio is malformed: one of its entries
@@ -239,7 +239,7 @@ An imported block is Shared, and is the whole of an allocation of its own, whose
 counts against the device's allocations; `Gauges::imports` counts those live. The block lives
 until its last handle and its last buffer, command buffer or upload are gone, and every command
 buffer committed before then that may reach past what it keeps has retired (one may reach it by
-address alone; Memory blocks and buffers); then the block-maker thread frees its memory, which
+address alone; [Memory blocks and buffers](MEMORY.md)); then the block-maker thread frees its memory, which
 ends the import, and runs `release`, Metal's deallocator, after it (at teardown, on the thread
 that tears down). Neither `BlockMappings` hook runs for an imported block.
 
@@ -309,10 +309,10 @@ no-copy arm's imports are the guest's own pages. The driver's own total of devic
 those imports, and reads 2.36 and 2.25 GiB against 3.66 and 3.69 GiB, about 1.4 GiB more.
 
 A texture over a buffer in a dma-buf's one import (`import_dma_buf`) is in place, as over a
-Shared block of the runtime's own (Textures), on a device that offers a linear image for a
+Shared block of the runtime's own ([Textures](TEXTURES.md#textures)), on a device that offers a linear image for a
 dma-buf import without asking a dedicated allocation. Of the devices run, that is lavapipe alone;
 the Radeon 780M and the RX 7900 XTX (RADV) take the explicit image below, and the others are in
-Known gaps of memory blocks. Its image is the device's linear image made for
+[Known gaps of memory blocks](MEMORY-GAPS.md). Its image is the device's linear image made for
 the dma-buf (`VkExternalMemoryImageCreateInfo`), bound in the import's memory at the texture's
 place, in the import's memory type. It needs three things. First, the external image query
 (`vkGetPhysicalDeviceImageFormatProperties2` with `VkPhysicalDeviceExternalImageFormatInfo` for the
@@ -335,8 +335,8 @@ specified when creating it is a placeholder", and no layout is implied for a dma
 Direct3D 11 handles alone). The first acquire names the general layout although the runtime has
 released nothing yet and the image was made undefined: for a Direct3D 11 plane, section 12.10.1 with
 Table 17 gives that layout, but no sentence of the spec names one for a dma-buf, so the first
-acquire's old layout is general by the same convention as the later ones (Known gaps of memory
-blocks); the undefined layout there would discard the bytes. No command names an image made with
+acquire's old layout is general by the same convention as the later ones ([Known gaps of memory
+blocks](MEMORY-GAPS.md)); the undefined layout there would discard the bytes. No command names an image made with
 external memory info in the preinitialized layout: Vulkan names that layout as one an image is made
 in, which such an image may not be (`VUID-VkImageCreateInfo-pNext-01443`), and, under its memory
 aliasing, as the old layout of a move after host writes through an alias. The buffer's range is in
@@ -374,9 +374,9 @@ alone lays the rows at a pitch of its own. Where the driver-bug row
 `floor::DriverBug::LinearPlanePitch` applies (RADV, `src/driver_bugs.rs`), a plane laid as asked
 whose pitch in texels times its rows is no multiple of 64 texels, nor of 256 bytes' texels where
 those are more, is destroyed and the texture is the counted copy too, as the Radeon RX 550 reads
-such a plane's rows at a larger pitch (Known gaps of memory blocks). The cause's
+such a plane's rows at a larger pitch ([Known gaps of memory blocks](MEMORY-GAPS.md)). The cause's
 `PlaneLayoutCause` says which of the four (`PastDmaBuf`, `Refused`, `Moved`, `Misread`) took the
-copy, in each copied kind's `OverCause` (Counters). Where the linear image was made first and
+copy, in each copied kind's `OverCause` ([Counters](DEVICE.md#counters)). Where the linear image was made first and
 missed, the explicit one is asked after it, and where that is not in place either, for any of these
 causes or the import's below, the copy keeps the linear image's cause, `OverCause::Pitch` or
 `OverCause::Alignment`: a kernel may then still take the rows of a texture copied for its pitch with
@@ -404,7 +404,7 @@ one acquire from the foreign queue family of the image and of the buffer's range
 counted in `Metrics::external_acquires`, and the texture counts in
 `Metrics::textures_in_place_over_imports`. A CPU write to the dma-buf's pages after a use reaches
 the next use with no copy, as through the linear image. The texture's import is freed with the
-texture. Its cost is in Known gaps of memory blocks.
+texture. Its cost is in [Known gaps of memory blocks](MEMORY-GAPS.md).
 
 A texture over a buffer in host memory's import (`import_host_memory`) is in place too on an
 integrated or CPU device (`Device::has_unified_memory`, Vulkan's device type), where the external
@@ -454,10 +454,10 @@ once the upload retires, and the texture counts in `Metrics::textures_in_place_o
 making. From then on the image stays in the general layout, a host-accessible alias of the buffer
 (section 12.11): a later use copies nothing, and the host and the device see each other's writes
 through it as through the buffer. While the make runs, a host write to a texel from another thread
-may be lost and a host read of one may see it undefined (Known gaps of memory blocks). On a discrete
+may be lost and a host read of one may see it undefined ([Known gaps of memory blocks](MEMORY-GAPS.md)). On a discrete
 or virtual device the texture is the counted copy below, since its shaders would read the host's
-memory across the device's link at each use, slower there than the copy (Known gaps of memory
-blocks).
+memory across the device's link at each use, slower there than the copy ([Known gaps of memory
+blocks](MEMORY-GAPS.md)).
 
 The caller's fence. `Buffer::new_texture_in_place_fenced` makes the texture as
 `new_texture_in_place` does, and takes a `RestoreFence`, two calls of the caller's that the runtime
@@ -494,7 +494,7 @@ Anything else is the counted copy of a texture over a buffer: an image of its ow
 device copies the buffer's bytes into before the submissions that use it and back after a
 command writes it (`Metrics::over_copies`, `Metrics::over_copies_imported`). That covers a
 texture over several dma-bufs, a texture over host memory's import on a discrete or virtual
-device, or where a query does not take it (Known gaps of memory blocks).
+device, or where a query does not take it ([Known gaps of memory blocks](MEMORY-GAPS.md)).
 In every form the buffer stays the import itself.
 
 ## Exported blocks
@@ -515,7 +515,7 @@ allocation's size and its memory type index, which an import of the handle names
 
 The block is one form on every device: an allocation of its own in the device's Private memory
 type (an opaque handle's in its Shared type where the driver-bug row
-`floor::DriverBug::OpaqueSurfaceCompression` applies, Known gaps of memory blocks), dedicated to the
+`floor::DriverBug::OpaqueSurfaceCompression` applies, [Known gaps of memory blocks](MEMORY-GAPS.md)), dedicated to the
 one buffer that spans it (`VkMemoryDedicatedAllocateInfo`), never a range
 of a pooled allocation. Vulkan lets a driver require a dedicated allocation for an export
 (`VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT`), so this is the form every driver takes, and
@@ -542,7 +542,7 @@ in it is the counted copy, as over several dma-bufs' import, and a heap texture'
 one, whose image is one of its own). The `Block`
 handle states no address (`BlockInfo::gpu_address` is `None`): an address of the block's memory
 goes out only as `Buffer::gpu_address` of a buffer in it, which counts in
-`Metrics::exported_blocks_addressed` (Textures over a buffer, the exported block's rule).
+`Metrics::exported_blocks_addressed` ([Textures](TEXTURES.md#textures) over a buffer, the exported block's rule).
 
 **The making and the ready point.** The block is the runtime's until its making: the release of
 its buffer from the runtime's queue family to the other API's (`VK_QUEUE_FAMILY_EXTERNAL` for an
@@ -631,7 +631,7 @@ writes reach with no copy. What a consumer passes to get it, by handle:
 - `ExportHandle::OpaqueFd` and `ExportHandle::OpaqueWin32`: each plane's format's `LINEAR` tiling
   offers sampling, rendering and both copies, exportable and importable as the handle, not only
   in an allocation of its own. Rendering there is the colour attachment feature, or, where device
-  creation enabled `linearColorAttachment` (Floor, Linear attachments),
+  creation enabled `linearColorAttachment` ([Floor](FLOOR.md), [Linear attachments](FLOOR.md#linear-attachments)),
   `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`: such a plane renders as a linear colour
   attachment alone (below). The pitch is the driver's own for each plane's `LINEAR` image: the
   planes' pitches must be equal and a multiple of `pitch_multiple` and of the texels, and each
@@ -663,8 +663,8 @@ planes, both planes of a picture as two colour attachments of one pass among the
 or stencil attachment and no resolve into one, renders them in place. A pass that mixes a marked
 plane with another attachment renders or resolves it into its stand-in, an optimal image of the
 runtime's of the plane's format and size, with a copy into the plane at the pass's end and, where
-the plane's load action is `Load`, a copy into the stand-in at its begin, each counted (Known
-gaps of render encoders): beside a colour attachment that is not a marked plane, beside a depth or
+the plane's load action is `Load`, a copy into the stand-in at its begin, each counted ([Known
+gaps of render encoders](RENDER-ENCODER-GAPS.md)): beside a colour attachment that is not a marked plane, beside a depth or
 stencil attachment (not Vulkan's rule but the driver's fault: an RTX 3090 lost the device
 rendering a linear colour attachment beside one), and a multisample attachment resolving into the
 plane. A plane whose tiling has the colour attachment feature itself is not marked, and renders in
@@ -719,11 +719,11 @@ the attachment feedback loop, the feedback usage beside the rest where the handl
 query (`vkGetPhysicalDeviceImageFormatProperties2` of the plane's format in the handle's tiling,
 external as the handle, with the feedback usage added) offers it with the same export features,
 and the layout checks above then run on the images with it. A draw reads such a plane as an
-attachment of its own pass through the loop, as it reads a texture of an image of its own (Render
-encoders): the pass moves the plane's image from the general layout to the feedback layout and
+attachment of its own pass through the loop, as it reads a texture of an image of its own ([Render
+encoders](RENDER-ENCODERS.md)): the pass moves the plane's image from the general layout to the feedback layout and
 back. Where the query refuses the feedback usage, or the images with it do not hold the layout
 and the images without it do, the plane takes none, and a draw reads it through its shadow, the
-counted copy a device without the loop takes (Known gaps of render encoders). The image stays a
+counted copy a device without the loop takes ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)). The image stays a
 linear image on the surface's own memory, at the pitch and starts the export states.
 
 **The making and the ready point.** The surface is the runtime's until its making: in place, each
@@ -749,11 +749,11 @@ counts in the same metrics.
 
 **The copy form** is taken where any of that fails, and the answer's `SurfaceForm::Copy` names
 why (`SurfaceCopy`): `NoModifier`, `Tiling`, `Usage`, `Dedicated`, `Pitch`, `Start` or
-`MemoryType`, or `DriverBug`, a driver-bug row's (Known gaps of memory blocks). The
+`MemoryType`, or `DriverBug`, a driver-bug row's ([Known gaps of memory blocks](MEMORY-GAPS.md)). The
 surface is then an exported block (as above) laid by the same rule at the tightest pitch the
 multiples allow, and each plane's texture is a texture over a buffer in it, an image of its own
 that the submissions copy the bytes into and back (`Metrics::over_copies`): in, once after each
-`external_writes_done` or other change of the bytes (Textures over a buffer, the exported block's
+`external_writes_done` or other change of the bytes ([Textures](TEXTURES.md#textures) over a buffer, the exported block's
 rule). A start or pitch the
 driver cannot take falls to the copy form with no error: the answer's `form` is the only sign.
 `Metrics::surfaces_in_place` and `Metrics::surfaces_copied` count each form made.
@@ -803,7 +803,7 @@ ask more (`ShaderWrite` on a texture made without `D3D11_BIND_UNORDERED_ACCESS`)
 `Gap::SurfaceUsage`. So the image never takes the attachment feedback loop's usage, which Direct3D
 11's description has no counterpart for: a draw that reads a plane as an attachment of its own
 pass reads it through a copy into the plane's shadow on every device, with the loop or without it
-(Known gaps of render encoders). The image is mutable where it lists more than its own format, and
+([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)). The image is mutable where it lists more than its own format, and
 it lists at most two more, the two places it asks beyond the texture Direct3D 11 made: the
 descriptor's format where it differs (a chroma plane of `R16Uint` under an `RG8Unorm` texture, the
 same bytes per texel in Metal's same view class), and the descriptor's sRGB sibling, which a guest
@@ -811,7 +811,7 @@ may view the plane through (`R8Unorm_sRGB` of an 8-bit luma), where the device h
 import query takes the list. A 10-bit luma (`R16Unorm`) lists none and is not mutable. A view of
 any other format has no in-place form on the import: it is `Gap::TextureView` of
 `TextureViewKind::SurfacePixelFormat`, and the consumer answers it with a counted copy of the
-plane (Known gaps of memory blocks). The consumer keeps and closes the handles.
+plane ([Known gaps of memory blocks](MEMORY-GAPS.md)). The consumer keeps and closes the handles.
 
 The import submits nothing and waits for nothing. Vulkan 1.4's section 12.5.2 says "When images
 created with external memory handle types listed in the external image implied layouts table are

@@ -25,7 +25,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   need `bufferDeviceAddress` and `shaderInt64`; `Device::from_queries` refuses a device without
   them (`Unsupported{IdentityDomains}`). Under
   them a buffer slot is reached at its own device address (`gpuAddress` plus the bind offset),
-  pushed less 2^31 as `PushField::SlotGuestBase` (section 5), with no root table and no
+  pushed less 2^31 as `PushField::SlotGuestBase` ([docs/API.md section 5](API.md#5-the-interface)), with no root table and no
   descriptor. The constant blob (the program-scope constants whose address merges, escapes or is
   compared, or that are read through another type than their own) is the module's own there: a
   `Private` array of its words, zero-padded to 16 bytes, which every load is checked against. A
@@ -46,12 +46,12 @@ the runtime's, the command line's, the compile worker's and every validation too
   translation-time constant is checked against the slot's buffer (`PushField::SlotBounds`), from
   the buffer's start to its end, as Metal's domain is the buffer: an offset before the bind
   offset reads and writes the buffer's bytes there. Outside the buffer, a load reads zero and a
-  store or atomic does nothing (section 5). An access at a constant offset is not checked, but for
+  store or atomic does nothing ([docs/API.md section 5](API.md#5-the-interface)). An access at a constant offset is not checked, but for
   a load the translator makes where the program did not run it, which is checked at any offset: a
   kernel's load of a `constant T&` parameter's object made in its entry block ahead of the branch
   it stood behind, and a load of a branch's arm that Metal's backend speculates. A pointer loaded
   from memory or made from an integer is used as given: no binding bounds its accesses, but for
-  the null floor (section 5), where an access under 64 KiB, a null pointer or a member of one,
+  the null floor ([docs/API.md section 5](API.md#5-the-interface)), where an access under 64 KiB, a null pointer or a member of one,
   reads zeros and writes nothing. A slot
   whose argument states an alignment of at least 4 (`air.arg_type_align_size`) is reached from
   that address as it is: each access is at the pushed word plus its 32-bit byte offset plus 2^31,
@@ -60,8 +60,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   offset joins the 2^31 in one constant. An access of 8 or 16 bytes at an offset proven a multiple
   of its size is one `uvec2` or `uvec4`. The function states `RuntimeFact::AddressAlignment` with
   that alignment (at most 16), and the runtime refuses a dispatch whose bound address is not a
-  multiple of it, as Metal's API validation refuses the bind offset (an accepted difference,
-  section 10). Plain Metal reaches each element of an argument of 8- or 16-byte alignment bound at
+  multiple of it, as Metal's API validation refuses the bind offset (an [accepted difference](ACCEPTED-DIFFERENCES.md)). Plain Metal reaches each element of an argument of 8- or 16-byte alignment bound at
   a multiple of 4 exactly where the program put it (an Apple M3 Max, macOS 27.0.1,
   `crates/metal2vulkan-conformance/probes/misaligned_buffer_binds.m`), so a function compiled with
   such a slot in `LoweringInputs::word_bound_buffers` states the argument's alignment up to what
@@ -115,7 +114,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   `maxComputeWorkGroupSize[2]` runs; a runtime sets it for a region deeper than
   `pipeline::DEEP_THREADGROUP` (64) alone, so every other pipeline specializes it away. Such a
   kernel's `WorkgroupSize` parts are the plain constants `SpecKey::WorkgroupSize`, one an axis:
-  the threadgroup, or one row of it where it is deep (section 3 names the call that gives them);
+  the threadgroup, or one row of it where it is deep ([docs/API.md section 3](API.md#3-a-compute-pipeline) names the call that gives them);
   no module's `WorkgroupSize` part is an `OpSpecConstantOp`. A vertex function that writes a
   position and a `[[point_size]]` it computes declares `SpecKey::PointClass`, default false: at
   true a vertex whose size is not greater than 0 takes a position outside the clip volume, so its
@@ -283,7 +282,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   sixteenths of a pixel, 16 bits a sample. A fragment function that interpolates at a sample names
   the sample (`InterpolateAtSample`, `GraphicsState::interpolates_at_sample`), which Vulkan forbids
   in a pipeline drawn at custom sample locations: lowered under `LoweringInputs::placed_samples`, for
-  a pass that sets its positions, it reads at the pushed one instead. A fragment function's read of a color attachment (framebuffer fetch, section 4) on a
+  a pass that sets its positions, it reads at the pushed one instead. A fragment function's read of a color attachment (framebuffer fetch, [docs/API.md section 4](API.md#4-a-render-pipeline)) on a
   device with neither ordered form takes no input attachment: it reads, at the integer part of
   its position (its own sample where the pass is multisampled), level 0, the sampled-texture
   array's element at the index the consumer pushes for that attachment
@@ -482,7 +481,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   buffer's own bytes in the `VkBuffer` that holds them, from its first byte rounded down to the
   device's buffer base alignment (`DeviceProfile::buffer_base_alignment`,
   `max(minStorageBufferOffsetAlignment, 16)`) to its last, and the slot's bytes from there to its
-  bind address are pushed (`PushField::SlotBindOffset`, section 5). The pipeline is made with
+  bind address are pushed (`PushField::SlotBindOffset`, [docs/API.md section 5](API.md#5-the-interface)). The pipeline is made with
   `VkPipelineRobustnessCreateInfo` naming robust buffer access 2 for its storage buffers
   (`RuntimeFact::RobustStorageBuffers`): a load outside the descriptor's range reads zero and a
   store there does nothing, so no access is checked in the shader (no `PushField::SlotBounds`, no
@@ -540,7 +539,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   `robustUniformBufferAccessSizeAlignment` each at most `CONSTANT_COPY_ALIGNMENT` (64), where a
   runtime places each `setBytes` copy with its tail zeroed to the latter past the copy's bound,
   its length rounded up to a multiple of the larger of `robustStorageBufferAccessSizeAlignment`
-  and 4, which is each of its views' range (section 10).
+  and 4, which is each of its views' range ([Accepted differences](ACCEPTED-DIFFERENCES.md)).
 
 Loops run as written: no execution bound is translated in.
 
@@ -563,7 +562,7 @@ Loops run as written: no execution bound is translated in.
   module's static initializer run over them. A function made specialized
   (`LinkedFunction::specialized`: with constant values, or by `newFunctionWithDescriptor:` with or
   without them) reads a constant it was given no value for as an entry's undefined constants read
-  (section 10, "Function constants"). One made unspecialized (`newFunctionWithName:`) that reaches
+  ([Accepted differences](ACCEPTED-DIFFERENCES.md), "Function constants"). One made unspecialized (`newFunctionWithName:`) that reaches
   one of its module's constants refuses the pipeline at a call that survives specialization,
   `DescriptorError::LinkedFunction` with `LinkProblem::UnresolvedConstant { index }`, guarded by
   `is_function_constant_defined` or not, as Metal fails the creation ("cannot lower module with
@@ -587,7 +586,7 @@ Loops run as written: no execution bound is translated in.
   fields, so a reference passing the fields one by one is passing it. A pointer for a value or a
   value for a pointer, a pointer of another address space, and an aggregate of another type refuse
   the pipeline at a call that survives specialization, `Unsupported` with `Feature::Linking`
-  (section 10, "Linked functions").
+  ([Accepted differences](ACCEPTED-DIFFERENCES.md), "Linked functions").
 - **Stitched functions.** A function Metal's stitcher made (`newLibraryWithStitchedDescriptor:`)
   links like any other visible function, in `functions` or in `privateFunctions`: hand the
   stitched library's bytes to `Library::from_metallib`, and link its function. Each stitched
@@ -605,7 +604,7 @@ Loops run as written: no execution bound is translated in.
   the IR does not prove inside that end takes `umin(offset, sink)`, a sink of 32 bytes past the end
   (16 in an arena of `float`s): a store past the end meets the sink, and a load or an atomic past it
   reads the sink, which holds 0 or what the threadgroup's own accesses past the end left there, with
-  no compare, select or branch (section 10, Threadgroup memory). The proof is the most the offset can be, read from the IR's
+  no compare, select or branch ([Accepted differences](ACCEPTED-DIFFERENCES.md), Threadgroup memory). The proof is the most the offset can be, read from the IR's
   own operations: constants, the thread's place in its threadgroup (below the threadgroup's
   size) and in its simdgroup, masks, shifts, sums, products, quotients and remainders by a constant,
   minima, choices, and a loop counter's own test. It takes nothing from a promise a run can break
@@ -622,10 +621,10 @@ Loops run as written: no execution bound is translated in.
   leaf after them, each access's index is its leaf (its byte offset over the leaf's size, so an
   index past an inner level reaches the next row's leaf, as in Metal's flat memory), which takes
   `umin(leaf, leaves)` where the same proof does not bound it, a load's as a store's, so an access past the object reaches the sink leaf
-  (section 10, Threadgroup memory); the sink leaf counts in the function's workgroup memory, and an object whose sink does not fit, or of any other
+  ([Accepted differences](ACCEPTED-DIFFERENCES.md), Threadgroup memory); the sink leaf counts in the function's workgroup memory, and an object whose sink does not fit, or of any other
   type, is held in the arena instead.
   The arena's array is its end and its sink, within the bytes the device's limit leaves it beside
-  the function's other workgroup memory, so a length filling the limit runs (section 10, Threadgroup
+  the function's other workgroup memory, so a length filling the limit runs ([Accepted differences](ACCEPTED-DIFFERENCES.md), Threadgroup
   memory, says what an arena at the limit does past its end). A kernel whose every threadgroup
   access is a whole, aligned `float` (a scalar or a vector of two to four), with no atomic, memory
   intrinsic, imageblock or pointer kept in it, and whose SIMD groups are not emulated, holds its
@@ -754,7 +753,7 @@ Loops run as written: no execution bound is translated in.
     swizzled texel and a query answers the view's size and the hidden buffer's words, which no
     swizzle reaches, as plain Metal answers for the same view; the order is never applied twice. A
     write stores the value as written, where the M3 Max stores it with the swizzle undone (each
-    channel from the first lane whose source it is; section 10, Kernels).
+    channel from the first lane whose source it is; [Accepted differences](ACCEPTED-DIFFERENCES.md), Kernels).
     A storage slot the kernel only queries binds the texture's view with no swizzle. The reflection
     states each image argument as the texture bound for it, an `image1d_t` `TextureType::Type2D`
     and an `image1d_array_t` `Type2DArray`, of data type `DataType::None` (the AIR names its component
@@ -790,7 +789,7 @@ Loops run as written: no execution bound is translated in.
     `vstorea_half3` writes three halves of each four, as the M3 Max and the UHD Graphics 630 do
     (the Radeon Pro 5300M's writes the fourth too). The `half` forms widen each `half` read to
     `float` and narrow each lane stored to `half`; a store's rounding is an accepted difference
-    (section 10, Conversions).
+    ([Accepted differences](ACCEPTED-DIFFERENCES.md), Conversions).
   - OpenCL C's `shuffle` and `shuffle2` of a mask only the run knows (`air.shuffle.<T>.<T>.<mask>`
     and `air.shuffle2.<T>.<T>.<T>.<mask>`, `Shuffle`; the compiler makes one of a constant mask an
     IR shuffle) read, for each lane, the element the mask lane's low bits number. The higher bits

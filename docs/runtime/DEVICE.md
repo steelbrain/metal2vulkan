@@ -8,8 +8,7 @@ host. It reads no host's release.
 ### Known gaps of the macOS release
 
 - The Metal answers in this tree are not yet re-taken on 27.3. Those of an Apple M3 Max are
-  answers of macOS 27.0.1 (26A434): the conformance suite's recordings, the measurements this
-  README, docs/API.md and the refusals cite, and the tables taken from them,
+  answers of macOS 27.0.1 (26A434): the conformance suite's recordings, the measurements the pages of docs/ and the refusals cite, and the tables taken from them,
   `Device::pixel_format_info`'s among them. A measurement on another Mac names that Mac's release
   beside it. Where 27.3's Metal answers otherwise, the runtime answers as the measured release
   does.
@@ -108,7 +107,7 @@ them over this crate's items:
 - `Device::new` checks a physical device against the floor and makes one `VkDevice`. Every
   command queue, every guest process and the compositor share it. It takes one queue of the
   floor's queue family, the first that does graphics and compute, on every device: the runtime
-  submits on it and the consumer presents on it, under one lock (see "Presenting").
+  submits on it and the consumer presents on it, under one lock (see [Presenting](PRESENTING.md)).
   `DeviceOptions` carries what the consumer adds: its `BlockMappings` hook,
   and the device extensions it uses beyond the floor's. Each `DeviceExtension` names one and,
   with `DeviceExtension::with_features`, its feature structure: the members the consumer needs,
@@ -118,21 +117,21 @@ them over this crate's items:
   features its own work needs as `ConsumerFeature`s (`SamplerYcbcrConversion` for now): the device
   enables each one it reports, once, and `Device::features` lists those enabled. It names the
   directory the device keeps its lowered functions and its pipeline cache in,
-  `pipeline_cache_dir`, and the most bytes the lowerings take, `pipeline_cache_cap` (see "The
-  cache directory"). With `None`, every boot lowers every function and compiles every pipeline
+  `pipeline_cache_dir`, and the most bytes the lowerings take, `pipeline_cache_cap` (see [The
+  cache directory](COMPUTE-PIPELINES.md#the-cache-directory)). With `None`, every boot lowers every function and compiles every pipeline
   cold, so a consumer should pass a directory. It states the memory ceiling it gives its helper
-  for a kernel past the stage bound, `stage_memory_ceiling` (see "Kernels past the stage bound").
-  It may state the most host memory the runtime holds for it, `host_memory_limit` (see "Memory
-  blocks and buffers"); `None`, the default, is no limit.
+  for a kernel past the stage bound, `stage_memory_ceiling` (see [Kernels past the stage bound](COMPUTE-PIPELINES.md#kernels-past-the-stage-bound)).
+  It may state the most host memory the runtime holds for it, `host_memory_limit` (see [Memory
+  blocks and buffers](MEMORY.md)); `None`, the default, is no limit.
 - `Device::raw` gives the instance, physical device, device and queue family handles, and
   `Device::with_present_queue` runs the consumer's presents on the runtime's queue under its lock
-  (see "Presenting"). The runtime keeps owning every handle.
+  (see [Presenting](PRESENTING.md)). The runtime keeps owning every handle.
 - `Device::has_unified_memory` is true where Vulkan's device type is integrated or CPU.
 - `Device::programmable_sample_positions_supported` answers `programmableSamplePositionsSupported`:
   true where the device lists `VK_EXT_sample_locations` with locations at every sample count above
   1 that `Device::supports_texture_sample_count` answers, one set for every pixel, every sixteenth
-  of a pixel from 0 to 15/16, and `variableSampleLocations`, and has unified image layouts (Floor:
-  Image layouts), which a depth attachment of such a pass needs. A pass then rasterizes at the
+  of a pixel from 0 to 15/16, and `variableSampleLocations`, and has unified image layouts ([Floor](FLOOR.md):
+  [Image layouts](FLOOR.md#image-layouts)), which a depth attachment of such a pass needs. A pass then rasterizes at the
   positions its descriptor sets (`RenderPassDescriptor::sample_positions`), each coordinate taken
   to the nearest sixteenth (a tie up, at most 15/16) and each sample past the positions given at
   the pixel's corner, as an Apple M4 takes them.
@@ -153,7 +152,7 @@ them over this crate's items:
 - `Device::supports_function_pointers` and `Device::supports_function_pointers_from_render` are
   true on every device: a kernel's, a vertex or a fragment function's call through a
   visible-function table is a switch over the functions its state links, known when the state is
-  made, and needs no Vulkan feature (see "Visible-function tables").
+  made, and needs no Vulkan feature (see [Visible-function tables](COMPUTE-PIPELINES.md#visible-function-tables)).
 - `Device::read_write_texture_support` is `MTLReadWriteTextureTier2` on every device above the
   floor: Vulkan requires storage images of tier 2's four-channel and 32-bit formats, and the
   floor's `shaderStorageImageExtendedFormats` its six 8- and 16-bit single-channel ones. The
@@ -171,14 +170,14 @@ them over this crate's items:
 ### Teardown
 
 The runtime runs six threads per device, and more only while handlers that stay hold some or a
-pipeline is made for what the submit thread records (Queues, command buffers and events): the
+pipeline is made for what the submit thread records ([Queues, command buffers and events](QUEUES.md)): the
 block-maker, which makes the pool's allocations ahead of need and the runtime's fixed-size internals
-off every caller's thread (Memory blocks and buffers) and frees device memory, the submit thread,
+off every caller's thread ([Memory blocks and buffers](MEMORY.md)) and frees device memory, the submit thread,
 the completion thread, the host thread, which runs the completion thread's rounds for what the host
-makes due while that thread waits on the GPU or is inside a handler that stays (Queues, command
-buffers and events), the reaper, which frees the command pools the others give up, one at a time
+makes due while that thread waits on the GPU or is inside a handler that stays ([Queues, command
+buffers and events](QUEUES.md)), the reaper, which frees the command pools the others give up, one at a time
 in the order given, so no driver free runs on the completion thread, and the cache thread, which
-does the cache directory's work (The cache directory). On macOS the submit thread and
+does the cache directory's work ([The cache directory](COMPUTE-PIPELINES.md#the-cache-directory)). On macOS the submit thread and
 the completion side's threads run at the user-initiated quality-of-service class; elsewhere, and for
 the others, a thread runs as the system starts it. A job given wakes the reaper only while it
 waits, and woken it takes every job
@@ -219,7 +218,7 @@ there. A last handle dropped on the consumer's thread, with no object made from 
 held, tears the device down in that drop: every gauge reads zero as it returns. A physical device
 and a device each hold their instance. Nothing relies on a static destructor or an `atexit`
 handler: the consumer drops every handle before the process exits, or, where a handle is still
-out, calls `Device::quiesce` and ends with `_exit` (Quiesce and exit).
+out, calls `Device::quiesce` and ends with `_exit` ([Quiesce and exit](QUEUES.md#quiesce-and-exit)).
 
 `Instance::wait_until_devices_torn_down(timeout)` waits for the teardowns that run on the reaper.
 It answers true once every device made from the instance has destroyed its `VkDevice`, dropped

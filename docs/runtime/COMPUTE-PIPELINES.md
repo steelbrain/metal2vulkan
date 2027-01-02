@@ -117,7 +117,7 @@
   variant's predicated walk adds its 4-byte vote word (a barrier in a loop; the plain module holds
   none, and a variant whose own memory leaves no room for it votes in a word of that memory) is
   refused as `Limit::ThreadgroupMemory`. The translator gives a kernel no order of the
-  accesses Apple's SIMD-group lockstep orders (docs/API.md, accepted differences), so only the
+  accesses Apple's SIMD-group lockstep orders ([Accepted differences](../ACCEPTED-DIFFERENCES.md)), so only the
   kernel's own barriers, fences, atomics of threadgroup or SIMD-group scope, SIMD-group and quad
   functions, threadgroup memory and builtins of the partition observe it.
 - A threadgroup deeper than 64, the floor's `maxComputeWorkGroupSize[2]`, runs as one row of its
@@ -159,7 +159,7 @@
   thread that needs it meanwhile waits for that one. Of a state that declares its threadgroup size
   (its main pipeline's, below), the creation lowers the partial-threadgroups variant, and the
   emulated-SIMD-group one where that size is not whole subgroups. A dispatch's lowering is counted
-  in `Metrics::translations_at_encode` (Known gaps of pipeline states, below), which a consumer
+  in `Metrics::translations_at_encode` ([Known gaps of pipeline states](COMPUTE-PIPELINE-GAPS.md)), which a consumer
   whose pre-pass prepares every dispatch keeps at 0. Its lowering is the same bounded translation as
   any other, and what it is refused for is the dispatch's refusal, never the creation's.
 - The dispatch region (two `uvec4`) gives every direct dispatch's kernel Metal's grid: its first
@@ -187,8 +187,8 @@
   that needs one asks for it, and its refusal is that dispatch's (Kernels past the stage bound, below). A kernel's `VkPipeline` at a threadgroup size,
   threadgroup memory lengths and an explicit imageblock's size only a dispatch gives is made at
   the consumer's `prepare_dispatch` call (below) or at the dispatch: one per module, threadgroup
-  size, threadgroup memory lengths (each rounded up, Compute encoders above) and imageblock
-  size, of which a module keeps 64 (Known gaps of pipeline states, below), on the encoding thread
+  size, threadgroup memory lengths (each rounded up, [Compute encoders](COMPUTE-ENCODERS.md)) and imageblock
+  size, of which a module keeps 64 ([Known gaps of pipeline states](COMPUTE-PIPELINE-GAPS.md)), on the encoding thread
   that first dispatches any of its states with them, which waits for it. Nothing the runtime records depends on when a compile finishes: there is one recorded
   form, made after the wait. Each such wait is counted in `Metrics::first_use_waits`, with its
   time in `first_use_wait_nanos` and the longest in `first_use_wait_max_nanos`, and again by where
@@ -198,7 +198,7 @@
   `first_use_raster_waits` (its pipeline under the depth clip mode `Clamp` or the triangle fill
   mode `Lines`), `first_use_unfinished_waits` (a state's main pipeline, compute or render,
   before its `finish_pipeline` made it, the main pipeline of the render pass object form a render
-  state's `finish_pipeline` did not make (Render encoders, below), and the pipeline of a render
+  state's `finish_pipeline` did not make ([Render encoders](RENDER-ENCODERS.md)), and the pipeline of a render
   state drawn without the colours its pass lacks, which no `finish_pipeline` makes) and `first_use_own_waits` (a kernel or
   a draw of the runtime's own: visibility results summed, a YCbCr attachment loaded or stored, a
   multisample texture copied to or from a buffer).
@@ -228,7 +228,7 @@
   through the device's pipeline cache where it is neither made nor being made, so a second call
   makes nothing, and so does a call for a state with no main pipeline or for a kernel past the
   stage bound. One call after the first has something to make: once the device has its first
-  texture whose codes need a map (Textures, below), a call for a state made before it whose
+  texture whose codes need a map ([Textures](TEXTURES.md#textures)), a call for a state made before it whose
   functions read a `float` texture at a slot or through a handle makes the state's second content
   and its main pipelines (`extended_contents`), from any thread while draws use the state. A
   dispatch or a draw that needs a main pipeline first waits for the make in flight, or makes the
@@ -236,8 +236,8 @@
   it would have recorded with it made: a state never finished runs the same, its first use making
   the pipeline. `Metrics::finished_pipelines` counts what the calls made, with their time in
   `finished_pipeline_nanos`, the driver's side of a state's make, which the consumer reads beside
-  the time of its own two calls; `failed_finishes` counts the calls whose make failed (Known gaps of
-  pipeline states, below). Its only error is `Error::Vulkan`.
+  the time of its own two calls; `failed_finishes` counts the calls whose make failed ([Known gaps of
+  pipeline states](COMPUTE-PIPELINE-GAPS.md)). Its only error is `Error::Vulkan`.
 - `ComputePipelineState::prepare_dispatch(Dispatch, threads_per_threadgroup,
   threadgroup_memory_lengths, imageblock_size)` has no Metal counterpart: it is a hook for a
   consumer's pre-pass. Metal compiles a compute state whole when the state is made; here a
@@ -294,7 +294,7 @@
   after another, so the width of the consumer's creating threads multiplies the bound:
   creations on 4 threads at once hold at most 2 GiB of translation.
 - A render state's `finish_pipeline` uses one more thread for its span where it makes the main
-  pipelines of both render pass object forms (Render encoders, below: only on a device without the
+  pipelines of both render pass object forms ([Render encoders](RENDER-ENCODERS.md): only on a device without the
   attachment feedback loop, for every content with both forms where
   `floor::DriverBug::InputAttachmentReads` applies, and elsewhere for one a draw of which took the
   no inputs form on an earlier device of the cache directory). The no inputs form's are made on one
@@ -373,7 +373,7 @@
   `pipeline-facts-compute-plain` and `pipeline-facts-compute-described` answer, and
   `supportIndirectCommandBuffers` (`support_indirect_command_buffers`) is the descriptor's: such a
   state is the same content as one without it and dispatches as any other, and it holds one content
-  more, which its commands run (Indirect command buffers).
+  more, which its commands run ([Indirect command buffers](INDIRECT-COMMAND-BUFFERS.md)).
 
 ## The cache directory
 
@@ -438,8 +438,8 @@ The directory holds:
   specializes and lowers as with no record, and keeps the record again. Records are written and
   counted as lowerings are, within the cap below. Beside a record, on a device without the
   attachment feedback loop, stands a file of 14 bytes of the same name with `-form` after it, where
-  a draw of the content made a main pipeline of the no inputs render pass object form (Render
-  encoders, below): the next device's `finish_pipeline` makes that one too. Its bytes are the same
+  a draw of the content made a main pipeline of the no inputs render pass object form ([Render
+  encoders](RENDER-ENCODERS.md)): the next device's `finish_pipeline` makes that one too. Its bytes are the same
   for every content, so nothing rewrites one, and one that holds others is a miss and is removed.
   Written and counted as the records are.
 - `ahead`: the names of the lowerings and records the last device used, in the order it first used
@@ -505,8 +505,8 @@ destroyed and the driver with them unloaded. Of processes in which 8 threads mak
 each at the start, 7 of 1,050 ended so on an RTX 5080 (615.71.09), and none of 1,050 that made this
 kernel first.
 The device's drop writes the open part once more where its size changed at all, and so does a quiesce
-before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
-exit). No creation waits for a write.
+before it, so a process that ends with `_exit` after a quiesce keeps what it made ([Quiesce and
+exit](QUEUES.md#quiesce-and-exit)). No creation waits for a write.
 
 The parts hold at most 256 MiB of data when the cache thread looks, in memory and on disk, and at most 32
 are full, about one and a half times the largest set measured: one boot of a compute benchmark makes
@@ -725,7 +725,7 @@ The sharing changes no harvested shader of the private corpus and no pipeline of
 programs: each keeps every word it had.
 
 Render stages have a bound of their own, 99,109, as no helper compiles a render stage: a render
-pipeline with a stage past it is refused (Known gaps of render pipeline states), and one at or
+pipeline with a stage past it is refused ([Known gaps of render pipeline states](RENDER-PIPELINES.md#known-gaps-of-render-pipeline-states)), and one at or
 under it compiles in the process that runs the program with no cap, past the kernels' bound too.
 The two numbers measure two things: where a kernel leaves the process, and where a render stage is
 refused because nothing else can compile it. They are one number again when a helper compiles
@@ -754,7 +754,7 @@ heaviest such stage's weight.
   (`Metrics::stage_fills`), and answers the helper's own times, from its host clock
   (`StageSpans`: its device's creation and its `vkCreateComputePipelines` calls); the make
   then succeeds when asked again. A kernel that reaches a texture buffer, on a device that holds a
-  format of them as words, has a pipeline and its words twin (Textures, above), made in one make:
+  format of them as words, has a pipeline and its words twin ([Textures](TEXTURES.md#textures)), made in one make:
   they are one request, one entry and one helper run, which compiles both. A request holds the module's
   words specialized for the pipeline (its specialization constants fixed at their values, as
   every compute pipeline's module is), the pipeline's entry point and pinned subgroup size, and the device's
@@ -877,7 +877,7 @@ cache is answered compile-required on both.
 - `ComputePipelineState::new_visible_function_table_in` takes the words' place from the consumer:
   an offset of a Shared block of the pool, a multiple of 256, of the bytes
   `ComputePipelineState::visible_function_table_size_and_align` answers, refused as an indirect
-  command buffer's place is (Indirect command buffers).
+  command buffer's place is ([Indirect command buffers](INDIRECT-COMMAND-BUFFERS.md)).
 - A call through an entry calls the function with that word among the linked functions of the
   dispatch's state, or of its draw's state's stage; a null entry, a table of no entries and an unbound slot are what the kernel's
   `is_null_visible_function_table`, `size` and null-pointer checks read. A table or handle another

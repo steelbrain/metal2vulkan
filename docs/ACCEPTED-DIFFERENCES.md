@@ -44,7 +44,7 @@ named states the rule in full.
   covers every pixel the viewport's near edges cross, as Metal does, and no pixel its far edges
   cross: where that pixel's sample lies outside the viewport or on its edge, this is the difference
   (240 elements); where the sample lies inside, it is a driver bug, a known gap of the runtime (its
-  README, Known gaps of render encoders).
+  [Known gaps of render encoders](runtime/RENDER-ENCODER-GAPS.md)).
 - **A line's tie-break is the device's own.** Lines draw at one sample a pixel by Bresenham's rule,
   which is Metal's (`bresenhamLines`, the runtime's floor): the pixels whose diamond the line exits,
   each within the one pixel Vulkan allows an implementation
@@ -68,7 +68,7 @@ named states the rule in full.
   reads `[[sample_mask]]`, and `multisample_counter`, which declares a sample-qualified varying it
   never reads; no measured one has neither); documented Metal names no count; here the count is the device's, for its memory writes and for anything it derives from
   them across runs, stored colours and sample mask included. The pipeline's fragment stage records
-  `PrecisionNote::DeviceFragmentRuns` (section 9). The conformance case `a2c-off-4-alpha-50` records
+  `PrecisionNote::DeviceFragmentRuns` ([Precision notes](PRECISION-NOTES.md)). The conformance case `a2c-off-4-alpha-50` records
   four runs of a fully covered pixel at four samples on an Apple M3 Max, and compares the runs word
   as nonzero alone.
 - **A sample's run that discarded changes no memory behind its `discard_fragment()`.** The Metal
@@ -96,7 +96,7 @@ named states the rule in full.
   (`MTLVisibilityResultModeBoolean`); an Apple M3 Max writes 1. Here a `Boolean` mode writes what
   the device's occlusion query gives without `VK_QUERY_CONTROL_PRECISE_BIT`, nonzero exactly where
   a sample passed: often the count of samples, which no program can rely on
-  (`RenderCommandEncoder::VISIBILITY_NOTE`, section 9). The conformance cases `visibility-boolean-*`
+  (`RenderCommandEncoder::VISIBILITY_NOTE`, [Precision notes](PRECISION-NOTES.md)). The conformance cases `visibility-boolean-*`
   compare its word as nonzero alone.
 - **A pass whose `visibilityResultType` is `Accumulate` adds its results into their words, as
   an Apple M3 Max does, on every device.** Metal on a Radeon Pro 5300M and a UHD Graphics 630
@@ -118,7 +118,7 @@ named states the rule in full.
   at a word it did not count ends with 0 in that word, over an older pass's count or the program's
   own bytes; in other passes of that shape, drawn by lot, most with a memory barrier right ahead of
   that `Disabled` and a draw behind it, Metal kept the word. We infer that the driver decides it and
-  no rule of Metal's. The runtime writes nothing there (the runtime's README, visibility results).
+  no rule of Metal's. The runtime writes nothing there (the runtime's [Render encoders](runtime/RENDER-ENCODERS.md)).
   The conformance case `visibility-counts-beside-disabled` records 27 such rows and 48 in which
   Metal keeps every word.
 - **A render pipeline state whose fragment function writes depth, with no depth attachment format,
@@ -180,8 +180,7 @@ named states the rule in full.
 **Render passes**
 
 - **The runtime's `DontCare` store writes what the pass rendered** (`metal2vulkan-runtime`'s
-  render encoder stores a `DontCare` attachment as it stores a `Store` one, its README's render
-  passes). Apple's page for
+  render encoder stores a `DontCare` attachment as it stores a `Store` one, [Render encoders](runtime/RENDER-ENCODERS.md)). Apple's page for
   `MTLStoreAction.dontCare`: "The GPU has permission to discard the rendered contents of the
   attachment at the end of the render pass, replacing them with arbitrary data." and "Some GPUs
   may still store the contents back to the texture, but you can't rely on that behavior. You need
@@ -196,14 +195,14 @@ named states the rule in full.
   attachment's texture reads the texels from before the pass, whatever the pass's load action or
   draws wrote before the barrier. The runtime orders the draws before such a barrier ahead of the
   next draw that reads an attachment of the pass, which reads what they rendered (the runtime's
-  README, Render encoders). A draw whose vertex, object or mesh function reads the attachment is
+  [Render encoders](runtime/RENDER-ENCODERS.md)). A draw whose vertex, object or mesh function reads the attachment is
   ordered so too: the runtime pays the barrier before it by ending the rendering around one global
   barrier, as no barrier inside a rendering reaches a stage before the fragments'
   (`VUID-vkCmdPipelineBarrier2-srcStageMask-09556`). No conformance case holds the order, as no
   Apple GPU has such a barrier; the runtime's device tests do.
 - **A draw that reads its own pass's color attachment with no barrier reads, at the pass's first
   such draw, what the load and the draws before it rendered**: the runtime orders them ahead of
-  that draw (the runtime's README, Render encoders). Metal defines no answer here, and the Macs
+  that draw (the runtime's [Render encoders](runtime/RENDER-ENCODERS.md)). Metal defines no answer here, and the Macs
   disagree: an M3 Max (macOS 27.0.1) read the texels from before the pass at every pixel, in a
   pass that clears too; an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 (macOS 26.7.1) read
   the earlier draw's texels at 98.6% and 99.99% of the pixels, and at all of them after a barrier
@@ -216,8 +215,7 @@ named states the rule in full.
   `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P`, `YCBCR10_444_2P` or an `_sRGB` twin of one
   held as its planes stores codes inside the box its draws' scissors cover, clipped to its area, a
   4:2:0 chroma plane over that box rounded out to even, and keeps every other code
-  (`metal2vulkan-runtime`'s README, its known gaps
-  of two-plane textures). Measured on an Apple M3 Max (macOS 27.0.1), Metal stores every texel of
+  (the runtime's [Known gaps of textures](runtime/TEXTURE-GAPS.md)). Measured on an Apple M3 Max (macOS 27.0.1), Metal stores every texel of
   each 32 x 32 tile the draws touch: a texel of such a tile outside the box holds there Metal's
   store of the colour its load read, which can differ from the code it held (an `x420` word's six
   low bits are 0 after the store), and here its own code. The conformance cases
@@ -246,14 +244,14 @@ named states the rule in full.
   reads through a storage buffer. Metal leaves the read undefined.
 - **The runtime answers as a Mac that keeps no texture compressed**, as a Mac with an Intel or
   AMD GPU keeps none, where an Apple silicon Mac's GPU keeps textures losslessly compressed: a new
-  texture reads zero until written (the runtime's README, Textures), where an Apple silicon Mac's
+  texture reads zero until written (the runtime's [Textures](runtime/TEXTURES.md#textures)), where an Apple silicon Mac's
   new `Private` texture reads zero or the compressed texture's fixed pattern, and a GPU blit
   through any texture keeps its bytes, where Apple's blit through a compressed texture writes some
   formats' canonical encoding. Metal leaves a new texture's contents undefined. The conformance
   suite's venue on the runtime presents no compression, so the answers such a Mac gives hold
   there.
 - **The runtime's heap texture size and alignment are the device's own** (`metal2vulkan-runtime`'s
-  `Device::heap_texture_size_and_align`, its README's textures): the device's own image
+  `Device::heap_texture_size_and_align`, [Textures](runtime/TEXTURES.md#textures)): the device's own image
   requirements, not Metal's, the size rounded up to and the alignment raised to the device's
   `bufferImageGranularity`, so a buffer placed by the same answers never shares a granularity page
   with the texture. The answers differ by device, so the consumer places by this device's. A texture
@@ -295,7 +293,7 @@ named states the rule in full.
   dispatch of a zero grid included) and none at a commit that binds nothing, as the runtime does.
   For a range named, that 5300M uploads the whole buffer while the GPU has not written it;
   the runtime does so for a buffer of at most `WHOLE_COPY_IN` bytes, and takes the ranges named
-  alone of a longer one (the runtime's README, Memory blocks and buffers).
+  alone of a longer one (the runtime's [Memory blocks and buffers](runtime/MEMORY.md)).
 
 **Function constants**
 
@@ -317,9 +315,7 @@ named states the rule in full.
   is required, read only where `is_function_constant_defined` says, or only gates an argument.
   `FunctionDescriptor::needs_specialization` answers it (`FunctionDescriptor::specialized` and the
   function's `function_constants_dictionary`); the runtime does not ask it and makes the state,
-  each constant without a value reading as above. A linked function keeps its own rule (section
-  3, "Linked functions: names and constants").
-- **A required constant the request leaves without a value is undefined, not emulated.** Apple's
+  each constant without a value reading as above. A linked function keeps its own rule ([What a compile makes of the code](FORMS.md#other-compute-features), "Linked functions: names and constants"). - **A required constant the request leaves without a value is undefined, not emulated.** Apple's
   `MTLFunctionConstant.required` page says such a constant needs a value to specialize the
   function, yet Metal makes the function and its pipeline state without one, and runs it (an M3
   Max under macOS 27.0.1, the probe `undefined_function_constant_values.m`, cases `set0` and
@@ -367,7 +363,7 @@ named states the rule in full.
   under macOS 27.0.1 (the conformance case `reflection-folded-operations`). No value the function
   computes differs by it.
 - **A linked function's constant without a value reads as zero too**, where the function was made
-  specialized (section 3, "Linked functions: names and constants"). Metal makes that pipeline,
+  specialized ([What a compile makes of the code](FORMS.md#other-compute-features), "Linked functions: names and constants"). Metal makes that pipeline,
   and its read is undefined: a kernel storing `x * scale + 1` of such a function stored nothing on
   an M3 Max under macOS 27.0.1.
 - **A program-scope constant that the function constants make an integer division by zero reads as
@@ -394,7 +390,7 @@ named states the rule in full.
   state and filters it as nearest on every device, the x86 Macs' answer: its device sampler and its
   sampler word are the nearest filter's (`SamplerMinMagFilter::Cubic`). A guest's raw 2 reaches the
   runtime as that variant. A constexpr sampler of `filter::bicubic` is another path, sampled
-  through Metal's bicubic filter (section 1, `PushField::BicubicTexels`).
+  through Metal's bicubic filter ([The forms](FORMS.md#the-forms), `PushField::BicubicTexels`).
 - **A constexpr sampler's own `bias(value)` is added to the level of every sample.** The Metal
   Shading Language specification (version 4.1, the table of sampler states) calls it "the
   level-of-detail (LOD) bias to apply before sampling", and Apple's feature set tables list
@@ -415,7 +411,7 @@ named states the rule in full.
 **Linked functions**
 
 - **A reference of another type reads zero or its arguments' bits where Metal's read is
-  undefined** (section 3, "Linked functions: types"). A parameter the reference passes nothing
+  undefined** ([What a compile makes of the code](FORMS.md#other-compute-features), "Linked functions: types"). A parameter the reference passes nothing
   for reads zero, as Metal's read zero on an M3 Max under macOS 27.0.1 and on a Radeon Pro 5300M
   and a UHD Graphics 630 under macOS 26.7.1. An argument of another width passes its low bits to a
   narrower parameter, as the 5300M did for a `float` passed to a `half`, where the M3 Max and the
@@ -571,14 +567,14 @@ named states the rule in full.
   stored in a buffer alike (`crates/metal2vulkan-conformance/probes/misaligned_buffer_binds.m`).
   A function kernel's argument of 8- or 16-byte alignment bound at a multiple of 4 below it is not
   refused: that rule reaches each of its elements at its own address, and the dispatch runs a
-  variant of the kernel that reaches them there (section 1, `LoweringInputs::word_bound_buffers`),
+  variant of the kernel that reaches them there ([The forms](FORMS.md#the-forms), `LoweringInputs::word_bound_buffers`),
   though Metal's API validation refuses that bind offset too; a draw's vertex or fragment
   function bound so runs the state's content lowered the same way. So does an argument of alignment 4
   that a kernel reads through a `float4 *`, whose accesses state 16, on a device that binds its
   buffers (`LoweringInputs::stated_alignments`), where it is bound off a multiple of 16. Such a buffer that a 64-bit
   atomic may reach off a multiple of 8, and a consumer-compiled function's, are still refused.
 - **A bound kernel buffer's out-of-bounds reach is its descriptor's, a few bytes wider than the
-  buffer** on a device that binds a kernel's buffers (section 1,
+  buffer** on a device that binds a kernel's buffers ([The forms](FORMS.md#the-forms),
   `DeviceProfile::binds_kernel_buffers`). Out-of-bounds accesses of a buffer are undefined in
   Metal; the runtime's contract elsewhere is zero for a read and nothing for a write outside the
   buffer. Under robust buffer access 2 that holds outside the descriptor's range, which is wider
@@ -606,7 +602,7 @@ named states the rule in full.
   the padding before the next buffer at a multiple of 256, which no zeroing of the buffer
   reaches, so they read zero or the same device's earlier bytes there, never another device's (a
   device's blocks are ranges of its own allocations). A kernel on a device that does not bind
-  its buffers, a render stage, and every slot that keeps its address (section 1) read zero and
+  its buffers, a render stage, and every slot that keeps its address ([The forms](FORMS.md#the-forms)) read zero and
   write nothing outside the buffer exactly.
 - **A recursive call past the call stack yields zero**: the stack holds what Metal's byte model
   holds for the pipeline's `max_call_stack_depth`; a call that finds it full returns zero, where
@@ -652,13 +648,12 @@ named states the rule in full.
   reflection it reads names, and the kernel reads and writes the same arguments
   (the conformance cases `opencl-arguments-*`).
 - **OpenCL C's maths functions answer within OpenCL C's bound, not Metal's bits.** The ones that
-  the Metal Shading Language has not (section 3 lists them and the bounds) are computed in the
+  the Metal Shading Language has not ([What a compile makes of the code](FORMS.md#other-compute-features) lists them and the bounds) are computed in the
   module, by one form on every device, where Metal calls its own library. Here each answer is
   within the bound of the value; Metal's was measured within it too on an M3 Max (macOS 27.0.1) at
   the conformance cases' operands (`opencl-maths-*`), but for `erfc`, up to 61 units in the last
   place from the value, and `tgamma`, up to 192, where the bound is 16. The exact ones (`logb`,
-  `remainder`, `remquo` and the sign that `lgamma_r` stores) are Metal's bit for bit but at section
-  3's edges.
+  `remainder`, `remquo` and the sign that `lgamma_r` stores) are Metal's bit for bit but at the edges that page names.
 - **A view made with a swizzle reads through it over its texture's own swizzle**
   (`metal2vulkan-runtime`'s `Texture::new_texture_view_with_swizzle`), as Apple documents
   `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:`: "The swizzle pattern of the
@@ -751,7 +746,7 @@ named states the rule in full.
   texel, three zero words and the second row's first texel. No documented rule gives a copy any
   effect outside its region, so the runtime keeps the region's words as written. A layout of
   Metal's 2-byte texels that the words do not fill is `Gap::TwoPlaneUse` of
-  `TwoPlaneGap::TexelPitch` (the runtime's README).
+  `TwoPlaneGap::TexelPitch` (the runtime's [Known gaps of textures](runtime/TEXTURE-GAPS.md)).
 
 **Thread memory**
 
@@ -777,8 +772,7 @@ named states the rule in full.
   arguments out in one allocation, each argument where the previous one ends, so a write past one
   lands in the next; it keeps a write up to the allocation's total rounded up to 64 bytes and
   reads it back, and it drops a write past that, which reads 0, in every threadgroup and every
-  run. Under shader validation the bound is the exact total. The translator keeps the same memory (section 3,
-  Threadgroup memory): its arena is Metal's layout, its end the total rounded up to 64 bytes, and
+  run. Under shader validation the bound is the exact total. The translator keeps the same memory ([What a compile makes of the code](FORMS.md#other-compute-features), Threadgroup memory): its arena is Metal's layout, its end the total rounded up to 64 bytes, and
   past it a store meets the arena's sink. The differences:
   - A load or an atomic past the end reads the sink: 0, or what this threadgroup's own accesses past
     the end stored there, never another threadgroup's or another pipeline's bytes, as every
@@ -790,13 +784,13 @@ named states the rule in full.
     sink in its own last 32 or 16 bytes: a store past its end may change them, and a load past it
     reads them. 32,768 is a multiple of 64, so the rounding adds nothing there.
   - `metal2vulkan-runtime` rounds each length set up to a multiple of 512 bytes where the device has
-    room for all of them so rounded (its README, Limits), so a store past an argument's length may
+    room for all of them so rounded (its [Limits](runtime/FLOOR.md#limits)), so a store past an argument's length may
     lie between it and the next argument, which Metal's store reaches.
   - Metal allocates nothing for an argument the function does not use (its reflection's `isUsed`
     is false: measured, a kernel that uses only a length-0 argument keeps no write at all), where
     the arena holds every argument the function declares at its length. A write past a used
     argument's end may read back here where Metal drops it.
-  - A kernel-local array held as a typed object (section 3, Threadgroup memory) contains an
+  - A kernel-local array held as a typed object ([What a compile makes of the code](FORMS.md#other-compute-features), Threadgroup memory) contains an
     access past its own end, which MSL leaves undefined and Metal lands in the neighbouring local
     array or argument (measured on the same Mac), to the object: a store is dropped and a load's value is
     unspecified.
@@ -808,8 +802,8 @@ named states the rule in full.
   `wait_until_scheduled`). Apple defines `MTLCommandBufferStatusScheduled` as "All dependencies have
   been resolved and the command buffer has been scheduled for execution", and promises no time
   between the two. The device's one submit thread schedules every queue's command buffers, each
-  once its earlier driver calls have returned (the runtime's README, Queues,
-  command buffers and events). So a command buffer whose wait an earlier submission's
+  once its earlier driver calls have returned (the runtime's [Queues,
+  command buffers and events](runtime/QUEUES.md)). So a command buffer whose wait an earlier submission's
   signal meets stays `Committed`, its scheduled handlers not run, for as long as that submission's
   driver call lasts, where an Apple M3 Max had scheduled it while the signalling command buffer
   still ran. A command buffer that waits for nothing, the signalling one among them, stays
@@ -837,7 +831,7 @@ named states the rule in full.
   says of `MTLCommandBufferStatusError` only "Execution of the command buffer was aborted due to
   an error during execution", and of `MTLCommandBufferErrorInvalidResource` "The command buffer
   referenced an invalid resource." The runtime records nothing for the command that fails it (a
-  blit of a `Memoryless` texture among them, the runtime's README, Textures) and runs every
+  blit of a `Memoryless` texture among them, the runtime's [Textures](runtime/TEXTURES.md#textures)) and runs every
   other command of it, its event signals included, as it runs a command buffer that completes.
   An Apple M3 Max with macOS 27.0.1 keeps the work and the signals up to the command buffer's
   last event signal before the failing encoder and drops the rest: with no signal before it, a
@@ -852,7 +846,7 @@ named states the rule in full.
 
 - **A write whose queue holds nothing back is seen by another queue's command buffer committed
   after it** (`metal2vulkan-runtime`). A writer whose queue has room on the device's `VkQueue`
-  (fewer than two submissions in flight always, the runtime's README) is submitted at once, ahead of every command buffer committed after it on any queue, so a later
+  (fewer than two submissions in flight always, the runtime's [Queues, command buffers and events](runtime/QUEUES.md)) is submitted at once, ahead of every command buffer committed after it on any queue, so a later
   reader on another queue reads the write, on every device and every run: all 1024 words in the
   conformance case `fence-none-tracked-behind-one`, whose writer's queue has one busy command
   buffer in flight. That is the order Apple describes for a tracked resource: the framework
@@ -864,5 +858,4 @@ named states the rule in full.
   leave its queue room, and the reader reads 0 words too; where that room came before the reader
   was committed, the queue holds nothing back and the reader reads all 1024, as on Metal with
   nothing ahead of the writer (`fence-none-tracked`). Both cases take 0 or 1024 and no other
-  count. The runtime's README states what was measured
-  (`crates/metal2vulkan-runtime/README.md`, "Queues, command buffers and events").
+  count. The runtime's [Queues, command buffers and events](runtime/QUEUES.md) states what was measured.

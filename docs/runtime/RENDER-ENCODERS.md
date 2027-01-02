@@ -25,7 +25,7 @@
     rendering, wrote nothing but its attachments, resolved nothing and had no visibility result
     buffer. Its draws come after the first one's as after a memory barrier inside one encoder: a draw
     that reads an attachment in place is ordered behind all of them and the clear by the barrier
-    inside the rendering, or by the order the read has of itself (Attachment reads), and one that
+    inside the rendering, or by the order the read has of itself ([Attachment reads](FLOOR.md#attachment-reads)), and one that
     reads it through the feedback loop ends the rendering and begins it again, once. So does the first
     draw that writes memory, and an execution of an indirect command buffer's commands, as an
     encoder before it may read what it writes. Between the two encoders the command buffer may
@@ -107,7 +107,7 @@
   length each draw pushes (`renderTargetArrayLength`, at least 1); so at 0 and 1 every index
   renders the attachment's slice, as Metal's does. A fragment function reads the index as the
   vertex function wrote it, through a flat varying, so it reads 3 where the vertex function wrote
-  3 into a pass of one layer. Device creation enables `shaderOutputLayer` (Floor). Metal's rules
+  3 into a pass of one layer. Device creation enables `shaderOutputLayer` ([Floor](FLOOR.md)). Metal's rules
   (the conformance case `layered-render-target-array-length`, recorded on an Apple M3 Max, macOS
   27.0.1): at 0 and 1 the index is ignored, at 2 or more index `i` renders slice `slice + i`, and
   the load and store cover every layer.
@@ -120,7 +120,7 @@
   `DontCare`. On a tile-based device this stores a target Metal could discard. A clear color is a `float` in a
   float, normalized or sRGB channel, which the device converts to the format by its own rules
   (Vulkan clamps a normalized value and asks for rounding to nearest; the code Metal stores at a
-  tie is its own, Known gaps of render encoders); an integer channel's is truncated toward zero and
+  tie is its own, [Known gaps of render encoders](RENDER-ENCODER-GAPS.md)); an integer channel's is truncated toward zero and
   saturated to the channel's width, NaN 0, as Metal's. A rotated format's clear color, and `A8Unorm`'s held in `R8_UNORM`, go through
   the format's rotation. A clear stencil keeps its low 8 bits.
 - A pass that clears the whole of a depth attachment to a value other than 0, where the texture may
@@ -138,7 +138,7 @@
 - A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and `Unknown`
   where the attachment names a resolve texture) uses Vulkan's own resolve. Except for the
   drawless colour resolve below, and a resolve into planes of a 3D texture, which the resolve
-  command, on one driver the pass or a copy, makes behind the rendering (Known gaps of textures), the attachment's `VkRenderingAttachmentInfo` names a view
+  command, on one driver the pass or a copy, makes behind the rendering ([Known gaps of textures](TEXTURE-GAPS.md)), the attachment's `VkRenderingAttachmentInfo` names a view
   of the resolve texture's `resolve_level` and `resolve_slice` and a resolve mode. This adds
   no extra pass, copy or barrier. A resolve texture whose home is shader-read-only moves to
   the attachment layout and back with the pass, as an attachment does (on a device with
@@ -241,12 +241,12 @@
   its area rounded up to 32 pixels a side, clipped to the attachment. So a `Clear` pass's band
   holds its clear value, a `Load` keeps the band, and a `DontCare` leaves it undefined, as Metal
   allows any value there. A resolving pass resolves the band too, from the samples its load left
-  there (Known gaps of render encoders).
+  there ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)).
 - A pass orders itself as a blit's copy does, with two barriers. The first runs it after every
   earlier command, makes their writes visible to it, and moves each attachment whose home layout is
   read-only to the attachment layout; one whose home is general or the attachment layout renders
-  there. On a device with unified image layouts every attachment's home is general (Floor: Image
-  layouts), so no attachment moves for the pass, and a blit's or copy's image is copied at home with
+  there. On a device with unified image layouts every attachment's home is general ([Floor](FLOOR.md): [Image
+  layouts](FLOOR.md#image-layouts)), so no attachment moves for the pass, and a blit's or copy's image is copied at home with
   no move either; only a read through the feedback loop moves an image, to the feedback layout and
   home. It pays a barrier an encoder owed, and the hazard sets start again. It is recorded as the
   pass's rendering begins. Where the first draw reads an attachment the pass loads, the move to the
@@ -345,7 +345,7 @@
   format Metal holds in two planes, one on a device without the attachment feedback loop, a colour
   that no state of the pass's formats blends into (an integer format's, or a pass's with no such
   state), and one past the 64 pipelines. Behind the barrier the driver's own clear can still be
-  lost, rarely (Known gaps of render encoders). Behind a barrier that makes writes visible, as a
+  lost, rarely ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)). Behind a barrier that makes writes visible, as a
   pass that shares an image with one before it has, none was in 70,000 steps on that 780M. A larger
   image waits because the driver makes a clear of any size by such a draw where it keeps no
   compression for the image, as for a linear one, or clears less than all of it
@@ -370,7 +370,7 @@
   object function. A command buffer without a mesh draw records nothing for it.
 - Refused, as Metal's validation stops them: an attachment's texture made without `RenderTarget`
   usage, but a colour texture of one sample whose image has the attachment usage
-  (`Refusal::AttachmentUsage`, Textures), a level or slice past its texture's
+  (`Refusal::AttachmentUsage`, [Textures](TEXTURES.md#textures)), a level or slice past its texture's
   (`Refusal::AttachmentPlace`), a color attachment of a block-compressed, depth or stencil format, a
   depth attachment of a format without depth or a stencil attachment of a format without stencil
   (`Refusal::AttachmentFormat`). A refused descriptor leaves the command buffer open for another
@@ -392,12 +392,12 @@
   8-bit unorm code (`metal2vulkan::bind::alpha_test_code`), and its fragment function compares its
   color 0's alpha's code with it; a fragment that fails writes nothing.
 - An encoder also holds the line width (`set_line_width`, Apple's `setLineWidth:` SPI): 1 until the
-  encoder sets it, and every width is taken. On a device with `wideLines` (Floor, Chosen by a query)
+  encoder sets it, and every width is taken. On a device with `wideLines` ([Floor](FLOOR.md), [Chosen by a query](FLOOR.md#chosen-by-a-query))
   lines, a mesh function's among them, and the edges of triangles and patches in fill mode `Lines`
   draw at the width Metal draws (a whole number of sixteenths of a pixel, rounded down, up to 16),
   at most the widest of the device's `lineWidthRange`, and 1 pixel wide where Metal's is below 1; on
   any other they draw 1 pixel wide. What a line's pixels may differ by is its note's
-  (`RenderCommandEncoder::LINE_NOTE`; docs/API.md, section 10). A draw of filled triangles or points
+  (`RenderCommandEncoder::LINE_NOTE`; [Accepted differences](../ACCEPTED-DIFFERENCES.md)). A draw of filled triangles or points
   runs alike at any width, as Metal's do. The width is dynamic state (`VK_DYNAMIC_STATE_LINE_WIDTH`)
   of the `VkPipeline`s that draw lines alone: the line class's, a mesh function's that emits lines,
   and the triangle and patch classes' under fill mode `Lines`. Every other's create info names no
@@ -412,12 +412,12 @@
   `[[barycentric_coord]]` weighs a strip's odd triangle `i` in the order `i + 1`, `i`, `i + 2`, not
   `i`, `i + 2`, `i + 1`, as Metal does on an Apple M3 Max under macOS 27.0.1. The commands of an
   indirect command buffer read the first vertex under both modes, as there. The mode is no command:
-  a draw it shows in goes through the `VkPipeline` its state has for that vertex (Render pipeline
-  states), `VkPipelineRasterizationProvokingVertexStateCreateInfoEXT` in its create info, and any
+  a draw it shows in goes through the `VkPipeline` its state has for that vertex ([Render pipeline
+  states](RENDER-PIPELINES.md)), `VkPipelineRasterizationProvokingVertexStateCreateInfoEXT` in its create info, and any
   other draw is the same under both, but that a strip drawn without an index buffer has restarts
   off, which act on indexed draws alone. `Device::supports_provoking_vertex_mode` answers whether the
-  device has the last vertex (Provoking vertex, under Floor); one without it refuses that mode
-  (Known gaps of render encoders).
+  device has the last vertex ([Provoking vertex](FLOOR.md#provoking-vertex)); one without it refuses that mode
+  ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)).
 - An encoder also holds where its indexed strips and lists restart (`set_primitive_restart`):
   strips at the all-ones index of their index type (`PrimitiveRestart::AllOnes`), Metal's documented
   behaviour, until the encoder says another. `PrimitiveRestart::Index` is Apple's
@@ -440,8 +440,8 @@
   after one binds its index buffer again, and an encoder that sets nothing records nothing for it.
   `Never` clears the draw's primitive restart enable. `Device::supports_primitive_restart_index`
   answers whether the device takes an index, and `Device::supports_primitive_restart_in_lists`
-  whether its lists restart too (Restart index, under Floor); one that does not refuses it (Known
-  gaps of render encoders).
+  whether its lists restart too ([Restart index](FLOOR.md#restart-index)); one that does not refuses it ([Known
+  gaps of render encoders](RENDER-ENCODER-GAPS.md)).
 - `draw_primitives` and `draw_indexed_primitives` are one `vkCmdDraw` or `vkCmdDrawIndexed` each.
   A draw pushes its functions' fields in the one push range (the addresses of their buffer slots
   plus offsets, the resource IDs of their textures and sampler states, the state's constexpr
@@ -578,7 +578,7 @@
   draws through the state's depth range twin: its content
   lowered again, its vertex function storing `znear * w + (zfar - znear) * z` as its position's
   z and its clip space's z bounds, `z` and `w - z`, as two clip distances after its own, drawn
-  with the viewport at `[0, 1]` and the device's depth clamp (`depthClamp`, Floor). Under the
+  with the viewport at `[0, 1]` and the device's depth clamp (`depthClamp`, [Floor](FLOOR.md)). Under the
   `Clamp` depth clip mode the two distances clip nothing, by a word the draw pushes, and the
   viewport takes the range's part in `[0, 1]`, to which Metal clamps the depth there. So it clips,
   reads, stores and tests what Metal does, through the device's arithmetic
@@ -596,26 +596,26 @@
   `n + z / w * (f - n)`, so `z = -w` comes to `2n - f`; the `Clamp` mode clips nothing and clamps the
   depth to `[2n - f, f]` (an Apple M3 Max, macOS 27.0.1: the conformance suite's
   `open-gl-pass-depth`). The draw's `VkPipeline` takes `negativeOneToOne`
-  (`VK_EXT_depth_clip_control`, Depth clip control, under Floor), and its viewports are recorded
+  (`VK_EXT_depth_clip_control`, [Depth clip control](FLOOR.md#depth-clip-control)), and its viewports are recorded
   with depths `2n - f` to `f`. The mode is a baked state, as a pass's sample positions are, and part
   of the pre-rasterization library: a state's creation makes the `VkPipeline` of its own flag
   (`PrivateRenderState::open_gl_mode_enabled`), the pass decides at the draw, and the first draw of
   a state in a pass of the other mode makes that one, a front library and a link where the device
   has pipeline libraries. An encoder of any other pass does no more for it. A `2n - f` outside
   `[0, 1]`, which no `glDepthRange` gives, draws as Metal's where nothing shows the depth, and is a
-  known gap elsewhere (Known gaps of render encoders).
+  known gap elsewhere ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)).
 - `set_viewports` and `set_scissor_rects` are `setViewports:count:` and
   `setScissorRects:count:`, 1 to 16 each, recorded with their count (`vkCmdSetViewportWithCount`,
   `vkCmdSetScissorWithCount`, so no pipeline is made for a count). A vertex function's
   `[[viewport_array_index]]` selects a viewport per primitive: the translator stores it to
-  `ViewportIndex` (Floor: `multiViewport`, `shaderOutputViewportIndex`), 0 for an index at or past
+  `ViewportIndex` ([Floor](FLOOR.md): `multiViewport`, `shaderOutputViewportIndex`), 0 for an index at or past
   the encoder's count, which a draw pushes, as Metal draws it through viewport 0. A draw of any
   other function draws through viewport 0. Vulkan takes as many scissors as viewports: each
   viewport's is the rectangle of its index, the one rectangle where one is set, and none past
   the rectangles set where several are, each cut to the pixels its viewport covers. The index is
   stored as the function writes it, as a layer index is (Layered rendering, below).
 - A draw may read an attachment of its own pass through a texture, as Metal reads a render
-  target (Floor, Attachment reads): through the attachment feedback loop where the device has it,
+  target ([Floor](FLOOR.md), [Attachment reads](FLOOR.md#attachment-reads)): through the attachment feedback loop where the device has it,
   else through a copy. The texture reaches the
   attachment's level and layer, the vertex function or the fragment function reads it and nothing
   writes it, and its image is a colour render target. Other attachments of the pass may render
@@ -630,7 +630,7 @@
   home, or the feedback layout once the pass moved the image. A
   texture in place over a buffer is read through the loop where its linear image took the
   feedback usage, else
-  through a copy (Memory blocks and buffers); its home is general. Any other image's home is
+  through a copy ([Memory blocks and buffers](MEMORY.md)); its home is general. Any other image's home is
   general where it has a storage view (made for shader writes, or of an
   unknown usage, where the device stores its format), shader-read-only where shaders read it,
   else the attachment layout, and its image takes the sampled and feedback usages where the
@@ -683,7 +683,7 @@
   the pass renders the attachment already (below). So one barrier moves the image's other levels
   and layers there before the pass's first such draw, the pass's second barrier moves them home,
   and until then every draw of the pass samples the image's textures through elements of set 1's
-  fetch tail that name that layout (Set 1 and index grants). An image whose home is the general
+  fetch tail that name that layout ([Set 1 and index grants](SET-1.md)). An image whose home is the general
   layout moves nowhere, and its textures keep their own elements. The function may read any level,
   which a uniform can name, so nothing is asked of it but in what it may read of the attachment: a
   draw goes this way only where Metal leaves that undefined, as the pass's load wrote the level
@@ -706,14 +706,14 @@
   the pass writes, as they were before the pass; and behind a barrier over the render targets, which
   Apple's feature set tables give Mac2 GPUs and no Apple GPU, the texels the draws before it left,
   but for those the reading draw writes itself. No device reads them in a draw that writes the
-  aspect, so the draw is refused in such a pass (`AttachmentReadCause::DepthStencil`, Known gaps
-  of render encoders). A texture view of the levels the function reads, without the attached one, is
+  aspect, so the draw is refused in such a pass (`AttachmentReadCause::DepthStencil`, [Known gaps
+  of render encoders](RENDER-ENCODER-GAPS.md)). A texture view of the levels the function reads, without the attached one, is
   no such read, and reads them in every pass.
 - Through a copy, on a device without the feedback loop where the read is neither beside what the
   pass renders (above) nor in place (below),
   and for a surface plane or a texture in
   place over a buffer whose image took no feedback usage, a Direct3D 11 plane's on every device
-  (Exported surfaces; Memory blocks and buffers), the draw reads the image's shadow: an image of the same
+  ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces); [Memory blocks and buffers](MEMORY.md)), the draw reads the image's shadow: an image of the same
   format, extent, levels and layers, made at the first draw that reads the image and freed with it
   (`Gauges::shadows` and `shadow_bytes`). A texture that reaches the attachment's level and layer
   reads the shadow through its second element. One that reaches neither reads the image at home.
@@ -802,8 +802,8 @@
   every fetch reads through a tile image pays none of these. The texture is a 2D
   texture (a 2D multisample one in a multisampled pass) whose first level and slice the pass
   renders, made with an index, of a colour render target's image, read by shaders or not, with a
-  storage view or not: a texture of its own image, a surface plane's (Exported surfaces), or a
-  texture's linear image in place over a buffer (Memory blocks and buffers). It
+  storage view or not: a texture of its own image, a surface plane's ([Exported surfaces](SHARED-WITH-OTHERS.md#exported-surfaces)), or a
+  texture's linear image in place over a buffer ([Memory blocks and buffers](MEMORY.md)). It
   may be a 2D array texture (a multisample one) too, whose first level the pass renders from its
   first slice, one layer or several: each fragment reads the layer it renders, as in Metal.
   Where the read is not in place (below), which takes an array at any slice with the state's own
@@ -862,9 +862,9 @@
   makes the main pipelines of the own inputs form, which nearly every pass takes, and where passes
   may start in the no inputs form (above), which their attachments decide and no state tells, those
   of both forms at once. Any other pipeline is made by the first draw that takes it, which waits for
-  it (Known gaps of render encoders). Where that was a main one of the no inputs form that
-  `finish_pipeline` leaves to a draw, the cache directory keeps so (`renders/`, The cache
-  directory), and `finish_pipeline` makes both forms' at once from the next device on. A depth or
+  it ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)). Where that was a main one of the no inputs form that
+  `finish_pipeline` leaves to a draw, the cache directory keeps so (`renders/`, [The cache
+  directory](COMPUTE-PIPELINES.md#the-cache-directory)), and `finish_pipeline` makes both forms' at once from the next device on. A depth or
   stencil format's aspect the pass does not attach is loaded, and stored with
   `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the last 256 render pass
   objects its passes began, each command buffer those its passes began until it retires, and the
@@ -939,8 +939,7 @@
   slot, a channel order a view rearranges), of an array, cube, 3D or multisample texture, through
   a stand-in, or of a colour past those the device reads in place.
 - In place through tile images, on a device with the feedback loop whose coherent tile-image
-  colour reads the floor takes (`floor::Capabilities::tile_image_color_read`, Attachment reads
-  below): every render content's fragment function is the translator's tile-image variant
+  colour reads the floor takes (`floor::Capabilities::tile_image_color_read`, [Attachment reads](FLOOR.md#attachment-reads)): every render content's fragment function is the translator's tile-image variant
   (`VariantKey::tile_image_attachments`), and a draw reads a colour attachment at the fragment's
   own pixel (and its sample, in a multisampled pass) through the attachment's tile image
   (`OpColorAttachmentReadEXT`), with no descriptor, no usage and no layout of its image asked,
@@ -952,7 +951,7 @@
   read is coherent: in rasterization order after the colour writes of every earlier fragment of
   the pixel, those of its own draw included, as Metal orders it, so no barrier goes before it, the
   rendering does not end, and the read records no `unordered-fetch-within-draw`; a
-  color input's records `undefined-fetch-in-helpers` instead (Known gaps of render encoders). Each
+  color input's records `undefined-fetch-in-helpers` instead ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md)). Each
   draw that reads so counts in `Metrics::attachment_in_place_reads`. The read tests the word the draw pushes, as the
   input attachment's does, so the draws whose read cannot go in place take the feedback loop with
   the same pipeline. No texture slot reads in place on such a device: a slot that reads an
@@ -983,7 +982,7 @@
   over other rows of the attachment's buffer), in a pass of one layer and one sample, records one
   global memory barrier inside the rendering, by region, from the colour attachments' writes to the
   fragment shader's sampled reads (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`), which
-  `dynamicRenderingLocalRead` allows (Floor, Attachment reads); the rendering does not end. So does
+  `dynamicRenderingLocalRead` allows ([Floor](FLOOR.md), [Attachment reads](FLOOR.md#attachment-reads)); the rendering does not end. So does
   a draw whose every such read is a colour read in a layered pass of one sample. Its regions are
   each one pixel of one layer, so it orders the pixels the draw reads and no other, and the memory
   barrier stays owed to a later draw that reads beyond its own pixels. Neither draw records it, and
@@ -991,8 +990,8 @@
   invocations, meets none that a draw since the last such barrier rendered: Vulkan's feedback loop
   holds reads and writes of an attachment apart pixel by pixel. From the pass's first read through
   the loop the encoder keeps the bounds of the scissors each draw that writes a colour records,
-  whichever attachment it writes: at most eight, then the one rectangle bounding them (Known gaps of
-  render encoders). A draw that reads beyond
+  whichever attachment it writes: at most eight, then the one rectangle bounding them ([Known gaps of
+  render encoders](RENDER-ENCODER-GAPS.md)). A draw that reads beyond
   them, reads a slot in a layered pass or reads in a multisampled one pays it by ending the
   rendering: one global barrier is recorded and the rendering begins again, which orders every pixel
   the draw reads. Elsewhere it records nothing: everything before the pass is ordered before it, and
@@ -1026,7 +1025,7 @@
   meets a third such pass shape keys the descriptor and looks a content up again, about 14,500
   user-space instructions on lavapipe, where a set of a state that renders into its pass is 140
   and takes neither, nor do its draws. Every render state keeps its descriptor while it lives, and through it its functions' own
-  modules, not their libraries (Compute pipeline states). Keeping it costs every render state's make
+  modules, not their libraries ([Compute pipeline states](COMPUTE-PIPELINES.md)). Keeping it costs every render state's make
   the descriptor's copy, and its drop the copy's: a make of a content the device already holds takes
   about 13,500 user-space instructions on lavapipe against about 11,800 without it, once a state and
   never a draw. A state that names a colour its pass leaves unset between two colour attachments

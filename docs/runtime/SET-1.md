@@ -7,7 +7,7 @@ whose `gpuResourceID` holds index `i`: 65,536 sampled textures and then 65,536 s
 update-after-bind limits fit it beside set 1, set 2, set 3 input attachments, colour attachments
 and set 0, for unswizzled `[[color(n)]]` fetches of swizzled attachments on feedback-loop and
 shadow paths, a texture's view in the general layout for draws that sample its image beside what
-their pass renders (Render encoders) and unswizzled blit readback of swizzled multisample
+their pass renders ([Render encoders](RENDER-ENCODERS.md)) and unswizzled blit readback of swizzled multisample
 depth/stencil textures and of multisample colours as their bytes), 65,536 storage textures and then
 65,536 level elements (binding 1), 8,000 samplers of each use, plain, depth comparison, integer
 texture and plain with another border colour (bindings 2, 3, 4 and 7), and 65,536 uniform and 65,536
@@ -27,7 +27,7 @@ resources and the descriptors in all pools that go with them; the floor holds 19
 65,536 sampled images whose element `i` is the second plane of texture `i` where Metal holds its
 format in two planes, a null descriptor elsewhere, and 256 elements past them, one for the life of
 each texture over a surface's two planes whose alpha a draw reads as its own attachment's through
-the feedback loop (Known gaps of textures). The device makes its layout and no set of it.
+the feedback loop ([Known gaps of textures](TEXTURE-GAPS.md)). The device makes its layout and no set of it.
 The first texture with a second plane makes its pool and its one set, every element null, which
 stay until the device drops (`Gauges::second_plane_sets`, 0 until then), so a device on which no
 such texture lives holds no descriptor of it, and only a pipeline whose functions read a second
@@ -56,12 +56,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the attachment feedback loop it is the texture's view in the feedback layout, written with
   element `i` for a texture whose image a pass may move there (a colour render target not in place
   over a buffer); on a device without the loop it is the texture's view of its image's
-  shadow (Render encoders), written at the first draw that reads through it where the texture
+  shadow ([Render encoders](RENDER-ENCODERS.md)), written at the first draw that reads through it where the texture
   still owns index `i`. It is a null descriptor otherwise, and no grant reaches it.
 - Three elements hold no object and stay null, and no shader reads them: element 65,536 of binding
   0, element 131,071 of binding 1 (the last of the one run that holds it, of which a texture takes
   at most 15 of 16 elements, below) and element 0 of set 2. A write that names a view in one of
-  those arrays ends with a null at its array's (Known gaps of textures).
+  those arrays ends with a null at its array's ([Known gaps of textures](TEXTURE-GAPS.md)).
 - Binding 1's elements 65,536 to 131,071 are level elements, in runs of 1, 2, 4, 8 and 16. A
   function that writes or reads a storage texture at a level other than the constant 0 (MSL
   `write(color, coord, lod)` or `read(coord, lod)` at a level it computes or reads) indexes a
@@ -70,7 +70,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   storage view of one of the texture's levels, in order from its first (a cube's level
   as the 2D array of its faces, a texture view's from its own first level). The first is the
   texture's own storage view, the one its element at index `i` holds. A texture written
-  through its storage alias (Known gaps of textures) takes a run whatever its level count, at the
+  through its storage alias ([Known gaps of textures](TEXTURE-GAPS.md)) takes a run whatever its level count, at the
   first dispatch or draw that binds it to a slot a function writes or reads through
   `access::read_write`, each element a view of the alias, as its variant reaches such a slot through
   the run alone. A 4:4:4 two-plane YCbCr texture a slot writes takes a run of two, its luma plane's
@@ -95,7 +95,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   texture made without that usage is refused at such a slot (`Refusal::TextureUsageAtSlot`), and so
   is one whose image lists no such format, a view of a texture of another format
   (`Gap::StorageElement` of `StorageElementCase::WholeWords`), and on ANV a texture view that starts
-  at a later level (`StorageElementCase::LowerLevelWords`, Known gaps of pipeline states).
+  at a later level (`StorageElementCase::LowerLevelWords`, [Known gaps of pipeline states](COMPUTE-PIPELINE-GAPS.md)).
   `Metrics::level_field_commands` counts the dispatches and draws that push a
   texture's level count, these and those of a function that asks `get_num_mip_levels` of a storage
   texture.
@@ -168,8 +168,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the displaced form is for that window. Work in flight may read a released object that still
   holds its index: a texture's index, elements, views and image, a texture view's views, and a
   sampler state's index and device samplers go once every command buffer committed before the
-  release that may reach past what it keeps (through a resource ID or an address, Memory blocks
-  and buffers) has retired, so that work reads them as they were. With no such work in flight an
+  release that may reach past what it keeps (through a resource ID or an address, [Memory blocks
+  and buffers](MEMORY.md)) has retired, so that work reads them as they were. With no such work in flight an
   index is vacated at once. Views still follow their index if it is waiting or being vacated
   (`Gauges::releases_waiting` counts what waits). An image that an upload (its move home, a copy)
   or a command buffer still holds then goes once that holder retired too, counted as waiting until

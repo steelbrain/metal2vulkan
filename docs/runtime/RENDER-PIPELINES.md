@@ -50,8 +50,7 @@
   would answer 8); `RGBA8Unorm` then `RGBA16Float` with a `Depth32Float_Stencil8` depth and
   stencil attachment 12 and 384, as without it. `support_indirect_command_buffers` is the
   descriptor's: a state made with it pulls every vertex attribute its vertex function reads, and
-  its commands run in an execution of an indirect command buffer (Indirect command buffers,
-  below). The runtime makes no tile render state, so it has no tile getters
+  its commands run in an execution of an indirect command buffer ([Indirect command buffers](INDIRECT-COMMAND-BUFFERS.md)). The runtime makes no tile render state, so it has no tile getters
   (`maxTotalThreadsPerThreadgroup`, a tile threadgroup's, `threadgroupSizeMatchesTileSize`,
   `requiredThreadsPerTileThreadgroup`).
 - A state numbers its functions' samplers as a compute state numbers its kernel's:
@@ -93,7 +92,7 @@
   dynamic state too (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`, Vulkan 1.3). It
   renders dynamically into its attachments' formats, with no render pass.
 - A state made with `supportIndirectCommandBuffers` fetches every `[[stage_in]]` attribute in
-  the shader (Indirect command buffers, below). A direct draw normally uses fixed-function
+  the shader ([Indirect command buffers](INDIRECT-COMMAND-BUFFERS.md)). A direct draw normally uses fixed-function
   vertex input, with the vertex descriptor's formats, offsets, strides and steps in the
   `VkPipeline`'s vertex input state. The shader fetches an attribute that needs a different
   layout from the buffer's device address. Of Metal's vertex descriptor:
@@ -110,7 +109,7 @@
     every one of them but `FloatRGB9E5`, which only lavapipe's reports;
   - steps: per vertex, and per instance at rate 1, map to the vertex and instance input rates,
     and per instance at a rate above 1 to the instance input rate with the rate as its divisor
-    where the device has the step rates (Floor, Step rates): Vulkan fetches element
+    where the device has the step rates ([Floor](FLOOR.md), [Step rates](FLOOR.md#step-rates)): Vulkan fetches element
     `firstInstance + (instanceIndex - firstInstance) / divisor`, counting from the draw's base
     instance as Metal does (the conformance case `vertex-step-rate-instances`); in fixed function
     the constant step is a vertex-rate binding of stride 0, with no divisor:
@@ -121,7 +120,7 @@
     bytes and converts each signed or unsigned component to `float` exactly, then narrows it
     for a `half` input;
   - the shader reads a 32-bit integer format into a `float` or `half` attribute on every device, each
-    component by its value (docs/API.md section 10, Conversions);
+    component by its value ([Accepted differences](../ACCEPTED-DIFFERENCES.md), Conversions);
   - the shader reads a `FloatRGB9E5` attribute on every device: each of its three components is a
     `float` exactly, and the fourth is 1. Vulkan requires no device to fetch the format, and
     lavapipe, the only one of those profiles that reports it, answers 0 for the fourth;
@@ -157,8 +156,8 @@
     below where an attribute ends (`VUID-vkCmdBindVertexBuffers2-pStrides-06209`). A draw at such
     a stride goes through the content's pulled twin (`VariantKey::pulled_attributes`,
     `Metrics::pulled_twins`), whose vertex function fetches every attribute in the shader at the
-    stride the draw pushes, as a state made for indirect command buffers does (Indirect command
-    buffers): Metal reads the bytes such a stride reaches (`vertex-stride-*-misaligned`: strides
+    stride the draw pushes, as a state made for indirect command buffers does ([Indirect command
+    buffers](INDIRECT-COMMAND-BUFFERS.md)): Metal reads the bytes such a stride reaches (`vertex-stride-*-misaligned`: strides
     1, 2 and 6 of a `uint`), and at `MTLAttributeStrideStatic` the element at the bind offset and
     zeros past it (`vertex-stride-*-static`). The first such draw of a content makes its twin at
     encode; every other draw takes none and pays nothing. A bind offset that is not a multiple of a
@@ -186,7 +185,7 @@
     post-tessellation (`Tessellation`).
 - The triangle class's `VkPipeline` is a main pipeline of the state, made through the device's
   pipeline cache by its `finish_pipeline` call or by the first draw that needs it before then
-  (Compute pipeline states, `finish_pipeline`), and so is the line or the point class's where the
+  ([Compute pipeline states](COMPUTE-PIPELINES.md), `finish_pipeline`), and so is the line or the point class's where the
   descriptor's `inputPrimitiveTopology` names `MTLPrimitiveTopologyClassLine` or
   `MTLPrimitiveTopologyClassPoint`; otherwise each is
   made by the content's first draw of lines or of points, which waits for it
@@ -221,7 +220,7 @@
   the 10:10:10:2 ones) and without a logic operation. Both store the same bits. NVIDIA's driver
   compiles a fragment shader again for each write mask it is made with, so a program that sets both
   for one function has it compiled once. RADV and ANV keep blend state out of their shader's key.
-- How each `VkPipeline` is made is one query's choice (Floor, Pipeline libraries). On a device
+- How each `VkPipeline` is made is one query's choice ([Floor](FLOOR.md), [Pipeline libraries](FLOOR.md#pipeline-libraries)). On a device
   with graphics pipeline libraries, each of a content's `VkPipeline`s, the triangle class's
   included, is a link of two libraries with no link-time optimization
   (`Metrics::pipelines_linked`): a front, the vertex input interface and the pre-rasterization
@@ -242,12 +241,12 @@
   what the form gives up is what a whole compile learns across the vertex and fragment stages
   (Known gaps of render pipeline states). A failed make of a library or a link answers the draw
   or the `finish_pipeline` call as a failed whole make does, and keeps the libraries made before
-  it. Words twins (Textures) and the no inputs form (Render encoders) take the same form with
+  it. Words twins ([Textures](TEXTURES.md#textures)) and the no inputs form ([Render encoders](RENDER-ENCODERS.md)) take the same form with
   libraries of their own. Elsewhere each `VkPipeline` is made whole, with its own compile of every
   stage.
 - A point is as wide as the `PointSize` the vertex module writes: the function's `[[point_size]]`,
   stored as Metal's largest point, 511 pixels, where it is past it, which the device draws through
-  `largePoints` (Floor) and clamps to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where
+  `largePoints` ([Floor](FLOOR.md)) and clamps to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where
   the range ends below 511), or 1.0 for a function without one. A point whose size is not greater
   than 0 draws nothing, as Metal draws a point of size 0 (`point-sizes` and `mesh-point-sizes`, an
   Apple M3 Max; a negative or a NaN size: Known gaps of render pipeline states).
@@ -266,21 +265,20 @@
   under the line or the triangle class is refused at its make (`Refusal::PointSizeTopology`), as
   Metal's creation refuses it. A point near the viewport's edge or the clip volume is clipped or
   culled by the device's own rule (its `pointClippingBehavior` and the driver's handling of the
-  viewport), as Metal states no rule for it (docs/API.md, section 10).
+  viewport), as Metal states no rule for it ([Accepted differences](../ACCEPTED-DIFFERENCES.md)).
 - At one sample a pixel, a line 1 pixel wide is drawn by Bresenham's rule, which is Metal's: the
-  pixels whose diamond the line exits (`bresenhamLines`, Floor); one of another width by the same
-  mode's rule for it (Render encoders: the line width). The line class's `VkPipeline`, and that of a
+  pixels whose diamond the line exits (`bresenhamLines`, [Floor](FLOOR.md)); one of another width by the same
+  mode's rule for it ([Render encoders](RENDER-ENCODERS.md): the line width). The line class's `VkPipeline`, and that of a
   mesh function that emits lines, chains `VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`. A state of more
   samples draws its lines by the device's default rule, since Metal covers those samples one by one,
   the ones inside the shape half the width to either side of the line, and Bresenham's rule all of a
   pixel's or none; and so does a state that enables alpha to coverage or alpha to one, which
   Vulkan's Bresenham mode does not take. The default rule is the rectangle of the line's width on a
-  device whose `strictLines` is set (Known gaps of render encoders has what it draws where).
+  device whose `strictLines` is set ([Known gaps of render encoders](RENDER-ENCODER-GAPS.md) has what it draws where).
   A draw of lines, of triangles under the `Lines` fill mode, or of a mesh function that emits lines,
-  carries `PrecisionNote::DeviceLineRasterization` (`RenderCommandEncoder::LINE_NOTE`; docs/API.md,
-  section 10).
+  carries `PrecisionNote::DeviceLineRasterization` (`RenderCommandEncoder::LINE_NOTE`; [Accepted differences](../ACCEPTED-DIFFERENCES.md)).
 - A post-tessellation vertex function's state draws its patches through the device's tessellator
-  (`tessellationShader`, Floor). Its one `VkPipeline` is the patch class's, its main pipeline:
+  (`tessellationShader`, [Floor](FLOOR.md)). Its one `VkPipeline` is the patch class's, its main pipeline:
   the translator's synthesized vertex stage (each patch one vertex of a `PATCH_LIST` of one control
   point, at its position), its synthesized control stage, the function as the evaluation stage,
   and the fragment function. The control stage reads each patch's factors from the encoder's
@@ -340,7 +338,7 @@
   the integer the format holds, cut to the attribute's width. A function's compiled form
   states an integer's sign in its type's name alone, which the translator reads for no decision.
 - A render pipeline whose vertex or fragment stage weighs more than 99,109, the render stages'
-  bound (Kernels past the stage bound), is refused (`Gap::StageSize`, `StageGap::RenderStage`)
+  bound ([Kernels past the stage bound](COMPUTE-PIPELINES.md#kernels-past-the-stage-bound)), is refused (`Gap::StageSize`, `StageGap::RenderStage`)
   where Metal makes it: no helper compiles a render stage.
 - A render pipeline whose heaviest stage weighs more than the kernels' bound
   (`COMPILED_STAGE_WEIGHT`, 39,014) and at most 99,109 compiles in the process that runs the
@@ -386,7 +384,7 @@
   amplification counts, dynamic state beyond what a draw sets (Vulkan 1.3's, and the vertex binding
   stride where a layout's stride is set per bind), a feature or extension device creation does not
   enable, a blend by a second output beside a colour not written on a driver that draws it wrong and
-  offers no way round (`SecondOutput`: Colour writes turned off, under Floor; no driver met is one),
+  offers no way round (`SecondOutput`: [Colour writes turned off](FLOOR.md#colour-writes-turned-off); no driver met is one),
   and a function that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming
   what: an intersection function table, a visible function table at an object or mesh function's
   index, whose state Metal makes, with no call that binds the table (the conformance case
@@ -468,21 +466,21 @@
   Windows driver list it. A WebGL 2 page reaches it: a browser's GL-on-Metal layer copies stencil
   for `blitFramebuffer` with `STENCIL_BUFFER_BIT` by a draw whose fragment function writes
   `[[stencil]]`, on a Metal device that it does not take for an Intel or NVIDIA GPU.
-- On a device without `shaderQuadControl` (Quad control, under Floor), a fragment function with
+- On a device without `shaderQuadControl` ([Quad control](FLOOR.md#quad-control)), a fragment function with
   group operations over other lanes is refused at creation (`SubgroupOperations`). Of the venues
   run, KosmicKrisp on the M3 Max and the UHD 630's Windows driver lack the feature.
 - On a device whose `subgroupSupportedStages` does not list the fragment stage, a fragment function
   that calls `simdgroup_barrier` or `threadgroup_barrier` is refused at creation
   (`SubgroupOperations`): Vulkan has no other wait between fragments.
-- On a device without `shaderResourceMinLod` (Min-LOD clamps, under Floor), a function that samples
+- On a device without `shaderResourceMinLod` ([Min-LOD clamps](FLOOR.md#min-lod-clamps)), a function that samples
   with a `min_lod_clamp` other than 0 is refused at creation (`MinLodClamp`). Of the venues run,
   the UHD 630's Windows driver alone lacks it.
-- On a device without `alphaToOne` (Alpha to one, under Floor), a render pipeline whose descriptor
+- On a device without `alphaToOne` ([Alpha to one](FLOOR.md#alpha-to-one)), a render pipeline whose descriptor
   sets `alphaToOneEnabled` is refused at creation (`AlphaToOne`), except at the colour 0 formats
   whose fragment function writes the alpha itself: Metal has no query for it. AMD's own drivers
   lack it on a Radeon: its open Linux driver (AMDVLK 2025.Q2.1) on the Radeon 780M, and its Windows
   driver by a user's report.
-- On a device without `dualSrcBlend` (Chosen by a query, under Floor), a render pipeline that needs
+- On a device without `dualSrcBlend` ([Chosen by a query](FLOOR.md#chosen-by-a-query)), a render pipeline that needs
   a fragment's second output is refused at creation, an `Error::Translation` naming
   `DualSourceBlending` and `dualSrcBlend`: a fragment function with a second output for colour
   attachment 0 (`[[color(0), index(1)]]`), whatever its blend; a blend of a `Source1` factor; a
@@ -491,14 +489,14 @@
   `RGBX32Float` that reads the source's alpha, both source-overs again among them, for the first
   output's fourth channel holds green there. A blend into `BGR10_XR` or `BGRA10_XR` that
   would read a factor from an output the translator adds runs in the fragment function there
-  instead (Known gaps of textures). Metal has no query for dual-source
+  instead ([Known gaps of textures](TEXTURE-GAPS.md)). Metal has no query for dual-source
   blending. Every device the project runs on or holds a profile of reports the feature
   (`crates/metal2vulkan-validation/profiles`).
-- On a device without `fragmentShaderBarycentric` (Barycentrics, under Floor), a fragment function
+- On a device without `fragmentShaderBarycentric` ([Barycentrics](FLOOR.md#barycentrics)), a fragment function
   that reads `[[barycentric_coord]]` is refused at creation (`Barycentrics`). Of the venues run,
   lavapipe, ANV on the Iris Xe, RADV on the RX 550, the UHD 630's Windows driver and KosmicKrisp on
   the M3 Max lack it.
-- On a device without `fragmentShaderPixelInterlock` (Pixel interlock, under Floor), a fragment
+- On a device without `fragmentShaderPixelInterlock` ([Pixel interlock](FLOOR.md#pixel-interlock)), a fragment
   function's raster order group on memory it reads and writes is refused at creation
   (`RasterOrderGroups`). Of the venues run, KosmicKrisp on the M3 Max and RADV on the RX 550 lack
   it.
@@ -542,7 +540,7 @@
 - Under the depth clip mode `Clamp`, the depth a fragment function writes is the device's depth
   clamp's, clamped to the viewport's range. Metal stores a negative NaN there as 0, below a range
   above 0.
-- On a device without graphics pipeline libraries (Pipeline libraries, under Floor), a render
+- On a device without graphics pipeline libraries ([Pipeline libraries](FLOOR.md#pipeline-libraries)), a render
   pipeline state's first draw in a second topology class makes that class's `VkPipeline` whole.
   Where the driver keeps the topology class in a pipeline (`dynamicPrimitiveTopologyUnrestricted`
   false; RADV) and its cache is cold, that compiles every stage of the content again, and the draw
@@ -557,7 +555,7 @@
   against 73.5 to 75.9 ms made whole.
 - On AMD's open-source driver (AMDVLK, `VK_DRIVER_ID_AMD_OPEN_SOURCE`), at every version, every
   render pipeline is made whole, by the driver-bug row `floor::DriverBug::PipelineLibraries`
-  (Pipeline libraries, under Floor). There a `VkPipeline` linked from graphics pipeline libraries
+  ([Pipeline libraries](FLOOR.md#pipeline-libraries)). There a `VkPipeline` linked from graphics pipeline libraries
   writes the colour of fragments its fragment shader demoted where the shader needs the quad. In the
   row's repro, on a Radeon 780M (1002:1900) at AMDVLK 2025.Q2.1, the linked pipelines of the two
   shaders that take a derivative or an interpolation at an offset write all 32 demoted pixels, and
@@ -598,7 +596,7 @@
   feedback loop's enable as dynamic state, its time changes by under 1%. It is paid once per cold
   cache: warm, with the driver's disk cache on, that session's 383 render pipelines take 34.5 ms of
   driver time through rt's cache on the second RTX 3090. A warm make in a new process reads each
-  render content's record (The cache directory), so it decodes and specializes no function: on
+  render content's record ([The cache directory](COMPUTE-PIPELINES.md#the-cache-directory)), so it decodes and specializes no function: on
   lavapipe, a recorded session's warm render state creation is 31 to 44% faster with the records
   than without them.
   As libraries, the front and the back compile one after the other on the thread that asks. The
@@ -694,7 +692,7 @@
 - A kernel, a vertex function or a fragment function outside an interlock whose texture array is
   volatile (a read through it may meet an out-of-bounds write the device's robustness discards)
   takes the Vulkan memory model, every device having `vulkanMemoryModel` and its device scope
-  (Features, under Floor): each read and write of the array carries `VolatileTexel`, and no variable
+  ([Features](FLOOR.md#features)): each read and write of the array carries `VolatileTexel`, and no variable
   is decorated `Volatile`. A mobile GPU's driver was reported to fault in pipeline creation for
   kernels whose module decorates such an array `Volatile`; the Vulkan form is expected to avoid the
   fault; not verified, we have no such GPU and the contributor's run was on another. Two kinds of
