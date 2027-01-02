@@ -47,7 +47,7 @@
 //! (`FunctionHandle::RESERVED_WORD`, the table layout `pipeline::table`'s); an entry never set
 //! (`FunctionHandle::NULL_WORD`), an entry at or past the table's size (undefined in Metal,
 //! which does not check the index), and any other word (no intersection function is linked,
-//! `Entry::intersection_candidates`) leave it uncommitted, as they leave every bounding box. The entry's index is the candidate instance's
+//! `Entry::intersection_candidate`) leave it uncommitted, as they leave every bounding box. The entry's index is the candidate instance's
 //! shader-binding-table record offset, which holds Metal's table offset.
 //!
 //! **Result.** On a hit the fields are the committed intersection's: type (Vulkan's committed

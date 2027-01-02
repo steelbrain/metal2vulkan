@@ -119,6 +119,7 @@ mod engine_integer_bounds;
 mod engine_integer_median3;
 mod engine_integer_overflow;
 mod engine_interpolate_flow;
+mod engine_intersection_functions;
 mod engine_kept_addresses;
 mod engine_kernel_lod;
 mod engine_kernel_stage_in;

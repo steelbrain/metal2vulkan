@@ -28,23 +28,7 @@ fn operator_lists_are_exhaustive_with_unique_mnemonics() {
     assert_all!(AtomicRmwOp::ALL, |o: AtomicRmwOp| o as usize);
     assert_all!(SyncScope::ALL, |o: SyncScope| o as usize);
     assert_all!(Linkage::ALL, |o: Linkage| o as usize);
-    // AIR numbers no address space 5 this decoder reads, so the list is exhaustive by match and
-    // ordered by LLVM number, each variant its own number.
-    assert_all!(AddrSpace::ALL, |o: AddrSpace| match o {
-        AddrSpace::Thread => 0,
-        AddrSpace::Device => 1,
-        AddrSpace::Constant => 2,
-        AddrSpace::Threadgroup => 3,
-        AddrSpace::ThreadgroupImageblock => 4,
-        AddrSpace::ObjectData => 5,
-        AddrSpace::MeshOutput => 6,
-        AddrSpace::Generic => 7,
-    });
-    assert!(AddrSpace::ALL.windows(2).all(|w| w[0].raw() < w[1].raw()));
-    for space in AddrSpace::ALL {
-        assert_eq!(AddrSpace::from_raw(space.raw()), Ok(space));
-    }
-    assert!(AddrSpace::from_raw(5).is_err());
+    assert_all!(AddrSpace::ALL, |o: AddrSpace| o as usize);
     fn unique<T: Copy>(all: &[T], f: impl Fn(T) -> &'static str) {
         let names: HashSet<&str> = all.iter().map(|&v| f(v)).collect();
         assert_eq!(names.len(), all.len());
@@ -141,10 +125,8 @@ fn addr_spaces_decode_and_refuse_unknown() {
     for space in AddrSpace::ALL {
         assert_eq!(AddrSpace::from_raw(space.raw()), Ok(space));
     }
-    for n in [5, 9] {
-        let err = AddrSpace::from_raw(n).unwrap_err();
-        assert_eq!(err.feature, Feature::AddressSpace(n));
-    }
+    let err = AddrSpace::from_raw(9).unwrap_err();
+    assert_eq!(err.feature, Feature::AddressSpace(9));
 }
 
 fn verify_kind(e: Error) -> VerifyError {

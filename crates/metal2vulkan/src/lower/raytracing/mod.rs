@@ -52,9 +52,9 @@
 //! consumer's instance carries Metal's table offset. An intersection function the pipeline links
 //! would be a case of the entry's switch; linking one is not implemented, so an
 //! intersect call through a table of a stage that may link one is refused
-//! ([`Entry::intersection_candidates`]).
+//! ([`Entry::intersection_candidate`]).
 //!
-//! [`Entry::intersection_candidates`]: crate::air::canon::Entry::intersection_candidates
+//! [`Entry::intersection_candidate`]: crate::air::canon::Entry::intersection_candidate
 //!
 //! Every lowered intersect call records `PrecisionNote::DeviceRayIntersection`: the device
 //! computes the hit, and the conventions no Metal reading has settled yet are this lowering's.
@@ -1199,14 +1199,15 @@ fn intersect(
     let table = match arg(IntersectRole::Table) {
         Some(Value::Inst(d)) if cx.body.insts.get(d).is_some_and(is_null_table) => None,
         Some(v) => match cx.param(v).map(|b| &b.role) {
-            Some(ParamRole::IntersectionTable(a)) if !cx.entry.intersection_candidates => {
+            Some(ParamRole::IntersectionTable(a)) if cx.entry.intersection_candidate.is_none() => {
                 Some(table_of(a)?)
             }
             _ => {
-                return Err(refuse(
-                    cx,
-                    Unsupported::not_implemented(Feature::IntersectionFunctionTable),
-                ))
+                let refusal = Unsupported::not_implemented(Feature::IntersectionFunctionTable);
+                return Err(match &cx.entry.intersection_candidate {
+                    Some(function) => refusal.naming(function.clone()).into(),
+                    None => refuse(cx, refusal),
+                });
             }
         },
         None => return Err(invariant("an intersect call without its table")),

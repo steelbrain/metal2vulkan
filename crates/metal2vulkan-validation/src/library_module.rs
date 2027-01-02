@@ -1787,6 +1787,16 @@ mod tests {
                     ]
                 ),
                 (
+                    "public/linked/intersection_inputs.ll",
+                    vec![
+                        "inputs_resources".to_string(),
+                        "inputs_motion".to_string(),
+                        "inputs_function_buffer".to_string(),
+                        "inputs_levels".to_string(),
+                        "_GLOBAL__sub_I__".to_string()
+                    ]
+                ),
+                (
                     "public/linked/mps_postfix_primary_4xf_to_last_buffer.ll",
                     vec!["postfixPrimary_4xf".to_string()]
                 ),

@@ -55,8 +55,8 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | Variant | What it blocks | Where | Basis | Sites | Reach |
 |---|---|---|---|---|---|
 | `LibraryKind` | A metallib of a kind the container does not read | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/container/mtlb.rs (parse)` | `none`: a metallib file type Apple's toolchain is not seen to write |
-| `Stage` | A function stage the model does not cover | every device (not implemented) | `ours` | 3: `crates/metal2vulkan-air/src/abi/check.rs (unsupported_stage)`, `crates/metal2vulkan-air/src/abi/intersection.rs (function)` (+1) | `none`: an intersection function, which no Metal pipeline takes as its stage, or a stage outside AIR's public stages |
-| `AddressSpace` | An LLVM address space the typed model does not define (it defines AIR's `thread` 0 through `threadgroup_imageblock` 4, `object_data` 6, the mesh... | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/ir/types.rs (from_raw)`, `crates/metal2vulkan/src/memory/plan.rs (reprs)` | `none`: Apple's AGX library address spaces |
+| `Stage` | A function stage the model does not cover | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/abi/check.rs (unsupported_stage)`, `crates/metal2vulkan/src/library/function.rs (source)` | `none`: an intersection function, which no Metal pipeline takes as its stage, or a stage outside AIR's public stages |
+| `AddressSpace` | An LLVM address space the typed model does not define (it defines AIR's `thread` 0 through `threadgroup_imageblock` 4, `ray_data` 5, `object_data`... | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/ir/types.rs (from_raw)`, `crates/metal2vulkan/src/memory/plan.rs (reprs)` | `none`: Apple's AGX library address spaces |
 | `ModuleRecord` | A module-level record outside the accepted subset (alias, ifunc, comdat, …) | every device (not implemented) | `ours` | via a helper: 3: `crates/metal2vulkan-air/src/bitcode/module.rs (function)`, `crates/metal2vulkan-air/src/bitcode/module.rs (global)` (+1) | `none`: LLVM constructs AIR does not emit |
 | `Instruction` | An instruction record outside the closed instruction set, or of a form the typed model has not | every device (not implemented) | `ours` | via a helper: 1: `crates/metal2vulkan-air/src/bitcode/function.rs (refused)` | `none`: LLVM instructions AIR does not emit |
 | `Type` | A type outside the typed model, or an operation on an integer of more than 64 bits that canonicalization has no 32-bit words for (a division, a... | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/wide_integers.rs (refused)` | `none`: LLVM types AIR does not emit, and an operation on an integer of more than 64 bits outside those its compiler makes of a loop's sum, a union or a structure: a count of its leading zeros (`__builtin_clzll`), at which Metal's back end stops too |
@@ -402,7 +402,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 Each refusal's sites, with the function that builds it.
 
 - `feature::LibraryKind`: `crates/metal2vulkan-air/src/container/mtlb.rs (parse)`
-- `feature::Stage`: `crates/metal2vulkan-air/src/abi/check.rs (unsupported_stage)`; `crates/metal2vulkan-air/src/abi/intersection.rs (function)`; `crates/metal2vulkan/src/library/function.rs (source)`
+- `feature::Stage`: `crates/metal2vulkan-air/src/abi/check.rs (unsupported_stage)`; `crates/metal2vulkan/src/library/function.rs (source)`
 - `feature::AddressSpace`: `crates/metal2vulkan-air/src/ir/types.rs (from_raw)`; `crates/metal2vulkan/src/memory/plan.rs (reprs)`
 - `feature::ModuleRecord`: `crates/metal2vulkan-air/src/bitcode/module.rs (function)`; `crates/metal2vulkan-air/src/bitcode/module.rs (global)`; `crates/metal2vulkan-air/src/bitcode/module.rs (record)`
 - `feature::Instruction`: `crates/metal2vulkan-air/src/bitcode/function.rs (refused)`

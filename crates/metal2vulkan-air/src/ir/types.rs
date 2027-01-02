@@ -167,6 +167,9 @@ pub enum AddrSpace {
     Threadgroup = 3,
     /// `threadgroup_imageblock`: a tile's imageblock, a region of threadgroup memory.
     ThreadgroupImageblock = 4,
+    /// `ray_data`: a ray's payload, which the intersection functions of its traversal read and write
+    /// (`[[payload]]`).
+    RayData = 5,
     /// `object_data`: an object function's payload, which the mesh functions it launches read
     /// (`[[payload]]`).
     ObjectData = 6,
@@ -182,12 +185,13 @@ pub enum AddrSpace {
 impl AddrSpace {
     /// Every address space.
     #[cfg(test)]
-    pub const ALL: [AddrSpace; 8] = [
+    pub const ALL: [AddrSpace; 9] = [
         AddrSpace::Thread,
         AddrSpace::Device,
         AddrSpace::Constant,
         AddrSpace::Threadgroup,
         AddrSpace::ThreadgroupImageblock,
+        AddrSpace::RayData,
         AddrSpace::ObjectData,
         AddrSpace::MeshOutput,
         AddrSpace::Generic,
@@ -201,6 +205,7 @@ impl AddrSpace {
             2 => Ok(AddrSpace::Constant),
             3 => Ok(AddrSpace::Threadgroup),
             4 => Ok(AddrSpace::ThreadgroupImageblock),
+            5 => Ok(AddrSpace::RayData),
             6 => Ok(AddrSpace::ObjectData),
             7 => Ok(AddrSpace::MeshOutput),
             8 => Ok(AddrSpace::Generic),

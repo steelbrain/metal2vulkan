@@ -160,9 +160,9 @@ recorded as a precision note.
 `Library::parse` takes a metallib, a bitcode wrapper or a raw AIR module; `Library::from_air`
 takes the last two. LLVM text is not an input: assemble `.ll` with `llvm-as` first. Listing
 functions decodes nothing. A module's intersection functions are listed
-(`FunctionStage::Intersection`), and a pipeline of one is `Unsupported(Stage(6))`; so is loading a
-module where one takes a buffer, a function table, a ray payload or an argument a function constant
-gates, which are not read.
+(`FunctionStage::Intersection`), and a pipeline of one is `Unsupported(Stage(6))`, whose symbol
+names the function and, where it takes a ray payload, a buffer, a function table or an argument a
+function constant gates, the first of these.
 
 ```rust
 let sampling = Library::from_air(&fixture_bitcode("sampling")?)?;

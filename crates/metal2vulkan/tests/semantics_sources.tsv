@@ -7,10 +7,10 @@ format	676
 crates/metal2vulkan-air/src/abi/args.rs	474d8b9fa19cc38d
 crates/metal2vulkan-air/src/abi/check.rs	2b3510f1bc2f7f20
 crates/metal2vulkan-air/src/abi/core_image.rs	b53fa7aaf84e6186
-crates/metal2vulkan-air/src/abi/intersection.rs	22c11e86d22c82c1
+crates/metal2vulkan-air/src/abi/intersection.rs	6fae0a7420247ec6
 crates/metal2vulkan-air/src/abi/keys.rs	05c2c356fed9d1ef
 crates/metal2vulkan-air/src/abi/md.rs	805b6795b5933382
-crates/metal2vulkan-air/src/abi/mod.rs	f47125b1b6b78a50
+crates/metal2vulkan-air/src/abi/mod.rs	1c2a61abc4e1fe78
 crates/metal2vulkan-air/src/abi/module.rs	cddf6695e118a1c2
 crates/metal2vulkan-air/src/abi/sampler.rs	e18f07fe0a688efd
 crates/metal2vulkan-air/src/abi/structs.rs	409bd1788c4aedf5
@@ -85,7 +85,7 @@ crates/metal2vulkan-air/src/canon/members.rs	6bb24f4841f1e1e1
 crates/metal2vulkan-air/src/canon/merge.rs	a4b317ee62ada56e
 crates/metal2vulkan-air/src/canon/merge/lost.rs	87d6905f5a422629
 crates/metal2vulkan-air/src/canon/merge/own.rs	1a6bf03ece7fa745
-crates/metal2vulkan-air/src/canon/mod.rs	b3b178155a1076f5
+crates/metal2vulkan-air/src/canon/mod.rs	daf98412b19af002
 crates/metal2vulkan-air/src/canon/opencl.rs	ab2c543d03108072
 crates/metal2vulkan-air/src/canon/opencl_1d.rs	79d2c9b81f57dc79
 crates/metal2vulkan-air/src/canon/opencl_math/emit.rs	04acb35411c46a18
@@ -168,7 +168,7 @@ crates/metal2vulkan-air/src/ir/mod.rs	541d462e6af6d5b5
 crates/metal2vulkan-air/src/ir/module.rs	cb4cea0f4231b758
 crates/metal2vulkan-air/src/ir/print.rs	136eb37b488a706d
 crates/metal2vulkan-air/src/ir/symbols.rs	a12f9c101e956857
-crates/metal2vulkan-air/src/ir/types.rs	64c1edd51ec76498
+crates/metal2vulkan-air/src/ir/types.rs	f67eec4ef0f6db0c
 crates/metal2vulkan-air/src/ir/users.rs	9d656938691ad63d
 crates/metal2vulkan-air/src/ir/value.rs	29f8804488219b26
 crates/metal2vulkan-air/src/ir/verify.rs	e968d3f416cf4cd5
@@ -213,7 +213,7 @@ crates/metal2vulkan/src/float16.rs	99808c07bbba380f
 crates/metal2vulkan/src/lib.rs	4fe33920a4ee3767
 crates/metal2vulkan/src/library/compiled.rs	fdce408dcbf5c846
 crates/metal2vulkan/src/library/dynamic.rs	4fd5c24fd3c63a34
-crates/metal2vulkan/src/library/function.rs	48ef9cdd4cf6919d
+crates/metal2vulkan/src/library/function.rs	3aff53ab9664f509
 crates/metal2vulkan/src/library/mod.rs	d131e9e6ae44d9a7
 crates/metal2vulkan/src/lower/access/atomic.rs	58bdecfca526c2b0
 crates/metal2vulkan/src/lower/access/atomic/narrow.rs	8743e8db5f32af23
@@ -286,7 +286,7 @@ crates/metal2vulkan/src/lower/mesh/mod.rs	85dea72776f0d741
 crates/metal2vulkan/src/lower/mod.rs	694554059ef2f1ee
 crates/metal2vulkan/src/lower/push.rs	5f5b35ad4be8327e
 crates/metal2vulkan/src/lower/raytracing/emit.rs	f1fbfaa1cac59420
-crates/metal2vulkan/src/lower/raytracing/mod.rs	d7a50f3de71d92d8
+crates/metal2vulkan/src/lower/raytracing/mod.rs	62188ac70adccd0c
 crates/metal2vulkan/src/lower/sampler/bicubic.rs	899a2dc0decbb594
 crates/metal2vulkan/src/lower/sampler/bicubic/routines.rs	8c10ad7f8230dc22
 crates/metal2vulkan/src/lower/sampler/border.rs	13fdc29c77db5ea2
@@ -362,7 +362,7 @@ crates/metal2vulkan/src/memory/handles/kept.rs	2e5b6361213ef8eb
 crates/metal2vulkan/src/memory/handles/moves.rs	97bf9e961fc873f0
 crates/metal2vulkan/src/memory/leaf.rs	4a55d2f1774f1e43
 crates/metal2vulkan/src/memory/mod.rs	20edb9fe78fcf12b
-crates/metal2vulkan/src/memory/plan.rs	19b3c1df54dc7e11
+crates/metal2vulkan/src/memory/plan.rs	cc22229ec51f163e
 crates/metal2vulkan/src/memory/provenance.rs	70e5d29541b31793
 crates/metal2vulkan/src/memory/provenance/cells.rs	b690cf13410e31e3
 crates/metal2vulkan/src/memory/provenance/folds.rs	8ebbbb30cf6d4777
@@ -388,7 +388,7 @@ crates/metal2vulkan/src/metal/state.rs	634917cd5fbfd0ce
 crates/metal2vulkan/src/metal/vertex.rs	37ea176aa8a74a4f
 crates/metal2vulkan/src/pipeline/artifact.rs	01f14aa0aa02da2e
 crates/metal2vulkan/src/pipeline/color_writes.rs	d2f35986de207b96
-crates/metal2vulkan/src/pipeline/compile.rs	687b7569670fd923
+crates/metal2vulkan/src/pipeline/compile.rs	641202320433073f
 crates/metal2vulkan/src/pipeline/compile/api.rs	7224b1ea6fedf4d5
 crates/metal2vulkan/src/pipeline/compile/buffers.rs	891c18481f4d8170
 crates/metal2vulkan/src/pipeline/compile/entry.rs	bbc90e78747b7966

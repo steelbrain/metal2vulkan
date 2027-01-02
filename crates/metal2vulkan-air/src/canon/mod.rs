@@ -335,10 +335,13 @@ pub struct Entry {
     /// import could not be planned. A function of `privateFunctions` is numbered as far as the
     /// entry reaches it, as Metal numbers it.
     pub unnumbered_linked_samplers: bool,
-    /// Whether a function the pipeline can place in a table (a linked function with a handle) is
-    /// an intersection function of its module (`!air.intersection`), or may be one, its module not
-    /// decoded. Any other is a visible function, which an intersection function table cannot hold.
-    pub intersection_candidates: bool,
+    /// The function the pipeline can place in a table (a linked function with a handle) that is an
+    /// intersection function of its module (`!air.intersection`), or may be one, its module not
+    /// decoded: what a refusal of a trace through a table names
+    /// ([`IntersectionFunction::refused`](crate::abi::IntersectionFunction::refused)), the first
+    /// that takes more than values if one does, else the first. Any other linked function is a
+    /// visible function, which an intersection function table cannot hold.
+    pub intersection_candidate: Option<DiagName>,
     /// Whether the module declares function constants (`air.function_constants`). Metal lays
     /// out the threadgroup objects of the specialized function, whose references a constant may
     /// remove, so an integer threadgroup address is not translated in such a module.
@@ -467,12 +470,30 @@ fn unread_signature(abi: &AirAbi) -> bool {
         && !abi.function_constants.is_empty()
 }
 
-/// Whether `name` is an intersection function of `code`'s module.
-fn intersection_function(code: &crate::bitcode::Decoded, name: &[u8]) -> bool {
-    code.abi.intersection_functions.iter().any(|i| {
-        let func = code.module.func(i.func);
-        func.and_then(|f| code.module.symbols().get(f.name)) == Some(name)
-    })
+/// [`Entry::intersection_candidate`] of a stage that links `linked`.
+fn intersection_candidate(linked: &[LinkedModule]) -> Option<DiagName> {
+    let mut first = None;
+    for l in linked {
+        for f in l.functions.iter().filter(|f| f.handle.is_some()) {
+            let name = || String::from_utf8_lossy(&f.name);
+            let Ok(code) = &l.code else {
+                first = first.or_else(|| Some(DiagName::new(name())));
+                continue;
+            };
+            let Some(i) = code.abi.intersection_functions.iter().find(|i| {
+                let func = code.module.func(i.func);
+                func.and_then(|f| code.module.symbols().get(f.name)) == Some(&*f.function)
+            }) else {
+                continue;
+            };
+            let refused = i.refused(&name());
+            if i.unread.is_some() {
+                return Some(refused);
+            }
+            first.get_or_insert(refused);
+        }
+    }
+    first
 }
 
 /// [`specialize_linked`], resolving the module's dynamic-library imports against the stage's
@@ -500,14 +521,7 @@ pub fn specialize_dynamic(
     // takes holds, imports what a table can hold. Each dynamic-library import a library exports is
     // resolved to the library's definition.
     let tables = table_params(ep);
-    let intersection_candidates = linked.iter().any(|l| {
-        (l.functions.iter())
-            .filter(|f| f.handle.is_some())
-            .any(|f| match &l.code {
-                Ok(code) => intersection_function(code, &f.function),
-                Err(_) => true,
-            })
-    });
+    let intersection_candidate = intersection_candidate(linked);
     let (mut parts, mut stubs, linked_samplers, candidates, linked_bindings) = link::link(
         module.into_parts(),
         abi,
@@ -1053,7 +1067,7 @@ pub fn specialize_dynamic(
         static_samplers,
         linked_sampler_groups,
         unnumbered_linked_samplers,
-        intersection_candidates,
+        intersection_candidate,
         function_constants: !abi.function_constants.is_empty(),
         undefined_reads: undefined_reads.into_iter().collect(),
         opencl_math,

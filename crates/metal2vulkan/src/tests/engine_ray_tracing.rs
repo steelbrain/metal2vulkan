@@ -1006,10 +1006,15 @@ fn a_library_lists_an_intersection_function() {
             continue;
         }
         let lib = Library::from_air(&llvm_assemble(&path)).expect("library");
+        let of_one = [
+            "triangle_hit_filter.ll",
+            "api_intersections.ll",
+            "intersection_inputs.ll",
+        ];
         assert_eq!(
             lib.functions()
                 .any(|f| f.stage == FunctionStage::Intersection),
-            file.ends_with("triangle_hit_filter.ll") || file.ends_with("api_intersections.ll"),
+            of_one.iter().any(|name| file.ends_with(name)),
             "{file}"
         );
     }

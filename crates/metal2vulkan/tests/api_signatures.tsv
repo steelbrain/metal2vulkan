@@ -914,7 +914,7 @@ field	metal2vulkan-air::Entry.ep	pub ep: EntryPoint
 field	metal2vulkan-air::Entry.func	pub func: FuncId
 field	metal2vulkan-air::Entry.function_constants	pub function_constants: bool
 field	metal2vulkan-air::Entry.function_tables	pub function_tables: BTreeSet<u32>
-field	metal2vulkan-air::Entry.intersection_candidates	pub intersection_candidates: bool
+field	metal2vulkan-air::Entry.intersection_candidate	pub intersection_candidate: Option<DiagName>
 field	metal2vulkan-air::Entry.language	pub language: Option<LanguageVersion>
 field	metal2vulkan-air::Entry.layout	pub layout: DataLayout
 field	metal2vulkan-air::Entry.linked_sampler_groups	pub linked_sampler_groups: Vec<LinkedSamplerGroup>
@@ -1016,6 +1016,7 @@ field	metal2vulkan-air::abi::IndirectArg.role	pub role: ParamRole
 field	metal2vulkan-air::abi::IndirectArg.ty	pub ty: ArgTypeInfo
 field	metal2vulkan-air::abi::IntersectionFunction.func	pub func: FuncId
 field	metal2vulkan-air::abi::IntersectionFunction.name	pub name: DiagName
+field	metal2vulkan-air::abi::IntersectionFunction.unread	pub unread: Option<&'static str>
 field	metal2vulkan-air::abi::IntersectionFunction.user_annotation	pub user_annotation: Option<DiagName>
 field	metal2vulkan-air::abi::LinkageSignature.kind	pub kind: LinkageSignatureKind
 field	metal2vulkan-air::abi::LinkageSignature.operands	pub operands: u32
@@ -5980,6 +5981,7 @@ method	metal2vulkan-air::abi::EntryPoint::is_control_point_function	pub fn is_co
 method	metal2vulkan-air::abi::EntryPoint::reaches_command_buffers	pub fn reaches_command_buffers(&self, structs: &[StructInfo]) -> bool
 method	metal2vulkan-air::abi::Half::to_f32	pub fn to_f32(self) -> f32
 method	metal2vulkan-air::abi::Interpolation::is_interpolant	pub fn is_interpolant(self) -> bool
+method	metal2vulkan-air::abi::IntersectionFunction::refused	pub fn refused(&self, name: &str) -> DiagName
 method	metal2vulkan-air::abi::Member::handle	pub fn handle(&self) -> Option<AbiHandle>
 method	metal2vulkan-air::abi::ParamRole::handle	pub fn handle(&self) -> Option<AbiHandle>
 method	metal2vulkan-air::abi::SamplerState::from_words	pub fn from_words(words: [u64; 2]) -> Option<SamplerState>
@@ -9028,6 +9030,7 @@ variant	metal2vulkan-air::ir::AddrSpace::Device	Device = 1
 variant	metal2vulkan-air::ir::AddrSpace::Generic	Generic = 8
 variant	metal2vulkan-air::ir::AddrSpace::MeshOutput	MeshOutput = 7
 variant	metal2vulkan-air::ir::AddrSpace::ObjectData	ObjectData = 6
+variant	metal2vulkan-air::ir::AddrSpace::RayData	RayData = 5
 variant	metal2vulkan-air::ir::AddrSpace::Thread	Thread = 0
 variant	metal2vulkan-air::ir::AddrSpace::Threadgroup	Threadgroup = 3
 variant	metal2vulkan-air::ir::AddrSpace::ThreadgroupImageblock	ThreadgroupImageblock = 4

@@ -6,25 +6,25 @@
 //! - `!outputs` holds one node per returned value, `!{!"<role>", <attr>*}`, whose role is
 //!   `air.accept_intersection`, `air.continue_search` or `air.distance`;
 //! - `!inputs` holds one node per LLVM parameter, `!{i32 <param>, !"<role>", <attr>*}`, whose role
-//!   is a value of the candidate, its ray or its instances ([`VALUES`]);
+//!   is a value of the candidate, its ray or its instances ([`VALUES`]), or a resource, the ray's
+//!   payload or an argument a function constant gates ([`PLACES`]);
 //! - the attributes are `air.arg_type_name`, `air.arg_name` and (inputs only) `air.arg_unused`,
-//!   each at most once;
+//!   each at most once; what a [`PLACES`] node states after its role is not read;
 //! - the primitive is `air.triangle`, `air.bounding_box` or `air.curve`, and each tag ([`TAGS`]) is
 //!   the string of one of the attribute's words, at most once: `air.multi_level_instancing` is
 //!   followed by its `i32` levels. An `!{!"air.user_annotation", !"<text>"}` node may stand there
 //!   too.
 //!
-//! Anything else is an [`AbiError`], except an input of a role Apple's compiler writes and nothing
-//! here reads yet ([`UNREAD`]: a resource, the ray's payload, an argument a function constant
-//! gates): `Unsupported`, as any use of an intersection function is. Nothing lowers one, so only
-//! the function, its name and its annotation are kept.
+//! Anything else is an [`AbiError`]. Nothing lowers an intersection function, and any use of one is
+//! refused, so only the function, its name, its annotation and the first [`PLACES`] role it takes,
+//! which that refusal names, are kept.
 
 use super::core_image::{attrs, INPUT, RESULT_NAMES};
 use super::keys::Key;
 use super::md::{saw_str, EntryHead, Ops, Tok};
 use super::IntersectionFunction;
 use crate::budget::Meter;
-use crate::error::{AbiError, Error, Feature, Unsupported};
+use crate::error::{AbiError, Error};
 use crate::ir::{MdId, Module};
 
 /// The named list, for error locations.
@@ -57,6 +57,7 @@ const OUTPUTS: &[&[u8]] = &[
 const VALUES: &[&[u8]] = &[
     b"air.barycentric_coord",
     b"air.front_facing",
+    b"air.opaque_primitive",
     b"air.curve_parameter",
     b"air.distance",
     b"air.primitive_id",
@@ -64,6 +65,7 @@ const VALUES: &[&[u8]] = &[
     b"air.instance_id",
     b"air.instance_id_count",
     b"air.user_instance_id",
+    b"air.user_instance_id_count",
     b"air.origin",
     b"air.direction",
     b"air.min_distance",
@@ -74,21 +76,28 @@ const VALUES: &[&[u8]] = &[
     b"air.world_to_object_transform",
     b"air.time",
     b"air.motion_start_time",
+    b"air.motion_end_time",
     b"air.key_frame_count",
     b"air.geometry_intersection_function_table_offset",
     b"air.instance_intersection_function_table_offset",
     b"air.primitive_data",
+    b"air.function_id",
 ];
 
-/// What an input node states that is not read yet.
-const UNREAD: &[&[u8]] = &[
-    b"air.buffer",
-    b"air.indirect_buffer",
-    b"air.visible_function_table",
-    b"air.user_data_buffer",
-    b"air.payload",
-    b"air.function_constant",
+/// The roles of an input that is a place in memory, and last the gate that precedes a gated
+/// argument's role. A refusal of a function with several names the first here, whatever the order
+/// of its parameters.
+const PLACES: &[&str] = &[
+    "air.payload",
+    "air.buffer",
+    "air.indirect_buffer",
+    "air.user_data_buffer",
+    "air.visible_function_table",
+    GATE,
 ];
+
+/// What stands before the role of an argument a function constant gates, with its predicate's node.
+const GATE: &str = "air.function_constant";
 
 /// Decode one `!air.intersection` entry, and check it against its function's IR signature.
 pub(super) fn function(
@@ -145,26 +154,30 @@ pub(super) fn function(
         }
         attrs(&mut o, &[RESULT_NAMES, &[Key::ArgName]], meter)?;
     }
-    let mut params = Vec::new();
+    let (mut params, mut unread) = (Vec::new(), None);
     meter.reserve_exact(&mut params, head.inputs.len())?;
+    let place = |role: &[u8]| PLACES.iter().position(|p| p.as_bytes() == role);
     for &op in head.inputs {
         let (param, mut i) = head.input(m, op, key, meter)?;
-        let role = i.string(key)?;
-        if UNREAD.contains(&role) {
-            return Err(Unsupported::not_implemented(Feature::Stage(6))
-                .at(i.site.at(key))
-                .naming(saw_str(role))
-                .into());
+        let mut role = i.string(key)?;
+        let mut first = place(role);
+        if role == GATE.as_bytes() {
+            i.child(key)?;
+            role = i.string(key)?;
+            first = place(role).or(first);
         }
-        if !VALUES.contains(&role) {
+        if VALUES.contains(&role) {
+            attrs(&mut i, &[INPUT], meter)?;
+        } else if place(role).is_none() {
             return Err(i.site.unknown(key, saw_str(role)));
         }
-        attrs(&mut i, &[INPUT], meter)?;
+        unread = first.into_iter().chain(unread).min();
         params.push(param);
     }
     super::check::intersection_function(m, &head, &params, meter)?;
     Ok(IntersectionFunction {
         func: head.func,
+        unread: unread.and_then(|at: usize| PLACES.get(at).copied()),
         user_annotation,
         name: head.name,
     })

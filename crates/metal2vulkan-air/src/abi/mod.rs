@@ -1389,15 +1389,31 @@ pub struct StitchingType {
 
 /// One `!air.intersection` entry: a function an intersection function table holds, which decides
 /// whether a ray's candidate is a hit. No translation of this module lowers one: its declaration is
-/// read (what it states it takes and returns, against its signature) and not kept.
+/// read (what it states it takes and returns, against its signature) and not kept, but for what
+/// its refusal names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IntersectionFunction {
     /// The function.
     pub func: FuncId,
+    /// The role of an input that is no value of the candidate, its ray or its instances, where it
+    /// has one: the payload's before a buffer's, a buffer's before a visible function table's, and
+    /// that before `air.function_constant`, an argument a function constant gates.
+    pub unread: Option<&'static str>,
     /// `air.user_annotation`: the string `[[user_annotation("...")]]` passes.
     pub user_annotation: Option<DiagName>,
     /// The function's name, for diagnostics.
     pub name: DiagName,
+}
+
+impl IntersectionFunction {
+    /// What a refusal of the function named `name` names: it, and what it takes that nothing here
+    /// passes it ([`IntersectionFunction::unread`]).
+    pub fn refused(&self, name: &str) -> DiagName {
+        match self.unread {
+            Some(role) => DiagName::new(format!("{name} ({role})")),
+            None => DiagName::new(name),
+        }
+    }
 }
 
 /// One `!air.ci` entry: a function the module exports as a Core Image kernel. The declaration

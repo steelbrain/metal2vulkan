@@ -140,8 +140,9 @@ enum EntrySource {
     Visible { index: u32 },
     /// Intersection function `index` of the module (`!air.intersection`,
     /// `AirAbi::intersection_functions` order): a function an intersection function table holds,
-    /// never compiled as a stage.
-    Intersection { index: u32 },
+    /// never compiled as a stage: the refusal of one names `refused`
+    /// ([`IntersectionFunction::refused`](crate::air::abi::IntersectionFunction::refused)).
+    Intersection { index: u32, refused: DiagName },
 }
 
 /// The container tags of a metallib function that its compile cross-checks, and those Metal
@@ -187,9 +188,7 @@ impl Library {
     /// (`!air.intersection`, [`FunctionStage::Intersection`]), which is no stage: a pipeline of
     /// one is `Unsupported` (`Feature::Stage(6)`), as a metallib's is. Decodes the module once
     /// under the standard budget; nothing decoded is retained. A metallib is refused
-    /// (`Container(BadMagic)`); [`Library::parse`] takes every form. A module that defines an
-    /// intersection function with a resource, a ray payload or an argument a function constant
-    /// gates is `Unsupported` (`Feature::Stage(6)`) whole, at that argument.
+    /// (`Container(BadMagic)`); [`Library::parse`] takes every form.
     pub fn from_air(bytes: &[u8]) -> Result<Library, Error> {
         crate::pipeline::compile::guarded(|| match container::parse(bytes)? {
             Container::Module(module) => from_module(bytes, module.hash),
@@ -596,7 +595,8 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
         (v.func, FunctionStage::Visible, source)
     });
     let intersection = (0u32..).zip(&abi.intersection_functions).map(|(index, i)| {
-        let source = EntrySource::Intersection { index };
+        let refused = i.refused(&i.name.to_string());
+        let source = EntrySource::Intersection { index, refused };
         (i.func, FunctionStage::Intersection, source)
     });
     for (func, stage, source) in visible.chain(intersection) {
@@ -854,7 +854,7 @@ impl Function {
             _ if e.constants.is_empty() => return Ok(BTreeMap::new()),
             EntrySource::Module { index }
             | EntrySource::Visible { index }
-            | EntrySource::Intersection { index } => *index,
+            | EntrySource::Intersection { index, .. } => *index,
         };
         let bitcode = self.bitcode();
         crate::pipeline::compile::guarded(|| {
@@ -965,9 +965,9 @@ impl Function {
             },
             EntrySource::Visible { .. } => FunctionSource::Visible,
             // As `AirAbi::check_container` refuses a metallib's.
-            EntrySource::Intersection { .. } => {
+            EntrySource::Intersection { refused, .. } => {
                 return Err(Unsupported::not_implemented(Feature::Stage(6))
-                    .naming(DiagName::new(e.name.as_str()))
+                    .naming(refused.clone())
                     .into())
             }
         })

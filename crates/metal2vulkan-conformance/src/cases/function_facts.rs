@@ -53,7 +53,10 @@
 //!   pins is the dictionary rather than the attribute — a gate turned on does not add an
 //!   attribute Metal was already listing.
 //! - **an intersection function** (`api_triangle`, `api_box`): the function type of a function no
-//!   pipeline of ours runs, one with a constant it asks for.
+//!   pipeline of ours runs, one with a constant it asks for; and, of one library, four whose
+//!   inputs are resources and the ray's payload (`inputs_resources`), a moving triangle's times
+//!   (`inputs_motion`), a function buffer's (`inputs_function_buffer`) and nested instances'
+//!   (`inputs_levels`).
 //!
 //! # `MTLFunctionConstantValues`, all three setters
 //!
@@ -247,6 +250,32 @@ pub fn all() -> Vec<FunctionFactsCase> {
             name: "function-facts-intersection-box",
             fixture: "linked/api_intersections",
             entry: "api_box",
+            constants: plain,
+        },
+        // Intersection functions of resources, a payload and an argument a constant gates, of a
+        // moving triangle's times, of a function buffer, and of nested instances.
+        FunctionFactsCase {
+            name: "function-facts-intersection-resources",
+            fixture: "linked/intersection_inputs",
+            entry: "inputs_resources",
+            constants: plain,
+        },
+        FunctionFactsCase {
+            name: "function-facts-intersection-motion",
+            fixture: "linked/intersection_inputs",
+            entry: "inputs_motion",
+            constants: plain,
+        },
+        FunctionFactsCase {
+            name: "function-facts-intersection-function-buffer",
+            fixture: "linked/intersection_inputs",
+            entry: "inputs_function_buffer",
+            constants: plain,
+        },
+        FunctionFactsCase {
+            name: "function-facts-intersection-levels",
+            fixture: "linked/intersection_inputs",
+            entry: "inputs_levels",
             constants: plain,
         },
     ]

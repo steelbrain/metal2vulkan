@@ -2703,7 +2703,7 @@ impl Planner<'_> {
                 // An object or mesh function's payload: an offset into its payload arena, for a
                 // pointer whose one root is the payload parameter; any other is not implemented. In
                 // any other function, and as a mesh output that is no handle, the address space
-                // keeps the refusal of an address space without established meaning.
+                // is refused. So is a ray's payload, whose functions nothing runs.
                 (_, AddrSpace::ObjectData)
                     if matches!(
                         self.e.ep.stage,
@@ -2715,7 +2715,10 @@ impl Planner<'_> {
                         _ => return Err(Unsupported::not_implemented(Feature::MeshShading).into()),
                     }
                 }
-                (_, space @ (AddrSpace::ObjectData | AddrSpace::MeshOutput)) => {
+                (
+                    _,
+                    space @ (AddrSpace::RayData | AddrSpace::ObjectData | AddrSpace::MeshOutput),
+                ) => {
                     return Err(
                         Unsupported::not_implemented(Feature::AddressSpace(space.raw())).into(),
                     )

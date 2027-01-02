@@ -671,14 +671,12 @@ pub enum Feature {
     /// executable library), 1 (a Core Image kernel library) and 2 (a dynamic library).
     LibraryKind(u8),
     /// A function stage the model does not cover: an intersection function (6), or a stage tag
-    /// outside AIR's public stages. A bitcode module is refused whole where one of its intersection
-    /// functions takes a resource, a ray payload or an argument a function constant gates.
+    /// outside AIR's public stages.
     Stage(u8),
     /// An LLVM address space the typed model does not define (it defines AIR's `thread` 0
-    /// through `threadgroup_imageblock` 4, `object_data` 6, the mesh output handle's 7 and MSL
-    /// 4.1's generic 8). The 5 of Apple's AGX ray-tracing and tessellation library modules has no
-    /// established meaning and stays refused; a pointer in 6 or 7 outside an object or mesh
-    /// function's payload or mesh handle is refused as this feature too, at analysis.
+    /// through `threadgroup_imageblock` 4, `ray_data` 5, `object_data` 6, the mesh output handle's 7 and MSL
+    /// 4.1's generic 8). A pointer in `ray_data` 5 is refused as this feature at analysis, and so is
+    /// one in 6 or 7 outside an object or mesh function's payload or mesh handle.
     AddressSpace(u32),
     /// A module-level record outside the accepted subset (alias, ifunc, comdat, …).
     ModuleRecord {

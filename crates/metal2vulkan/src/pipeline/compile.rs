@@ -2908,7 +2908,7 @@ impl Specialized {
             static_samplers,
             linked_sampler_groups,
             unnumbered_linked_samplers,
-            intersection_candidates,
+            intersection_candidate,
             function_constants,
             undefined_reads,
             opencl_math,
@@ -2937,7 +2937,7 @@ impl Specialized {
             && *static_samplers == o.static_samplers
             && *linked_sampler_groups == o.linked_sampler_groups
             && *unnumbered_linked_samplers == o.unnumbered_linked_samplers
-            && *intersection_candidates == o.intersection_candidates
+            && *intersection_candidate == o.intersection_candidate
             && *function_constants == o.function_constants
             && *undefined_reads == o.undefined_reads
             && *opencl_math == o.opencl_math

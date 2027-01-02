@@ -118,7 +118,7 @@ fn entry(module: Module, func: FuncId, roles: Vec<ParamRole>) -> Entry {
         static_samplers: Vec::new(),
         linked_sampler_groups: Vec::new(),
         unnumbered_linked_samplers: false,
-        intersection_candidates: false,
+        intersection_candidate: None,
         function_constants: false,
         undefined_reads: Vec::new(),
         function_tables: Default::default(),

@@ -5427,17 +5427,16 @@ fn intersection_function_grammar_is_strict() {
     );
 }
 
-/// An intersection function's resource, payload or gated argument is not read: the module is
-/// `Unsupported` as an intersection function (stage 6), at that argument, not invalid input.
+/// An intersection function with a resource or a payload is a function of its module like any
+/// other: what the argument's node states after its role is not read.
 #[test]
-fn an_intersection_functions_resource_is_unsupported() {
+fn an_intersection_functions_resource_is_a_parameter() {
     for role in [
         "air.buffer",
         "air.indirect_buffer",
         "air.visible_function_table",
         "air.user_data_buffer",
         "air.payload",
-        "air.function_constant",
     ] {
         let input = [I(0), S(role), S("air.location_index"), I(0), I(1)];
         let r = intersection(
@@ -5446,20 +5445,30 @@ fn an_intersection_functions_resource_is_unsupported() {
             (&[ACCEPT], &[&input]),
             &[S("air.triangle")],
         );
-        let Err(Error::Unsupported(u)) = r else {
-            panic!("{role}: not a refusal: {r:?}")
-        };
-        assert_eq!(u.feature, Feature::Stage(6), "{role}");
-        assert_eq!(
-            u.location,
-            Some(Location::metadata(
-                Some(DiagName::new("f")),
-                Some(0),
-                Some("air.intersection")
-            )),
-            "{role}"
+        let abi = r.unwrap_or_else(|e| panic!("{role}: {e:?}"));
+        assert_eq!(abi.intersection_functions.len(), 1, "{role}");
+    }
+}
+
+/// The values Apple's compiler passes of a bounding box's opacity, a moving triangle's last key
+/// frame, a function buffer's function and the length of an array of user IDs decode like any other.
+#[test]
+fn an_intersection_functions_rarer_values_decode() {
+    for (role, ty, name) in [
+        ("air.opaque_primitive", Ty::Bool, "bool"),
+        ("air.motion_end_time", Ty::Float, "float"),
+        ("air.function_id", Ty::Uint, "uint"),
+        ("air.user_instance_id_count", Ty::Uint, "uchar"),
+    ] {
+        let input = [I(0), S(role), S("air.arg_type_name"), S(name)];
+        let r = intersection(
+            &[Ty::Bool],
+            &[ty],
+            (&[ACCEPT], &[&input]),
+            &[S("air.triangle")],
         );
-        assert_eq!(u.symbol, Some(DiagName::new(role)));
+        let abi = r.unwrap_or_else(|e| panic!("{role}: {e:?}"));
+        assert_eq!(abi.intersection_functions.len(), 1, "{role}");
     }
 }
 

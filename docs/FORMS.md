@@ -549,7 +549,8 @@ Loops run as written: no execution bound is translated in.
 - **Visible functions and recursion.** Linked visible functions and function tables compile. An
   intersection function table compiles in a stage that links no intersection function, where its
   entries are empty or Metal's opaque triangle function; an intersection through one in a stage
-  that links an intersection function is refused, `IntersectionFunctionTable`. Recursion through
+  that links an intersection function is refused, `IntersectionFunctionTable`, whose symbol names
+  that function as a pipeline of it is refused. Recursion through
   visible functions runs on a stack of frames sized by `max_call_stack_depth`, a stack for each
   function of it where that takes fewer bytes. A call that finds the stack full returns zero. A
   table or a function pointer passed as an argument is, in the function called, the caller's, and a
