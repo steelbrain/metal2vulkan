@@ -32,6 +32,7 @@ use crate::error::{invariant, DescriptorError, DiagName, Error, Feature, Unsuppo
 use crate::metal;
 use crate::reflection::{
     FunctionConstant as ReflectedConstant, FunctionProperties, FunctionReflection,
+    StitchableReflection,
 };
 
 /// A metallib, bitcode wrapper, or raw bitcode module, as owned bytes with its function table.
@@ -759,6 +760,17 @@ impl Function {
         crate::reflection::function_reflection(self, &mut m).map(Some)
     }
 
+    /// `returnType` and `arguments` of a `[[stitchable]]` function, as `MTLFunction` answers them:
+    /// Core Image asks for them of every kernel it is given. `None` for any other function (Metal
+    /// answers nil and no arguments), and for an AIR 2.3 signature that gives only sizes and
+    /// alignments. A malformed type fails this query alone. It decodes the AIR under `budget`.
+    pub fn stitchable_reflection(
+        &self,
+        budget: &Budget,
+    ) -> Result<Option<StitchableReflection>, Error> {
+        crate::reflection::stitchable_reflection(self, &mut Meter::new(budget))
+    }
+
     /// What `MTLFunction` states about the function beyond its name and bindings (the rules are
     /// [`FunctionProperties`]'): its `functionType`, `patchType`, `patchControlPointCount`,
     /// `vertexAttributes` and `stageInputAttributes`. A metallib function answers from its
@@ -904,6 +916,34 @@ impl Function {
         let annotation =
             annotation.ok_or_else(|| invariant("a library function outside its module"))?;
         Ok(Some(annotation.as_ref().map(ToString::to_string)))
+    }
+
+    /// `read` of a visible function and its module, from its AIR; `None` for any other function.
+    pub(crate) fn with_visible<T>(
+        &self,
+        m: &mut Meter,
+        read: impl FnOnce(
+            &crate::air::ir::Module,
+            &crate::air::abi::VisibleFunction,
+            &mut Meter,
+        ) -> Result<T, Error>,
+    ) -> Result<Option<T>, Error> {
+        let e = self.entry()?;
+        if !matches!(
+            (&e.source, e.stage),
+            (
+                EntrySource::Metallib(_) | EntrySource::Visible { .. },
+                FunctionStage::Visible
+            )
+        ) {
+            return Ok(None);
+        }
+        crate::pipeline::compile::guarded(|| {
+            let decoded = crate::air::decode(self.bitcode(), m)?;
+            let v = (decoded.abi.visible_functions.iter()).find(|v| v.name.to_string() == e.name);
+            let v = v.ok_or_else(|| invariant("a library function outside its module"))?;
+            read(&decoded.module, v, m).map(Some)
+        })
     }
 
     /// Whether the function is a post-tessellation vertex function, from what the library says

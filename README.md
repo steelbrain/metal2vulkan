@@ -32,6 +32,8 @@ What the translator promises:
   them.
 - **The GPU's native arithmetic.** Where the device has a native form (its maths, rounding,
   conversions and sampler), that form gives the answer, its difference from Metal's recorded.
+- **Function signatures.** [`Function::stitchable_reflection`](docs/API.md) gives the return
+  type and arguments of a `[[stitchable]]` function from its AIR.
 - **Bounded work.** Every compile runs under a deadline, a cancellation token and deterministic
   work and memory caps.
 

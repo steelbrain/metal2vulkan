@@ -19,18 +19,20 @@
 //! - `!annotation` is `!{!"air.user_annotation", !"<text>"}`, the string of the function's
 //!   `[[user_annotation("...")]]`.
 //!
-//! The recursive MSL type descriptor of a stitching type is only required to be a node: it
+//! The recursive MSL type descriptor of a stitching type is only required to be a node here: it
 //! describes the value for a stitching graph, which no translation reads (the helper functions
 //! are ordinary functions of the module). Everything else is strict: an unknown key, a missing
-//! operand, or a repeated attribute is an [`AbiError`].
+//! operand, or a repeated attribute is an [`AbiError`]. What the descriptor says is decoded apart
+//! from that, and only where it is asked for ([`stitching_values`]), so that one this module cannot
+//! read refuses no shader.
 
 use super::args::key_of;
 use super::core_image::{attrs, INPUT, RESULT_NAMES};
 use super::keys::Key;
 use super::md::{saw_str, EntryHead, Ops, Site, Tok};
 use super::{
-    Stitching, StitchingArgument, StitchingType, VisibleFunction, VisibleOutput, VisibleParam,
-    VisibleParamKind,
+    Stitching, StitchingArgument, StitchingKind, StitchingMember, StitchingType, StitchingValue,
+    StitchingValues, VisibleFunction, VisibleOutput, VisibleParam, VisibleParamKind,
 };
 use crate::budget::Meter;
 use crate::error::{AbiError, DiagName, Error};
@@ -47,7 +49,9 @@ pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<Visibl
         let id = n.child(key)?;
         let again = match annotation(m, id, &head.site, meter)? {
             Some(text) => user_annotation.replace(text).is_some(),
-            None => (stitched.replace(stitching(m, id, &head.site, meter)?)).is_some(),
+            None => {
+                (stitched.replace(stitching(m, id, &head.site, meter, |_, _| Ok(()))?)).is_some()
+            }
         };
         if again {
             return Err(head.site.err(AbiError::BadValue, key));
@@ -127,13 +131,19 @@ const STITCHING_ARGUMENT: &str = "air.stitching_argument";
 const STITCHING_TYPE: &str = "air.stitching_type";
 
 /// `!{!"air.stitching_info", null | <stitching type>, <argument>*}`.
-fn stitching(m: &Module, id: MdId, site: &Site, meter: &mut Meter) -> Result<Stitching, Error> {
+fn stitching(
+    m: &Module,
+    id: MdId,
+    site: &Site,
+    meter: &mut Meter,
+    mut descriptor: impl FnMut(MdId, &mut Meter) -> Result<(), Error>,
+) -> Result<Stitching, Error> {
     let key = Some(STITCHING_INFO);
     let mut n = Ops::node(m, id, site.clone())?;
     tag(&mut n, STITCHING_INFO)?;
     let result = match n.next(key)? {
         Tok::Null => None,
-        Tok::Node(ty) => Some(stitching_type(m, ty, site)?),
+        Tok::Node(ty) => Some(stitching_type(m, ty, site, &mut descriptor, meter)?),
         _ => return Err(site.err(AbiError::BadValue, key)),
     };
     let mut arguments = Vec::new();
@@ -148,7 +158,7 @@ fn stitching(m: &Module, id: MdId, site: &Site, meter: &mut Meter) -> Result<Sti
         }
         let mut a = Ops::node(m, arg, site.clone())?;
         tag(&mut a, STITCHING_ARGUMENT)?;
-        let ty = stitching_type(m, a.child(arg_key)?, site)?;
+        let ty = stitching_type(m, a.child(arg_key)?, site, &mut descriptor, meter)?;
         let name = if a.is_done() {
             None
         } else {
@@ -162,15 +172,20 @@ fn stitching(m: &Module, id: MdId, site: &Site, meter: &mut Meter) -> Result<Sti
 
 /// `!{!"air.stitching_type", !<descriptor>, <helper> x 4}`, each helper a function or `null`, or
 /// AIR 2.3's form ([`sized_stitching_type`]).
-fn stitching_type(m: &Module, id: MdId, site: &Site) -> Result<StitchingType, Error> {
+fn stitching_type(
+    m: &Module,
+    id: MdId,
+    site: &Site,
+    descriptor: &mut impl FnMut(MdId, &mut Meter) -> Result<(), Error>,
+    meter: &mut Meter,
+) -> Result<StitchingType, Error> {
     if let Some(ty) = sized_stitching_type(m, id, site)? {
         return Ok(ty);
     }
     let key = Some(STITCHING_TYPE);
     let mut n = Ops::node(m, id, site.clone())?;
     tag(&mut n, STITCHING_TYPE)?;
-    // The MSL type descriptor: a node, not decoded (module documentation).
-    n.child(key)?;
+    descriptor(n.child(key)?, meter)?;
     let mut helpers = [None; 4];
     read_helpers(&mut n, &mut helpers, site)?;
     n.finish()?;
@@ -217,4 +232,180 @@ fn tag(n: &mut Ops<'_>, want: &'static str) -> Result<(), Error> {
     } else {
         Err(n.site.unknown(Some(want), saw_str(s)))
     }
+}
+
+/// The structures, pointers and arrays a descriptor is followed through. A structure that points to
+/// its own type would lead on for ever; Metal's own answer stops at the pointer.
+const DEPTH: u32 = 12;
+
+/// The MSL types of a stitchable function's signature. When the function has no stitching
+/// information or gives sizes and alignments alone (AIR 2.3), returns `None`. The ordinary
+/// decoder does not read the descriptors, so an unknown layout cannot prevent translation.
+pub fn stitching_values(
+    m: &Module,
+    func: FuncId,
+    meter: &mut Meter,
+) -> Result<Option<StitchingValues>, Error> {
+    let key = Some("air.visible");
+    for named in m.named_md() {
+        meter.tick(1)?;
+        if m.symbols().get(named.name) != Some(b"air.visible".as_slice()) {
+            continue;
+        }
+        for &id in &named.ops {
+            let mut head = EntryHead::read(m, id, (key, key), meter)?;
+            if head.func != func {
+                continue;
+            }
+            while !head.rest.is_done() {
+                meter.tick(1)?;
+                let id = head.rest.child(key)?;
+                if annotation(m, id, &head.site, meter)?.is_some() {
+                    continue;
+                }
+                let mut arguments = Vec::new();
+                let info = stitching(m, id, &head.site, meter, |id, meter| {
+                    meter.reserve(&mut arguments, 1)?;
+                    arguments.push(value(m, id, DEPTH, meter)?);
+                    Ok(())
+                })?;
+                // A sized-only type contributes no descriptor. A void result contributes none
+                // either, but is explicitly absent from the stitching information.
+                if arguments.len() != info.arguments.len() + usize::from(info.result.is_some()) {
+                    return Ok(None);
+                }
+                let result = info.result.map(|_| arguments.remove(0));
+                return Ok(Some(StitchingValues { result, arguments }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+const SCALARS: [&str; 12] = [
+    "bool", "char", "uchar", "short", "ushort", "int", "uint", "long", "ulong", "half", "bfloat",
+    "float",
+];
+
+/// What the MSL type descriptor `id` says:
+/// `!{!"air.<kind>_type", i32 <size>, i32 <alignment>, <attributes>, ...}`, where what follows is
+///
+/// - nothing for a scalar, `void` and a sampler;
+/// - the element and its count (`air.vector_type`, `air.packed_vector_type`, `air.array_type`), or
+///   the column and row counts (`air.matrix_type`);
+/// - the pointee (`air.pointer_type`, `air.lvalue_reference_type`);
+/// - the name and the list of `!{!"air.record_field", i32 <offset>, i32 <alignment>, <type>,
+///   !"<name>", <attributes>}`, or `null` (`air.struct_type`);
+/// - the component and the access (`air.texture_2d_array_type`, `air.depth_cube_type`).
+///
+/// A kind that is none of these is named and not read on ([`StitchingKind::Other`]): an
+/// enumeration, a union, `array<T, N>`, a function table, a packed pixel type.
+fn value(m: &Module, id: MdId, depth: u32, meter: &mut Meter) -> Result<StitchingValue, Error> {
+    let key = Some(STITCHING_TYPE);
+    meter.tick(1)?;
+    let site = Site::module();
+    let mut n = Ops::node(m, id, site.clone())?;
+    let tag = n.diag(key, meter)?.to_string();
+    let (size, alignment) = (n.u32(key)?, n.u32(key)?);
+    // The attributes (the address space of a pointee, which Metal's answer leaves out).
+    let attributes = |n: &mut Ops<'_>| match n.next(key)? {
+        Tok::Null | Tok::Node(_) => Ok(()),
+        _ => Err(site.err(AbiError::BadValue, key)),
+    };
+    attributes(&mut n)?;
+    let name = (tag.strip_prefix("air.")).and_then(|t| t.strip_suffix("_type"));
+    let inner = |n: &mut Ops<'_>, meter: &mut Meter| {
+        let id = n.child(key)?;
+        match depth.checked_sub(1) {
+            Some(depth) => value(m, id, depth, meter),
+            None => Ok(StitchingValue {
+                size: 0,
+                alignment: 0,
+                kind: StitchingKind::Other(String::new()),
+            }),
+        }
+    };
+    let plain = |v: StitchingValue| match v.kind {
+        StitchingKind::Plain(s) => Ok(s),
+        _ => Err(site.err(AbiError::BadValue, key)),
+    };
+    let kind = match name {
+        Some("void") => StitchingKind::Void,
+        Some("sampler") => StitchingKind::Sampler,
+        Some(scalar) if SCALARS.contains(&scalar) => StitchingKind::Plain(scalar.to_owned()),
+        Some(vector @ ("vector" | "packed_vector")) => {
+            let packed = if vector == "vector" { "" } else { "packed_" };
+            let element = plain(inner(&mut n, meter)?)?;
+            StitchingKind::Plain(format!("{packed}{element}{}", n.u32(key)?))
+        }
+        Some("matrix") => {
+            let element = plain(inner(&mut n, meter)?)?;
+            let columns = n.u32(key)?;
+            StitchingKind::Plain(format!("{element}{columns}x{}", n.u32(key)?))
+        }
+        Some("array") => {
+            let element = inner(&mut n, meter)?;
+            meter.charge(size_of::<StitchingValue>())?;
+            StitchingKind::Array(Box::new(element), n.u32(key)?)
+        }
+        Some("pointer" | "lvalue_reference") => {
+            meter.charge(size_of::<StitchingValue>())?;
+            StitchingKind::Pointer(Box::new(inner(&mut n, meter)?))
+        }
+        Some("struct") => {
+            let name = n.diag(key, meter)?.to_string();
+            let mut members = Vec::new();
+            match n.next(key)? {
+                Tok::Null => (),
+                Tok::Node(list) => {
+                    let mut list = Ops::node(m, list, site.clone())?;
+                    meter.reserve_exact(&mut members, list.len())?;
+                    while !list.is_done() {
+                        meter.tick(1)?;
+                        let mut f = Ops::node(m, list.child(key)?, site.clone())?;
+                        self::tag(&mut f, "air.record_field")?;
+                        let offset = f.u32(key)?;
+                        f.u32(key)?;
+                        let value = inner(&mut f, meter)?;
+                        let name = f.diag(key, meter)?.to_string();
+                        attributes(&mut f)?;
+                        f.finish()?;
+                        members.push(StitchingMember {
+                            name,
+                            offset,
+                            value,
+                        });
+                    }
+                }
+                _ => return Err(site.err(AbiError::BadValue, key)),
+            }
+            StitchingKind::Struct(name, members)
+        }
+        Some(texture) if texture.starts_with("texture_") || texture.starts_with("depth_") => {
+            let component = plain(inner(&mut n, meter)?)?;
+            let access = match n.string(key)? {
+                b"sample" => "sample",
+                b"read" => "read",
+                b"write" => "write",
+                b"read_write" => "read_write",
+                _ => return Err(site.err(AbiError::BadValue, key)),
+            };
+            // AIR splits what MSL writes as one word, and says of a texture buffer that it has one
+            // dimension.
+            let template = match texture {
+                "texture_buffer_1d" => texture[.."texture_buffer".len()].to_owned(),
+                _ => texture.replacen('_', "", 1),
+            };
+            StitchingKind::Texture(format!("{template}<{component}, {access}>"))
+        }
+        _ => StitchingKind::Other(tag),
+    };
+    if !matches!(kind, StitchingKind::Other(_)) {
+        n.finish()?;
+    }
+    Ok(StitchingValue {
+        size,
+        alignment,
+        kind,
+    })
 }

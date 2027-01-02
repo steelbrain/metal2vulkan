@@ -559,6 +559,7 @@ enum	metal2vulkan-air::abi::PatchKind	#[derive(Clone, Copy, Debug, PartialEq, Eq
 enum	metal2vulkan-air::abi::Reduction	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Reduction
 enum	metal2vulkan-air::abi::Sampling	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Sampling
 enum	metal2vulkan-air::abi::Stage	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Stage
+enum	metal2vulkan-air::abi::StitchingKind	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum StitchingKind
 enum	metal2vulkan-air::abi::VisibleParamKind	#[derive(Clone, Debug, PartialEq, Eq)] pub enum VisibleParamKind
 enum	metal2vulkan-air::abi::VisibleTarget	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VisibleTarget
 enum	metal2vulkan-air::bitstream::AbbrevOp	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum AbbrevOp
@@ -891,6 +892,7 @@ enum	metal2vulkan::pipeline::VertexStride	#[cfg_attr(feature = "serde", derive(s
 enum	metal2vulkan::pipeline::Window	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Window
 enum	metal2vulkan::pipeline::XrSrgbSamplers	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum XrSrgbSamplers
 enum	metal2vulkan::pipeline::YCbCrDraw	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum YCbCrDraw
+enum	metal2vulkan::reflection::StitchableKind	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum StitchableKind
 enum	metal2vulkan::vk::NumericFormat	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum NumericFormat
 enum	metal2vulkan::vk::NumericType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum NumericType
 field	metal2vulkan-air::ConstValue.bytes	pub bytes: Box<[u8]>
@@ -1084,7 +1086,15 @@ field	metal2vulkan-air::abi::Stitching.arguments	pub arguments: Vec<StitchingArg
 field	metal2vulkan-air::abi::Stitching.result	pub result: Option<StitchingType>
 field	metal2vulkan-air::abi::StitchingArgument.name	pub name: Option<DiagName>
 field	metal2vulkan-air::abi::StitchingArgument.ty	pub ty: StitchingType
+field	metal2vulkan-air::abi::StitchingMember.name	pub name: String
+field	metal2vulkan-air::abi::StitchingMember.offset	pub offset: u32
+field	metal2vulkan-air::abi::StitchingMember.value	pub value: StitchingValue
 field	metal2vulkan-air::abi::StitchingType.helpers	pub helpers: [Option<FuncId>; 4]
+field	metal2vulkan-air::abi::StitchingValue.alignment	pub alignment: u32
+field	metal2vulkan-air::abi::StitchingValue.kind	pub kind: StitchingKind
+field	metal2vulkan-air::abi::StitchingValue.size	pub size: u32
+field	metal2vulkan-air::abi::StitchingValues.arguments	pub arguments: Vec<StitchingValue>
+field	metal2vulkan-air::abi::StitchingValues.result	pub result: Option<StitchingValue>
 field	metal2vulkan-air::abi::StructInfo.members	pub members: Vec<Member>
 field	metal2vulkan-air::abi::TextureArg.access	pub access: Access
 field	metal2vulkan-air::abi::TextureArg.location	pub location: Slot
@@ -2706,6 +2716,16 @@ field	metal2vulkan::pipeline::VertexInputState.pulled	pub pulled: Vec<PulledAttr
 field	metal2vulkan::pipeline::XrSrgbState.channels	pub channels: bool
 field	metal2vulkan::pipeline::XrSrgbState.one_level	pub one_level: bool
 field	metal2vulkan::pipeline::XrSrgbState.samplers	pub samplers: XrSrgbSamplers
+field	metal2vulkan::reflection::StitchableArgument.name	pub name: Option<String>
+field	metal2vulkan::reflection::StitchableArgument.ty	pub ty: StitchableType
+field	metal2vulkan::reflection::StitchableMember.name	pub name: String
+field	metal2vulkan::reflection::StitchableMember.offset	pub offset: u32
+field	metal2vulkan::reflection::StitchableMember.ty	pub ty: StitchableType
+field	metal2vulkan::reflection::StitchableReflection.arguments	pub arguments: Vec<StitchableArgument>
+field	metal2vulkan::reflection::StitchableReflection.result	pub result: StitchableType
+field	metal2vulkan::reflection::StitchableType.alignment	pub alignment: u32
+field	metal2vulkan::reflection::StitchableType.kind	pub kind: StitchableKind
+field	metal2vulkan::reflection::StitchableType.size	pub size: u32
 field	metal2vulkan::vk::ComponentMapping.a	pub a: ComponentSwizzle
 field	metal2vulkan::vk::ComponentMapping.b	pub b: ComponentSwizzle
 field	metal2vulkan::vk::ComponentMapping.g	pub g: ComponentSwizzle
@@ -2739,6 +2759,7 @@ field	metal2vulkan::vk::SpecializationMapEntry.size	pub size: u32
 fn	metal2vulkan-air::abi::by_value_arguments	pub fn by_value_arguments(module: &Module, func: FuncId, meter: &mut Meter) -> Result<Vec<u32>, Error>
 fn	metal2vulkan-air::abi::data_type_is	pub fn data_type_is(m: &Module, ty: DataType, ir: TypeId) -> bool
 fn	metal2vulkan-air::abi::decode	pub fn decode(module: &Module, pointees: &PointeeTable, meter: &mut Meter) -> Result<AirAbi, Error>
+fn	metal2vulkan-air::abi::stitching_values	pub fn stitching_values(m: &Module, func: FuncId, meter: &mut Meter) -> Result<Option<StitchingValues>, Error>
 fn	metal2vulkan-air::bitcode::decode_module	pub fn decode_module(stream: &[u8], opts: DecodeOptions, meter: &mut Meter) -> Result<ModuleTables, Error>
 fn	metal2vulkan-air::bitcode::decode_with	pub fn decode_with(bitcode: &[u8], opts: DecodeOptions, m: &mut Meter) -> Result<Decoded, Error>
 fn	metal2vulkan-air::budget::map_bytes	pub fn map_bytes<K, V, S>(m: &std::collections::HashMap<K, V, S>) -> usize
@@ -7041,6 +7062,7 @@ method	metal2vulkan::library::Function::library_content_hash	pub fn library_cont
 method	metal2vulkan::library::Function::properties	pub fn properties(&self, budget: &Budget) -> Result<FunctionProperties, Error>
 method	metal2vulkan::library::Function::reflection	pub fn reflection(&self, budget: &Budget) -> Result<Option<FunctionReflection>, Error>
 method	metal2vulkan::library::Function::specialized_properties	pub fn specialized_properties(&self, constants: &FunctionConstantValues, budget: &Budget) -> Result<FunctionProperties, Error>
+method	metal2vulkan::library::Function::stitchable_reflection	pub fn stitchable_reflection(&self, budget: &Budget) -> Result<Option<StitchableReflection>, Error>
 method	metal2vulkan::library::FunctionCompileKey::digest	pub const fn digest(&self) -> &Hash256
 method	metal2vulkan::library::FunctionCompileKey::new	pub const fn new(hash: Hash256) -> FunctionCompileKey
 method	metal2vulkan::library::FunctionConstantValue::new	pub fn new(ty: metal::DataType, bytes: impl Into<Box<[u8]>>) -> FunctionConstantValue
@@ -7392,7 +7414,10 @@ struct	metal2vulkan-air::abi::Slot	#[derive(Clone, Copy, Debug, PartialEq, Eq, H
 struct	metal2vulkan-air::abi::StaticSampler	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct StaticSampler
 struct	metal2vulkan-air::abi::Stitching	#[derive(Clone, Debug, PartialEq, Eq)] pub struct Stitching
 struct	metal2vulkan-air::abi::StitchingArgument	#[derive(Clone, Debug, PartialEq, Eq)] pub struct StitchingArgument
+struct	metal2vulkan-air::abi::StitchingMember	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct StitchingMember
 struct	metal2vulkan-air::abi::StitchingType	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct StitchingType
+struct	metal2vulkan-air::abi::StitchingValue	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct StitchingValue
+struct	metal2vulkan-air::abi::StitchingValues	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct StitchingValues
 struct	metal2vulkan-air::abi::StructInfo	#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] pub struct StructInfo
 struct	metal2vulkan-air::abi::StructRef	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct StructRef(pub u32)
 struct	metal2vulkan-air::abi::TextureArg	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct TextureArg
@@ -7797,6 +7822,10 @@ struct	metal2vulkan::reflection::FunctionReflection	#[cfg_attr(feature = "serde"
 struct	metal2vulkan::reflection::ObjectPayloadBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ObjectPayloadBinding
 struct	metal2vulkan::reflection::PointerType	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct PointerType<'a>
 struct	metal2vulkan::reflection::RenderPipelineReflection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct RenderPipelineReflection
+struct	metal2vulkan::reflection::StitchableArgument	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct StitchableArgument
+struct	metal2vulkan::reflection::StitchableMember	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct StitchableMember
+struct	metal2vulkan::reflection::StitchableReflection	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct StitchableReflection
+struct	metal2vulkan::reflection::StitchableType	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct StitchableType
 struct	metal2vulkan::reflection::StructMember	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StructMember<'a>
 struct	metal2vulkan::reflection::StructType	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StructType<'a>
 struct	metal2vulkan::reflection::TextureBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TextureBinding
@@ -8158,6 +8187,14 @@ variant	metal2vulkan-air::abi::Stage::Kernel	Kernel { max_total_threads: Option<
 variant	metal2vulkan-air::abi::Stage::Mesh	Mesh { max_total_threads: Option<u32> }
 variant	metal2vulkan-air::abi::Stage::Object	Object { max_total_threads: Option<u32>, max_mesh_threadgroups: Option<u32> }
 variant	metal2vulkan-air::abi::Stage::Vertex	Vertex { patch: Option<PatchInfo> }
+variant	metal2vulkan-air::abi::StitchingKind::Array	Array(Box<StitchingValue>, u32)
+variant	metal2vulkan-air::abi::StitchingKind::Other	Other(String)
+variant	metal2vulkan-air::abi::StitchingKind::Plain	Plain(String)
+variant	metal2vulkan-air::abi::StitchingKind::Pointer	Pointer(Box<StitchingValue>)
+variant	metal2vulkan-air::abi::StitchingKind::Sampler	Sampler
+variant	metal2vulkan-air::abi::StitchingKind::Struct	Struct(String, Vec<StitchingMember>)
+variant	metal2vulkan-air::abi::StitchingKind::Texture	Texture(String)
+variant	metal2vulkan-air::abi::StitchingKind::Void	Void
 variant	metal2vulkan-air::abi::VisibleParamKind::Input	Input { type_name: Option<DiagName>, name: Option<DiagName>, unused: bool }
 variant	metal2vulkan-air::abi::VisibleParamKind::Padding	Padding
 variant	metal2vulkan-air::abi::VisibleTarget::Function	Function(FuncId)
@@ -11169,6 +11206,14 @@ variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84442p	LoadRgb84442p
 variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84202pChroma	StoreRgb84202pChroma
 variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84202pLuma	StoreRgb84202pLuma
 variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84442p	StoreRgb84442p
+variant	metal2vulkan::reflection::StitchableKind::Array	Array { element: Box<StitchableType>, length: u32 }
+variant	metal2vulkan::reflection::StitchableKind::Data	Data(DataType)
+variant	metal2vulkan::reflection::StitchableKind::Other	Other
+variant	metal2vulkan::reflection::StitchableKind::Pointer	Pointer(Box<StitchableType>)
+variant	metal2vulkan::reflection::StitchableKind::Sampler	Sampler
+variant	metal2vulkan::reflection::StitchableKind::Struct	Struct { name: String, members: Vec<StitchableMember> }
+variant	metal2vulkan::reflection::StitchableKind::Texture	Texture { texture_type: TextureType, data_type: DataType, access: BindingAccess, depth: bool }
+variant	metal2vulkan::reflection::StitchableKind::Void	Void
 variant	metal2vulkan::vk::NumericFormat::Bool	Bool
 variant	metal2vulkan::vk::NumericFormat::Sfixed5	Sfixed5
 variant	metal2vulkan::vk::NumericFormat::Sfloat	Sfloat

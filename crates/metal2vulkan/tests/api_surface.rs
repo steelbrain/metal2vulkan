@@ -289,6 +289,11 @@ surface! {
         struct ObjectPayloadBinding N;
         struct PointerType N;
         struct RenderPipelineReflection N;
+        struct StitchableArgument N;
+        enum StitchableKind N;
+        struct StitchableMember N;
+        struct StitchableReflection N;
+        struct StitchableType N;
         struct StructMember N;
         struct StructType N;
         struct TextureBinding N;

@@ -735,6 +735,14 @@ for info in sampling.functions() {
   (module `reflection`). It is `None` for a metallib function whose library carries no reflection,
   where Metal answers nil. An argument whose Metal answer was not measured is
   `Unsupported(Feature::Reflection)`.
+- `function.stitchable_reflection(&budget)` reads the signature a stitching graph uses.
+  It gives the result type and the arguments in declaration order, with their optional names.
+  A structure includes each member's byte offset and type. A packed vector has the data type
+  of the corresponding vector and keeps its packed size and alignment. `StitchableKind::Other`
+  covers types without a Metal data type and stops recursion after twelve nested descriptors.
+  This query returns `None` for functions without stitching information and for older AIR
+  signatures that supply only sizes and alignments. A malformed descriptor can fail this query
+  independently of shader translation and ordinary library reflection.
 - A buffer whose type AIR does not name, as Apple's OpenGL front end leaves them, answers
   everything else that is stated of it: place, access, use, size, alignment and, where it has them,
   a structure's members. Its data type is then `DataType::None`, as it is for `void`. Metal gives no

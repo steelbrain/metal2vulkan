@@ -90,6 +90,7 @@ mod function;
 mod linked;
 pub(crate) use linked::dropped_fragment_inputs;
 mod live;
+mod stitchable;
 mod types;
 pub(crate) use types::data_type as msl_data_type;
 
@@ -107,6 +108,10 @@ pub(crate) use function::{
     module_constants, visible_properties,
 };
 pub use function::{Attribute, FunctionConstant, FunctionProperties};
+pub(crate) use stitchable::stitchable_reflection;
+pub use stitchable::{
+    StitchableArgument, StitchableKind, StitchableMember, StitchableReflection, StitchableType,
+};
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

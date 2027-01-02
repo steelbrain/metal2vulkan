@@ -4,6 +4,9 @@
 
 A full rewrite: nothing of 0.1.0's API or command line remains.
 
+- `Function::stitchable_reflection` reads the return type and ordered arguments of a
+  `[[stitchable]]` function. The AIR front end exposes the descriptors through
+  `abi::stitching_values`.
 - **Reflection**: A kernel's buffer bindings say which are OpenCL arguments passed by value
   and which lie in the constant address space. A buffer or threadgroup memory whose size or
   alignment AIR leaves out answers 0 for it, as Metal does; of a named type its reflection was
