@@ -155,13 +155,25 @@ pub(super) fn shows(
     b: &mut Bench<'_>,
     name: &str,
     fragment: &str,
-    (texture, sampler): (Handle, &SamplerSpec),
+    sampled: (Handle, &SamplerSpec),
     places: &[Place],
 ) -> Result<(), Abort> {
-    const FORMAT: PixelFormat = PixelFormat::RGBA32Float;
+    let floats = (PixelFormat::RGBA32Float, Element::F32);
+    shows_as(b, name, fragment, sampled, places, floats)
+}
+
+/// [`shows`] by way of a target of another `format` of four channels, each an `element`.
+pub(super) fn shows_as(
+    b: &mut Bench<'_>,
+    name: &str,
+    fragment: &str,
+    (texture, sampler): (Handle, &SamplerSpec),
+    places: &[Place],
+    (format, element): (PixelFormat, Element),
+) -> Result<(), Abort> {
     let size = [places.len() as u32, 1];
-    let target = b.target(&TargetSpec::read(FORMAT, size))?;
-    let colors = [Some(ColorState::new(FORMAT))];
+    let target = b.target(&TargetSpec::read(format, size))?;
+    let colors = [Some(ColorState::new(format))];
     let spec = RenderPipelineSpec::new("pc_boxes", fragment, &colors);
     let pipeline = b.pipeline(FIXTURE, &spec)?;
     let sampler = b.sampler(sampler)?;
@@ -182,7 +194,7 @@ pub(super) fn shows(
     steps.extend(at_once(held, 1));
     let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(steps);
     b.render(&[RenderWork::Pass(pass)])?;
-    b.shows_texels(name, target, size, Element::F32, 4)
+    b.shows_texels(name, target, size, element, 4)
 }
 
 /// The coordinate `quarters` quarters of a texel from the texture's edge.

@@ -789,8 +789,7 @@ pub enum PushField {
     ViewportFolds,
     /// The parameters of a kernel of the consumer's own work that takes them pushed, in place of
     /// their address: 64 bytes, four `uvec4`s
-    /// ([`AstcUnpackBlock`](crate::pipeline::AstcUnpackBlock)). No function a program compiles has
-    /// it.
+    /// ([`UnpackBlock`](crate::pipeline::UnpackBlock)). No function a program compiles has it.
     OwnBlock,
 }
 

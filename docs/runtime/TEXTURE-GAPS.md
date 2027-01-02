@@ -1,8 +1,10 @@
 # Known gaps of textures
 
-- An ASTC texture whose blocks the runtime unpacks ([Textures](TEXTURES.md#textures)) takes the memory of its blocks and of
-  an image of 4 bytes a texel, where Metal's takes the blocks' alone: 5 times it for blocks of 4 x 4
-  texels, 17 times for 8 x 8 and 37 times for 12 x 12. A program meets this as memory, not as
+- A texture whose blocks the runtime unpacks ([Textures](TEXTURES.md#textures)) takes the memory of its blocks and of
+  an image of 4 bytes a texel, where Metal's takes the blocks' alone: of ASTC 5 times it for blocks of
+  4 x 4 texels, 17 times for 8 x 8 and 37 times for 12 x 12; of `ETC2_RGB8` and `ETC2_RGB8A1` 9
+  times; of every EAC format 5 times, one of a single channel having 2 bytes a texel. A program meets
+  this as memory, not as
   slowness: its shaders sample a plain image of 8-bit codes, made with the colour attachment usage
   any other texture of its format has, as some drivers compress no image without it: on an RX 550 a
   linear sample over 1920 x 1080 of a 4096 x 4096 picture took 1.55 times an uploaded texture's time
@@ -10,10 +12,17 @@
   takes the same on all three with it. The runtime states no texture's size
   (`allocatedSize`), so a consumer that answers one counts both. A copy into it costs a dispatch
   over the blocks it wrote and a copy of their texels too, where Metal's costs the copy, and a texel
-  of a linear format reads the nearest of 256 codes, where Metal's reads 12 bits. A 3D texture's
+  of a linear ASTC format reads the nearest of 256 codes, where Metal's reads 12 bits. A 3D texture's
   image is made without the colour attachment usage, as any 3D texture shaders read alone is: with it
-  the image would have to serve 2D views of its planes, and be laid out for them. The half-float
-  formats are not built (`Gap::TextureFormat`). Nor is a place in a heap,
+  the image would have to serve 2D views of its planes, and be laid out for them. Nor has an image of
+  16-bit channels that usage, as Vulkan lets a device not render into one. ASTC's half-float
+  formats are not built (`Gap::TextureFormat`). Nor is a view of a signed EAC texture in its unsigned
+  format, or the reverse, which Metal makes of a texture of `PixelFormatView` usage: its texels are
+  another decode of the blocks (`Gap::TextureView` of `TextureViewKind::PixelFormat`).
+  An ETC2 or EAC texture's view in its sRGB or linear sibling is made whatever the texture's usage:
+  Metal's API validation asks `PixelFormatView` usage for it (an `ETC2_RGB8_sRGB` texture viewed as
+  `ETC2_RGB8`), as it does not for an ASTC texture's, and plain Metal's answer without the usage is
+  not recorded. Nor is a place in a heap,
   and the heap's size and alignment of such a texture is refused with it: the place is one range of
   the heap's block, whose bytes a texture aliasing it reads, and this texture is held twice, as its
   blocks and as the image.

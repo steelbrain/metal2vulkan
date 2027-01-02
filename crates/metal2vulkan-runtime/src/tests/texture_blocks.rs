@@ -13,8 +13,8 @@ use crate::{
 use ash::vk::Handle;
 
 /// Blocks of 6 x 5 texels of sRGB codes.
-fn decode() -> AstcDecode {
-    AstcDecode::of(PixelFormat::ASTC6x5SRGB).expect("an ASTC format")
+fn decode() -> Decode {
+    Decode::of(PixelFormat::ASTC6x5SRGB).expect("an ASTC format")
 }
 
 fn boxed(level: u32, [layer, slices]: [u32; 2], first: [u32; 2], count: [u32; 2]) -> Boxed {
@@ -24,6 +24,7 @@ fn boxed(level: u32, [layer, slices]: [u32; 2], first: [u32; 2], count: [u32; 2]
         slices,
         first,
         count,
+        bytes: 16,
     }
 }
 
@@ -50,7 +51,7 @@ fn shaped(slices: u32, rows: u32, row: u64) -> Shaped {
 
 /// The unpack of `boxed` of an image whose box is `texels` large, from blocks of 6 x 5 texels.
 fn unpack(image: u64, home: vk::ImageLayout, boxed: Boxed, texels: [u32; 2]) -> Unpack {
-    let row = u64::from(texels[0]) * 5 * TEXEL;
+    let row = u64::from(texels[0]) * 5 * 4;
     Unpack {
         image: vk::Image::from_raw(image),
         volume: false,
@@ -64,24 +65,28 @@ fn unpack(image: u64, home: vk::ImageLayout, boxed: Boxed, texels: [u32; 2]) -> 
         strides: [0xb0, 0x630],
         texels,
         shaped: Shaped {
-            slice: u64::from(texels[0]) * u64::from(texels[1]) * TEXEL,
+            slice: u64::from(texels[0]) * u64::from(texels[1]) * 4,
             ..shaped(boxed.slices, boxed.count[1], row)
         },
         decode: decode(),
+        pipeline: vk::Pipeline::null(),
     }
 }
 
 #[test]
 fn levels_and_slices_lie_tight() {
     // 61 x 43 texels in blocks of 6 x 5: 11 x 9 blocks, then 30 x 21 in 5 x 5 and 15 x 10 in 3 x 2.
-    let (starts, len) = laid([61, 43], [6, 5], 3, Slices::Layers(2));
+    let (starts, len) = laid([61, 43], ([6, 5], 16), 3, Slices::Layers(2));
     assert_eq!(starts, [0, 2 * 99 * 16, 2 * (99 + 25) * 16]);
     assert_eq!(len, 2 * (99 + 25 + 6) * 16);
     // The last level of a chain is one block, whatever the texture's other axis.
-    let (starts, len) = laid([8, 1], [12, 12], 4, Slices::Layers(1));
+    let (starts, len) = laid([8, 1], ([12, 12], 16), 4, Slices::Layers(1));
     assert_eq!((starts, len), (vec![0, 16, 32, 48], 64));
+    // Blocks of 8 bytes: 16 x 11 of them, then 8 x 6.
+    let (starts, len) = laid([61, 43], ([4, 4], 8), 2, Slices::Layers(6));
+    assert_eq!((starts, len), (vec![0, 6 * 176 * 8], 6 * (176 + 48) * 8));
     // A 3D texture's planes halve with each level, to one: 7, 3, 1 and 1.
-    let (starts, len) = laid([61, 43], [6, 5], 4, Slices::Planes(7));
+    let (starts, len) = laid([61, 43], ([6, 5], 16), 4, Slices::Planes(7));
     let ends = [7 * 99, 3 * 25, 6, 2].map(|blocks| blocks * 16);
     assert_eq!(
         starts,
@@ -112,6 +117,16 @@ fn what_lies_packed_in_both_goes_in_one_copy() {
     // The stride of one row alone, and of one slice alone, says nothing.
     assert_eq!(of(1, [3, 1], packed(0), rows(0, 5, 9)), [(0, 0, 48)]);
     assert_eq!(of(1, [3, 2], packed(0), rows(0, 48, 9)), [(0, 0, 96)]);
+    // Of blocks of 8 bytes a row is half as long.
+    let small = Boxed {
+        bytes: 8,
+        ..boxed(0, [0, 2], [0, 0], [3, 2])
+    };
+    let held = small.packed(vk::Buffer::null(), 5);
+    assert_eq!((held.row, held.slice, small.len()), (24, 48, 96));
+    let copies = regions(&held, &rows(0, 32, 64), &small);
+    let ends: Vec<_> = copies.iter().map(|r| (r.src_offset, r.size)).collect();
+    assert_eq!(ends, [(5, 24), (29, 24), (53, 24), (77, 24)]);
 }
 
 #[test]
@@ -252,17 +267,17 @@ fn a_part_s_dispatch_and_copy_name_its_blocks_and_texels() {
         let word = move |at: u32| words[at as usize / 4];
         let long = |at| u64::from(word(at + 4)) << 32 | u64::from(word(at));
         let pair = |at| [word(at), word(at + 4)];
-        assert_eq!(long(AstcUnpackBlock::TEXELS_AT), 0x9_8765_4300);
-        assert_eq!(word(AstcUnpackBlock::ROW_AT), 0xb0);
-        assert_eq!(word(AstcUnpackBlock::SLICE_AT), 0x630);
-        assert_eq!(word(AstcUnpackBlock::TEXEL_ROW_AT), 37 * 4);
-        assert_eq!(pair(AstcUnpackBlock::FOOTPRINT_AT), [6, 5]);
-        assert_eq!(word(AstcUnpackBlock::SRGB_AT), 1);
+        assert_eq!(long(UnpackBlock::TEXELS_AT), 0x9_8765_4300);
+        assert_eq!(word(UnpackBlock::ROW_AT), 0xb0);
+        assert_eq!(word(UnpackBlock::SLICE_AT), 0x630);
+        assert_eq!(word(UnpackBlock::TEXEL_ROW_AT), 37 * 4);
+        assert_eq!(pair(UnpackBlock::FOOTPRINT_AT), [6, 5]);
+        assert_eq!(word(UnpackBlock::SRGB_AT), 1);
         (
-            long(AstcUnpackBlock::BLOCKS_AT) - one.blocks,
-            word(AstcUnpackBlock::TEXEL_SLICE_AT),
-            pair(AstcUnpackBlock::COUNT_AT),
-            pair(AstcUnpackBlock::EXTENT_AT),
+            long(UnpackBlock::BLOCKS_AT) - one.blocks,
+            word(UnpackBlock::TEXEL_SLICE_AT),
+            pair(UnpackBlock::COUNT_AT),
+            pair(UnpackBlock::EXTENT_AT),
         )
     };
     let copied = |part: &Part| {
@@ -341,7 +356,6 @@ fn the_moves_name_each_level_once_over_the_layers_written() {
             volume([3, 2]),
             volume([0, 1]),
         ],
-        pipeline: vk::Pipeline::null(),
         through: None,
     };
     let [away, back] = unpacks.moves();
@@ -378,8 +392,77 @@ fn the_moves_name_each_level_once_over_the_layers_written() {
     );
 }
 
+/// What a dispatch is told of an ETC2 or EAC box: blocks of 4 x 4 texels, and texels of two bytes of
+/// one 11-bit channel, of four of every other format.
+#[test]
+fn an_etc_box_s_dispatch_says_its_texels_bytes() {
+    let home = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+    let whole = Part {
+        of: 0,
+        slice: 0,
+        slices: 1,
+        row: 0,
+        rows: 2,
+        at: 0,
+    };
+    for (format, block, texel) in [
+        (PixelFormat::EACR11Snorm, 8, 2),
+        (PixelFormat::EACRG11Unorm, 16, 4),
+        (PixelFormat::ETC2RGB8A1SRGB, 8, 4),
+        (PixelFormat::EACRGBA8, 16, 4),
+    ] {
+        let decode = Decode::of(format).expect("a decode");
+        assert_eq!(
+            (decode.block(), decode.texel()),
+            (block, texel),
+            "{format:?}"
+        );
+        let one = Unpack {
+            decode,
+            ..unpack(1, home, boxed(0, [0, 1], [3, 1], [3, 2]), [9, 7])
+        };
+        let push = one.push(&whole, 0);
+        let word = |at: u32| {
+            let at = at as usize;
+            u32::from_le_bytes(push[at..at + 4].try_into().expect("a word"))
+        };
+        assert_eq!(word(UnpackBlock::TEXEL_ROW_AT), 9 * texel, "{format:?}");
+        assert_eq!(word(UnpackBlock::TEXEL_SLICE_AT), 63 * texel, "{format:?}");
+        assert_eq!(word(UnpackBlock::FOOTPRINT_AT), 4, "{format:?}");
+        assert_eq!(word(UnpackBlock::SRGB_AT), 0, "{format:?}");
+        let region = one.region(&whole, 0);
+        assert_eq!((region.image_offset.x, region.image_offset.y), (12, 4));
+    }
+}
+
+/// A new texture's image is cleared to what its blocks of zeros unpack to, which an sRGB image takes
+/// through the curve.
+#[test]
+fn a_new_image_is_cleared_to_what_zeros_unpack_to() {
+    use PixelFormat as P;
+    let two = 2.0 / 255.0;
+    for (format, want) in [
+        (P::ASTC4x4LDR, [1.0, 0.0, 1.0, 1.0]),
+        (P::ETC2RGB8, [two, two, two, 1.0]),
+        (
+            P::ETC2RGB8SRGB,
+            [two / 12.92, two / 12.92, two / 12.92, 1.0],
+        ),
+        (P::ETC2RGB8A1, [0.0, 0.0, 0.0, 1.0]),
+        (P::EACRGBA8, [two, two, two, 0.0]),
+        (P::EACR11Unorm, [32.0 / 65535.0, 0.0, 0.0, 1.0]),
+        (
+            P::EACRG11Snorm,
+            [-96.0 / 32767.0, -96.0 / 32767.0, 0.0, 1.0],
+        ),
+    ] {
+        let decode = Decode::of(format).expect("a decode");
+        assert_eq!(decode.zeros(), want, "{format:?}");
+    }
+}
+
 /// The committed profiles that state their formats' features whole, each with whether its device
-/// samples ASTC's 8-bit formats.
+/// samples ASTC's 8-bit formats, and ETC2 and EAC.
 const PROFILES: [(&str, bool); 3] = [
     ("lavapipe", false),
     ("nvidia-rtx50-linux", false),
@@ -392,10 +475,10 @@ fn descriptor(texture_type: TextureType, format: PixelFormat) -> TextureDescript
     d
 }
 
-/// Over every profile the runtime unpacks ASTC's 8-bit formats exactly where the format query does
-/// not offer them, the two footprints no Vulkan format has everywhere: into an image shaders
-/// sample and copies alone write, with no copy unit, so a copy that does not ask for the blocks
-/// finds none.
+/// Over every profile the runtime unpacks ASTC's 8-bit formats, ETC2 and EAC exactly where the
+/// format query does not offer them, the two footprints no Vulkan format has everywhere: into an
+/// image shaders sample and copies alone write, with no copy unit, so a copy that does not ask for
+/// the blocks finds none.
 #[test]
 fn the_format_query_alone_says_which_are_unpacked() {
     for (stem, samples) in PROFILES {
@@ -405,7 +488,17 @@ fn the_format_query_alone_says_which_are_unpacked() {
             (PixelFormat::ASTC6x5SRGB, samples, vk::Format::R8G8B8A8_SRGB),
             (PixelFormat::ASTC4x2LDR, false, vk::Format::R8G8B8A8_UNORM),
             (PixelFormat::ASTC8x4SRGB, false, vk::Format::R8G8B8A8_SRGB),
+            (PixelFormat::ETC2RGB8, samples, vk::Format::R8G8B8A8_UNORM),
+            (
+                PixelFormat::ETC2RGB8A1SRGB,
+                samples,
+                vk::Format::R8G8B8A8_SRGB,
+            ),
+            (PixelFormat::EACRGBA8, samples, vk::Format::R8G8B8A8_UNORM),
+            (PixelFormat::EACR11Snorm, samples, vk::Format::R16_SNORM),
+            (PixelFormat::EACRG11Unorm, samples, vk::Format::R16G16_UNORM),
         ] {
+            let decode = Decode::of(format).expect("a decode");
             let read = TextureUsage::SHADER_READ;
             for (texture_type, asked) in [
                 (TextureType::Type2D, read),
@@ -416,6 +509,11 @@ fn the_format_query_alone_says_which_are_unpacked() {
                 (TextureType::Type2D, TextureUsage::RENDER_TARGET),
                 (TextureType::Type2D, TextureUsage::PIXEL_FORMAT_VIEW),
             ] {
+                // Metal makes no 3D texture of ETC2 or EAC.
+                let etc = matches!(decode, Decode::Etc(..));
+                if etc && texture_type == TextureType::Type3D {
+                    continue;
+                }
                 let what = format!("{stem}: {format:?} {texture_type:?} {asked:?}");
                 let mut d = descriptor(texture_type, format);
                 d.usage = asked;
@@ -427,11 +525,13 @@ fn the_format_query_alone_says_which_are_unpacked() {
                     continue;
                 }
                 let how = form.unpacked.expect("its blocks are unpacked");
-                assert_eq!(Some(how.decode), AstcDecode::of(format), "{what}");
-                // A 3D image takes no attachment usage, which would have its planes laid apart.
+                assert_eq!(how.decode, decode, "{what}");
+                // A 3D image takes no attachment usage, which would have its planes laid apart, nor
+                // one of 16-bit channels, which not every device renders into.
                 let volume = texture_type == TextureType::Type3D;
                 let attached = form.own_usage() == vk::ImageUsageFlags::COLOR_ATTACHMENT;
-                assert_eq!((how.volume, attached), (volume, !volume), "{what}");
+                let rendered = !volume && decode.bytes();
+                assert_eq!((how.volume, attached), (volume, rendered), "{what}");
                 assert!(form.format == view, "{what}: its view's format");
                 assert!(form.image_format() == view, "{what}: its image's");
                 assert!(form.usage == super::usage(), "{what}: its usage");
@@ -442,8 +542,10 @@ fn the_format_query_alone_says_which_are_unpacked() {
                 );
                 let shaders = (form.read, form.sampled.is_some());
                 assert_eq!(shaders, (asked == read, asked == read), "{what}: sampled");
+                // Its sRGB twin is listed behind it, and for 16-bit channels nothing is.
+                let first = listed(view).first().copied();
                 assert!(
-                    listed(view)[0] == view,
+                    first == decode.bytes().then_some(view),
                     "{what}: its own format listed second"
                 );
                 // Its own blocks are no plain image's: every other source answers as before.
@@ -466,8 +568,8 @@ fn refused(what: &str, format: PixelFormat, answer: Result<Plan, Error>) {
     }
 }
 
-/// What the runtime does not unpack stays refused in the words it had: ASTC's half-float formats,
-/// ETC2, EAC and PVRTC, and an 8-bit ASTC texture of a type Metal makes none in.
+/// What the runtime does not unpack stays refused in the words it had: ASTC's half-float formats and
+/// PVRTC, and a texture of blocks of a type Metal makes none in.
 #[test]
 fn what_is_not_unpacked_is_refused_as_before() {
     use PixelFormat as P;
@@ -477,10 +579,9 @@ fn what_is_not_unpacked_is_refused_as_before() {
     for (texture_type, format, usage) in [
         (flat, P::ASTC4x4HDR, read),
         (flat, P::ASTC12x12HDR, read),
-        (flat, P::ETC2RGB8, read),
-        (flat, P::EACRGBA8, read),
-        (flat, P::EACR11Unorm, read),
         (flat, P::PVRTCRGBA4BPP, read),
+        (TextureType::Type3D, P::ETC2RGB8, read),
+        (TextureType::Type3D, P::EACR11Unorm, read),
         (TextureType::Type1D, P::ASTC8x8LDR, read),
         (TextureType::Type2DMultisample, P::ASTC4x4LDR, read),
     ] {

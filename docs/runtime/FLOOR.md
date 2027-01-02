@@ -421,8 +421,9 @@ lists `VK_EXT_rasterization_order_attachment_access` and reports
 reads, below). A kernel reaches its buffers through storage buffers of set 0 where the device
 answers that form's query and at their addresses elsewhere (Bound kernel buffers below), and a
 render content's `VkPipeline`s are fast links of a front and a back library where the device answers
-that form's query and whole elsewhere (Pipeline libraries below). An ASTC texture of 8 bits a channel
-is an image of its format where the format query offers it sampled, and its blocks beside an image the
+that form's query and whole elsewhere (Pipeline libraries below). An ASTC texture of 8 bits a channel,
+an ETC2 or an EAC one is an image of its format where the format query offers it sampled, and its
+blocks beside an image the
 GPU unpacks them into where it does not ([Textures](TEXTURES.md#textures)). `floor::Capabilities` holds each
 answer the floor reads, and the features and extensions to enable: the floor's, and each optional
 one the device has.

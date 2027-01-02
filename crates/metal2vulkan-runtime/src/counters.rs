@@ -3884,8 +3884,8 @@ counted! {
     aside_copies: u64 = AsideCopies,
     /// The bytes those parts hold, each copied once more than Metal copies it.
     aside_copy_bytes: u64 = AsideCopyBytes,
-    /// The dispatches of the runtime's own kernel that unpack blocks of ASTC textures into the images
-    /// shaders sample, of a texture whose format the device does not decode
+    /// The dispatches of the runtime's own kernels that unpack blocks of ASTC, ETC2 and EAC textures
+    /// into the images shaders sample, of a texture whose format the device does not decode
     /// ([`Device::new_texture`](crate::Device::new_texture)): one for each copy into such a texture,
     /// by a blit encoder, [`Texture::replace_region`](crate::Texture::replace_region) or
     /// [`Texture::import_contents`](crate::Texture::import_contents), and more for one whose texels

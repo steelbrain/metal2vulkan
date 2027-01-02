@@ -318,7 +318,7 @@ surface! {
         fn own_kernel;
         struct ExecutionCounts E;
         struct RangeDispatches E;
-        struct AstcUnpackBlock E;
+        struct UnpackBlock E;
         enum OwnKernel N;
         fn own_draw;
         fn own_clear_draw;

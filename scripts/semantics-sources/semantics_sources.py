@@ -33,7 +33,7 @@ ENCODING = {f"crates/metal2vulkan/src/cache/{name}.rs"
 OWN = "crates/metal2vulkan/src/pipeline/own"
 # The files of the modules for a consumer's own work, which no artifact holds: `uncached` holds that.
 OWN_ALONE = {f"{OWN}/{name}.rs" for name in
-             ("astc", "clears", "dispatches", "levels", "stencils", "visibility")}
+             ("astc", "clears", "dispatches", "etc", "levels", "stencils", "visibility")}
 # The files that may name what those hold: the calls that make the modules, and the crate's surface.
 OWN_MAKERS = {f"{OWN}.rs", "crates/metal2vulkan/src/pipeline/mod.rs"}
 RUNTIME = "crates/metal2vulkan-runtime/src"

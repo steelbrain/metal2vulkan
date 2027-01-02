@@ -180,7 +180,7 @@ crates/metal2vulkan/src/bind/argument_buffer.rs	272dfad974fbbd1d
 crates/metal2vulkan/src/bind/astc_decode.rs	9790e2c742516b96
 crates/metal2vulkan/src/bind/astc_decode/hdr.rs	23da5ef9c909c8a5
 crates/metal2vulkan/src/bind/dispatch.rs	85c5b2f3cc6f3212
-crates/metal2vulkan/src/bind/etc_decode.rs	463f2c4dcc9223fb
+crates/metal2vulkan/src/bind/etc_decode.rs	147e6d7de9d47681
 crates/metal2vulkan/src/bind/graphics.rs	916c4559e2f0353c
 crates/metal2vulkan/src/bind/heap.rs	83378dc3e2256619
 crates/metal2vulkan/src/bind/mesh_arguments.rs	303410ebb1f1fc7e
@@ -417,10 +417,11 @@ crates/metal2vulkan/src/pipeline/link/tessellation/mod.rs	b6cf80774edbbe6b
 crates/metal2vulkan/src/pipeline/link/varyings.rs	59f5f76c9b421654
 crates/metal2vulkan/src/pipeline/link/vertex.rs	34f35ed83ec33166
 crates/metal2vulkan/src/pipeline/lower_inputs.rs	44fb3cd2142ee3fa
-crates/metal2vulkan/src/pipeline/mod.rs	eeffcd7ef69c91e1
-crates/metal2vulkan/src/pipeline/own.rs	5d6a586429bec02b
+crates/metal2vulkan/src/pipeline/mod.rs	7fcae4c37e7ae021
+crates/metal2vulkan/src/pipeline/own.rs	248167c4baec4866
 crates/metal2vulkan/src/pipeline/own/converted.rs	3dcb8899dffd5f01
 crates/metal2vulkan/src/pipeline/own/samples.rs	5726f31d40b89321
+crates/metal2vulkan/src/pipeline/own/unpack.rs	7f4d878f571c3243
 crates/metal2vulkan/src/pipeline/private_state.rs	3084bc643ea03c08
 crates/metal2vulkan/src/pipeline/relocate.rs	de15ece7ca3024e7
 crates/metal2vulkan/src/pipeline/rotated_blend.rs	c32368e70ff23794

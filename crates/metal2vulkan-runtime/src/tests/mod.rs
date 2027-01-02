@@ -46,6 +46,8 @@ mod chosen_strips;
 mod chroma_makes;
 mod chroma_pairs;
 mod chroma_time;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod coded_blocks;
 mod coherence;
 mod coherent_texels;
 pub(crate) mod command;

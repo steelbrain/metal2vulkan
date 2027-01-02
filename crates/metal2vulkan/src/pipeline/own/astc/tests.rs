@@ -1,11 +1,11 @@
 //! The kernel's texels on the interpreter against the decoder's
 //! ([`AstcDecode::unpacked`]), which Metal's reads hold.
 
-use super::{color_word, unpack_blocks, weight_word, AstcUnpackBlock};
+use super::{color_word, unpack_blocks, weight_word};
 use crate::bind::astc_decode::{Range, COLOR_RANGES, WEIGHT_RANGES};
 use crate::bind::AstcDecode;
 use crate::metal::PixelFormat;
-use crate::pipeline::own::{own_kernel, OwnKernel};
+use crate::pipeline::own::{own_kernel, OwnKernel, UnpackBlock};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 /// Where the interpreter puts the blocks, and the texels.
@@ -88,7 +88,7 @@ fn written(decode: AstcDecode, of: &Told, blocks: &[u8]) -> Vec<u8> {
     words(&[row, slice, 0, (TEXELS >> 32) as u32, texel_row, texel_slice]);
     words(&[of.count, of.extent, decode.block_extent()].concat());
     words(&[u32::from(decode.srgb), 0]);
-    assert_eq!(push.len(), AstcUnpackBlock::BYTES as usize);
+    assert_eq!(push.len(), UnpackBlock::BYTES as usize);
     // The blocks as the row's and the slice's bytes lay them out.
     let mut bytes = vec![BEFORE; (slice * of.slices) as usize];
     for (i, block) in blocks.as_chunks::<16>().0.iter().enumerate() {
@@ -109,7 +109,7 @@ fn written(decode: AstcDecode, of: &Told, blocks: &[u8]) -> Vec<u8> {
         push,
         spec: Default::default(),
     };
-    let group = AstcUnpackBlock::GROUP;
+    let group = UnpackBlock::GROUP;
     let config = Config {
         workgroups: [
             of.count[0].div_ceil(group),

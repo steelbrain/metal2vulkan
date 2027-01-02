@@ -27,8 +27,9 @@
 //! view's component mapping. A storage element is written only where the device stores the format
 //! through a storage image declared without a format.
 //!
-//! A texture of ASTC's 8-bit formats on a device that decodes none is held as its blocks, which
-//! every copy moves, and an image the GPU unpacks them into, which shaders sample ([`blocks`]).
+//! A texture of ASTC's 8-bit formats, of ETC2 or of EAC on a device that decodes none is held as its
+//! blocks, which every copy moves, and an image the GPU unpacks them into, which shaders sample
+//! ([`blocks`]).
 //!
 //! A drawable's texture ([`Device::new_drawable_texture`]) is over an image of the consumer's
 //! swapchain, which the runtime never destroys. Its home layout is a texture's of its usage; it
@@ -2963,10 +2964,11 @@ impl Device {
     /// for its other usages.
     ///
     /// An ASTC format of 8 bits a channel, linear or sRGB, that the device does not sample is made
-    /// all the same, in every type Metal makes one in (2D, cube, an array of either, 3D): its
-    /// blocks in memory of their own, which every copy moves, and an image of 8-bit codes the GPU
-    /// unpacks them into behind each copy
-    /// ([`Metrics::texture_unpacks`](crate::Metrics::texture_unpacks)).
+    /// all the same, in every type Metal makes one in (2D, cube, an array of either, 3D), and so is
+    /// an ETC2 or EAC one (2D, cube, an array of either): its blocks in memory of their own, which
+    /// every copy moves, and an image the GPU unpacks them into behind each copy
+    /// ([`Metrics::texture_unpacks`](crate::Metrics::texture_unpacks)), of 8-bit codes, or of 16-bit
+    /// ones for EAC's 11-bit channels.
     ///
     /// Err: what Metal refuses ([`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`],
     /// [`Refusal::TextureCubeNotSquare`], [`Refusal::DepthStencilTextureType`],
@@ -4762,9 +4764,10 @@ impl Plan {
     /// texture's blocks are unpacked into it: some drivers compress no other image in memory, so
     /// without the usage it would sample slower than a texture of the same texels. Not a 3D image,
     /// which the usage would have laid out as an array of planes ([`flags`](Self::flags)), as no
-    /// other 3D texture shaders read is.
+    /// other 3D texture shaders read is, nor one of 16-bit normalized channels, which a device need
+    /// not render into.
     fn own_usage(&self) -> vk::ImageUsageFlags {
-        match self.resolves || self.unpacked.is_some_and(|how| !how.volume) {
+        match self.resolves || self.unpacked.is_some_and(Unpacking::attached) {
             true => vk::ImageUsageFlags::COLOR_ATTACHMENT,
             false => vk::ImageUsageFlags::empty(),
         }
@@ -6595,7 +6598,7 @@ fn listed(
 ) -> Plan {
     // What the views of its texels are of, whose own format is none of the device's.
     if plan.unpacked.is_some() {
-        plan.view_formats = blocks::listed(plan.format).to_vec();
+        plan.view_formats = blocks::listed(plan.format);
         return plan;
     }
     let pf = d.pixel_format;

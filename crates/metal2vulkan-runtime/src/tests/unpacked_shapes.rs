@@ -1,14 +1,16 @@
-//! Cubes, cube arrays and 3D textures of ASTC's 8-bit formats whose blocks the runtime unpacks
-//! (`crate::texture::blocks`), under a device cfg on every device of the cfg's kind: the two
-//! footprints no Vulkan format has on each of them, the other where the device does not sample it.
+//! Cubes, cube arrays and 3D textures of ASTC's 8-bit formats, and cubes and arrays of them of ETC2
+//! and EAC, whose blocks the runtime unpacks (`crate::texture::blocks`), under a device cfg on every
+//! device of the cfg's kind: the two footprints no Vulkan format has on each of them, the others
+//! where the device does not sample them.
 //!
 //! What holds after every call that writes one: its bytes are the blocks written, in every face
 //! and plane, and a kernel that reads it by face or by depth reads the texels a plain texture of
-//! the same type and codes (`AstcDecode::unpacked`) gives, bit for bit. 2D textures and arrays are
-//! `super::unpacked_textures`'s.
+//! the same type and codes (`AstcDecode::unpacked`, `EtcDecode::unpacked`) gives, bit for bit. 2D
+//! textures and arrays are `super::unpacked_textures`'s.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::coded_blocks::{codes, Coded};
     use crate::tests::command::on_device::{dispatched_on, each_device, finished};
     use crate::tests::draw::on_device::{bytes_of, put, texels_of, Buffers};
     use crate::tests::texture_contents::{restore, save};
@@ -19,7 +21,6 @@ mod on_device {
         Region, StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
         TextureUsage,
     };
-    use metal2vulkan::bind::AstcDecode;
     use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The threads of a threadgroup: a dispatch's reads are padded to a multiple of it.
@@ -101,29 +102,37 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
 !22 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture3d<float, read>", !"air.arg_name", !"t"}
 "#;
 
-    /// The formats: both footprints no Vulkan format has, and one whose sides divide no level.
-    const FORMATS: [PixelFormat; 3] = [
+    /// The formats: both footprints no Vulkan format has, one whose sides divide no level, and of
+    /// ETC2 and EAC one of each size of a block and of a texel.
+    const FORMATS: [PixelFormat; 7] = [
         PixelFormat::ASTC4x2LDR,
         PixelFormat::ASTC8x4SRGB,
         PixelFormat::ASTC6x5SRGB,
+        PixelFormat::ETC2RGB8SRGB,
+        PixelFormat::EACRGBA8,
+        PixelFormat::EACR11Unorm,
+        PixelFormat::EACRG11Snorm,
     ];
 
     const LEVELS: u32 = 4;
 
-    /// A cube, an array of two cubes and a 3D texture, of `format`, each of [`LEVELS`] levels: the
-    /// 3D one's planes are 7, 3, 1 and 1.
-    fn shapes(format: PixelFormat) -> [TextureDescriptor; 3] {
-        [
+    /// A cube, an array of two cubes and, of ASTC, a 3D texture, of `format`, each of [`LEVELS`]
+    /// levels: the 3D one's planes are 7, 3, 1 and 1.
+    fn shapes(format: PixelFormat) -> Vec<TextureDescriptor> {
+        let of_astc = matches!(Coded::of(format), Some(Coded::Astc(_)));
+        let shapes = [
             (TextureType::Cube, [27, 27, 1], 1),
             (TextureType::CubeArray, [27, 27, 1], 2),
             (TextureType::Type3D, [29, 19, 7], 1),
-        ]
-        .map(|(texture_type, [width, height, depth], array_length)| {
+        ];
+        let made = shapes[..if of_astc { 3 } else { 2 }].iter();
+        made.map(|&(texture_type, [width, height, depth], array_length)| {
             let mut d = TextureDescriptor::new(texture_type, format, width, height);
             (d.depth, d.array_length, d.mipmap_level_count) = (depth, array_length, LEVELS);
             (d.storage_mode, d.usage) = (StorageMode::Shared, TextureUsage::SHADER_READ);
             d
         })
+        .collect()
     }
 
     /// A box of blocks: of one level, `planes` slices or planes from `plane`.
@@ -134,19 +143,21 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
         planes: u32,
         first: [u32; 2],
         count: [u32; 2],
+        /// The bytes of a block.
+        bytes: u32,
     }
 
     /// What a texture is to hold: each level's slices or planes, one behind the other, tight.
     struct Kept {
         d: TextureDescriptor,
-        decode: AstcDecode,
+        decode: Coded,
         levels: Vec<Vec<u8>>,
     }
 
     impl Kept {
         /// Blocks of zeros, of a texture of `d`.
         fn new(d: &TextureDescriptor) -> Kept {
-            let decode = AstcDecode::of(d.pixel_format).expect("an ASTC format");
+            let decode = Coded::of(d.pixel_format).expect("a format of blocks");
             let mut kept = Kept {
                 d: *d,
                 decode,
@@ -181,6 +192,7 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
                 planes: self.planes(level),
                 first: [0, 0],
                 count: [0, 1].map(|n| texels[n].div_ceil(block[n])),
+                bytes: self.decode.block_bytes(),
             }
         }
 
@@ -215,10 +227,10 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
             let [across, down] = self.whole(at.level).count;
             let rows = (at.plane..at.plane + at.planes)
                 .flat_map(|plane| (0..at.count[1]).map(move |y| (plane, y)))
-                .map(|(plane, y)| ((plane * down + at.first[1] + y) * across + at.first[0]) * 16)
-                .map(|row| row as usize)
+                .map(|(plane, y)| (plane * down + at.first[1] + y) * across + at.first[0])
+                .map(|row| (row * at.bytes) as usize)
                 .collect();
-            (rows, (at.count[0] * 16) as usize)
+            (rows, (at.count[0] * at.bytes) as usize)
         }
 
         /// The blocks of `at`, tight.
@@ -240,7 +252,7 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
 
     impl At {
         fn len(&self) -> usize {
-            (self.planes * self.count[0] * self.count[1] * 16) as usize
+            (self.planes * self.count[0] * self.count[1] * self.bytes) as usize
         }
     }
 
@@ -254,7 +266,7 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
 
     impl Loose {
         fn of(at: &At, offset: u64) -> Loose {
-            let row = u64::from(at.count[0] + 1) * 16;
+            let row = u64::from((at.count[0] + 1) * at.bytes);
             Loose {
                 offset,
                 row,
@@ -275,7 +287,7 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
         fn laid(&self, at: &At, blocks: &[u8]) -> Vec<u8> {
             let len = self.offset + u64::from(at.planes) * self.image;
             let mut bytes = vec![0xa5; len as usize];
-            for (n, row) in blocks.chunks((at.count[0] * 16) as usize).enumerate() {
+            for (n, row) in blocks.chunks((at.count[0] * at.bytes) as usize).enumerate() {
                 let (plane, y) = (
                     n as u64 / u64::from(at.count[1]),
                     n as u64 % u64::from(at.count[1]),
@@ -298,9 +310,14 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
             self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
         }
 
-        /// Blocks for `at`: two in three of one colour each, every other any 16 bytes, which are
-        /// often error blocks.
-        fn blocks(&mut self, at: &At) -> Vec<u8> {
+        /// Blocks for `at` of `decode`'s: of ASTC two in three of one colour each, every other any
+        /// 16 bytes, which are often error blocks, and of ETC2 and EAC, whose every block is valid,
+        /// as drawn.
+        fn blocks(&mut self, decode: Coded, at: &At) -> Vec<u8> {
+            if let Coded::Etc(_) = decode {
+                let words = (0..at.len() / 8).flat_map(|_| self.next().to_le_bytes());
+                return words.collect();
+            }
             (0..at.len() / 16)
                 .flat_map(|_| {
                     let [low, high] = [self.next(), self.next()];
@@ -480,7 +497,7 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
         }
     }
 
-    /// Each type of each format: new, it reads opaque magenta in every face and plane; then whole
+    /// Each type of each format: new, it reads what blocks of zeros do in every face and plane; then whole
     /// from the host, in part from the host and from a buffer, in part from another texture, and
     /// out to a buffer, each box some faces or planes deep.
     #[test]
@@ -495,13 +512,13 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
                 let texture = made(&what, &device, &d, FIRST);
                 let mut kept = Kept::new(&d);
                 let ours = texture.in_blocks().is_some();
-                let sixes = d.pixel_format == PixelFormat::ASTC6x5SRGB;
-                assert!(ours || sixes, "{what}: not unpacked");
+                let footprint = kept.decode.block_extent();
+                assert!(
+                    ours || ![[4, 2], [8, 4]].contains(&footprint),
+                    "{what}: not unpacked"
+                );
                 let mut plain = d;
-                plain.pixel_format = match kept.decode.srgb {
-                    true => PixelFormat::RGBA8UnormSRGB,
-                    false => PixelFormat::RGBA8Unorm,
-                };
+                plain.pixel_format = codes(d.pixel_format);
                 let reference = made(&what, &device, &plain, FIRST + 1);
                 let same = |step: &str, texture: &Texture, kept: &Kept| {
                     let what = format!("{what}: {step}");
@@ -515,7 +532,7 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
                 let before = device.counters().metrics().texture_unpacks;
                 for level in 0..LEVELS {
                     let at = kept.whole(level);
-                    let blocks = random.blocks(&at);
+                    let blocks = random.blocks(kept.decode, &at);
                     replaced(&what, &texture, &mut kept, &at, &blocks);
                 }
                 same("whole", &texture, &kept);
@@ -536,8 +553,9 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
                     planes: 3,
                     first: [1, 1],
                     count: [across - 1, down - 1],
+                    bytes: kept.decode.block_bytes(),
                 };
-                let blocks = random.blocks(&inner);
+                let blocks = random.blocks(kept.decode, &inner);
                 replaced(&what, &texture, &mut kept, &inner, &blocks);
                 same("in part from the host", &texture, &kept);
 
@@ -550,7 +568,7 @@ declare { <4 x float>, i8 } @air.read_texture_3d.v4f32(ptr addrspace(1), <3 x i3
                     ..inner
                 };
                 for (n, at) in [inner, row].into_iter().enumerate() {
-                    let blocks = random.blocks(&at);
+                    let blocks = random.blocks(kept.decode, &at);
                     let loose = Loose::of(&at, 32);
                     let mut buffers = Buffers::sized(&device, 1 << 20);
                     let from = buffers.of(&device, &loose.laid(&at, &blocks));

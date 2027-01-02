@@ -1,28 +1,48 @@
-//! The kernel that unpacks ASTC blocks into plain texels (`OwnKernel::AstcUnpack`) alone, under a
-//! device cfg on every device of the cfg's kind, whether or not it samples ASTC itself: over
-//! buffers of a `VkDevice` of the test's own, with every feature of Vulkan 1.0 to 1.3 the device
-//! has.
+//! The kernels that unpack ASTC, ETC2 and EAC blocks into plain texels (`OwnKernel::AstcUnpack`,
+//! `OwnKernel::EtcUnpack`) alone, under a device cfg on every device of the cfg's kind, whether or
+//! not it samples the formats itself: over buffers of a `VkDevice` of the test's own, with every
+//! feature of Vulkan 1.0 to 1.3 the device has.
 //!
-//! - Every footprint, LDR and `_sRGB`: 8,192 blocks over two slices, seven of eight valid blocks of
-//!   any mode, some void-extent and error blocks, in a level whose last row and column of blocks
-//!   lie partly past its edge. Every texel is the decoder's (`AstcDecode::unpacked`), which Metal's
-//!   recorded reads hold.
-//! - The GPU time of a level of 4096 x 4096 texels of three footprints, unpacked and copied into an
-//!   image in pieces of 16 MiB of texels, and of the unpacking alone, printed, asserting nothing of
-//!   it. Run it on one device with `--run-ignored only`.
+//! - Every footprint of ASTC, LDR and `_sRGB`, and every ETC2 and EAC format: 8,192 blocks over two
+//!   slices, of ASTC seven of eight valid blocks of any mode, some void-extent and error blocks, in a
+//!   level whose last row and column of blocks lie partly past its edge. Every texel is the
+//!   decoder's (`AstcDecode::unpacked`, `EtcDecode::unpacked`), whose values Metal's recorded reads
+//!   hold.
+//! - The GPU time of a level of 4096 x 4096 texels of three footprints of ASTC and of ETC2 and EAC,
+//!   unpacked and copied into an image in pieces of 16 MiB of texels, and of the unpacking alone,
+//!   printed, asserting nothing of it. Run it on one device with `--run-ignored only`.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::coded_blocks::Coded;
     use crate::tests::devices_of_the_cfgs_kind;
     use ash::vk;
     use metal2vulkan::bind::AstcDecode;
     use metal2vulkan::metal::PixelFormat;
-    use metal2vulkan::pipeline::{own_kernel, AstcUnpackBlock, OwnKernel};
+    use metal2vulkan::pipeline::{own_kernel, OwnKernel, UnpackBlock};
 
     /// The most bytes of texels unpacked before they are copied.
     const PIECE: u32 = 16 << 20;
 
-    /// A `VkDevice` of the test's own, with the kernel's pipeline.
+    /// `count` blocks for `decode` of a xorshift64*'s from `seed`.
+    fn blocks_for(decode: Coded, seed: u64, count: usize) -> Vec<u8> {
+        match decode {
+            Coded::Astc(decode) => blocks_of(decode, seed, count),
+            // As drawn: every block is valid, and some thousands meet every mode.
+            Coded::Etc(decode) => {
+                let mut next = numbers(seed);
+                let words = count * decode.block_bytes() as usize / 8;
+                (0..words).flat_map(|_| next().to_le_bytes()).collect()
+            }
+        }
+    }
+
+    /// The bytes of a block, and those of a texel the kernel writes.
+    fn bytes_of(decode: Coded) -> [u32; 2] {
+        [decode.block_bytes(), decode.texel_bytes()]
+    }
+
+    /// A `VkDevice` of the test's own, with the kernels' pipelines.
     struct Rig<'a> {
         memory: vk::PhysicalDeviceMemoryProperties,
         /// A timestamp's nanoseconds, 0 where the queue writes none.
@@ -32,8 +52,7 @@ mod on_device {
         commands: vk::CommandPool,
         queries: vk::QueryPool,
         layout: vk::PipelineLayout,
-        module: vk::ShaderModule,
-        pipeline: vk::Pipeline,
+        kernels: Vec<(OwnKernel, vk::ShaderModule, vk::Pipeline)>,
         name: &'a str,
     }
 
@@ -48,7 +67,7 @@ mod on_device {
     /// A box of blocks from a level's first on, and where its texels go.
     #[derive(Clone, Copy)]
     struct Boxed {
-        decode: AstcDecode,
+        decode: Coded,
         blocks: u64,
         texels: u64,
         extent: [u32; 2],
@@ -64,13 +83,13 @@ mod on_device {
     impl<'a> Rig<'a> {
         /// # Safety
         ///
-        /// `physical` is one of `instance`'s, a Vulkan 1.3 device, and `words` the kernel's SPIR-V
+        /// `physical` is one of `instance`'s, a Vulkan 1.3 device, and `kernels` each one's SPIR-V
         /// for it.
         unsafe fn new(
             name: &'a str,
             instance: &ash::Instance,
             physical: vk::PhysicalDevice,
-            words: &[u32],
+            kernels: &[(OwnKernel, Vec<u32>)],
         ) -> Result<Rig<'a>, vk::Result> {
             // SAFETY (every call below): the caller's contract; the device is live, and each handle
             // passed was made from it.
@@ -109,27 +128,31 @@ mod on_device {
                 let push = [vk::PushConstantRange {
                     stage_flags: vk::ShaderStageFlags::COMPUTE,
                     offset: 0,
-                    size: AstcUnpackBlock::BYTES,
+                    size: UnpackBlock::BYTES,
                 }];
                 let info = vk::PipelineLayoutCreateInfo::default().push_constant_ranges(&push);
                 let layout = device.create_pipeline_layout(&info, None)?;
-                let info = vk::ShaderModuleCreateInfo::default().code(words);
-                let module = device.create_shader_module(&info, None)?;
-                let stage = vk::PipelineShaderStageCreateInfo::default()
-                    .stage(vk::ShaderStageFlags::COMPUTE)
-                    .module(module)
-                    .name(c"main");
-                let info = [vk::ComputePipelineCreateInfo::default()
-                    .stage(stage)
-                    .layout(layout)];
-                let began = std::time::Instant::now();
-                let pipeline = device
-                    .create_compute_pipelines(vk::PipelineCache::null(), &info, None)
-                    .map_err(|(_, error)| error)?[0];
-                println!(
-                    "{name}: the kernel's pipeline in {:.1} ms",
-                    began.elapsed().as_secs_f64() * 1e3
-                );
+                let mut made = Vec::with_capacity(kernels.len());
+                for (kernel, words) in kernels {
+                    let info = vk::ShaderModuleCreateInfo::default().code(words);
+                    let module = device.create_shader_module(&info, None)?;
+                    let stage = vk::PipelineShaderStageCreateInfo::default()
+                        .stage(vk::ShaderStageFlags::COMPUTE)
+                        .module(module)
+                        .name(c"main");
+                    let info = [vk::ComputePipelineCreateInfo::default()
+                        .stage(stage)
+                        .layout(layout)];
+                    let began = std::time::Instant::now();
+                    let pipeline = device
+                        .create_compute_pipelines(vk::PipelineCache::null(), &info, None)
+                        .map_err(|(_, error)| error)?[0];
+                    println!(
+                        "{name}: {kernel:?}'s pipeline in {:.1} ms",
+                        began.elapsed().as_secs_f64() * 1e3
+                    );
+                    made.push((*kernel, module, pipeline));
+                }
                 Ok(Rig {
                     memory: instance.get_physical_device_memory_properties(physical),
                     period,
@@ -138,8 +161,7 @@ mod on_device {
                     commands,
                     queries,
                     layout,
-                    module,
-                    pipeline,
+                    kernels: made,
                     name,
                 })
             }
@@ -252,11 +274,19 @@ mod on_device {
             }
         }
 
-        /// An `R8G8B8A8_SRGB` image of `extent` texels, of the usages the runtime gives an unpacked one.
-        fn sampled(&self, extent: [u32; 2]) -> Sampled {
+        /// An image of `extent` texels of `bytes` bytes, of the usages the runtime gives an unpacked
+        /// one: an `R8G8B8A8_SRGB` or an `R16_UNORM` one.
+        fn sampled(&self, extent: [u32; 2], bytes: u32) -> Sampled {
+            let (format, rendered) = match bytes {
+                2 => (vk::Format::R16_UNORM, vk::ImageUsageFlags::empty()),
+                _ => (
+                    vk::Format::R8G8B8A8_SRGB,
+                    vk::ImageUsageFlags::COLOR_ATTACHMENT,
+                ),
+            };
             let info = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
-                .format(vk::Format::R8G8B8A8_SRGB)
+                .format(format)
                 .extent(vk::Extent3D {
                     width: extent[0],
                     height: extent[1],
@@ -270,7 +300,7 @@ mod on_device {
                     vk::ImageUsageFlags::SAMPLED
                         | vk::ImageUsageFlags::TRANSFER_SRC
                         | vk::ImageUsageFlags::TRANSFER_DST
-                        | vk::ImageUsageFlags::COLOR_ATTACHMENT,
+                        | rendered,
                 );
             let device = &self.device;
             // SAFETY (every call below): the device is live, and each handle is its own.
@@ -292,36 +322,40 @@ mod on_device {
         fn dispatch(&self, cb: vk::CommandBuffer, of: Boxed) {
             let (device, decode) = (&self.device, of.decode);
             let [w, h] = of.extent;
-            let count = [w.div_ceil(decode.width), h.div_ceil(decode.height)];
-            let row = AstcDecode::BLOCK_BYTES * count[0];
-            let mut push = [0; AstcUnpackBlock::BYTES as usize];
+            let ([width, height], [block, texel]) = (decode.block_extent(), bytes_of(decode));
+            let count = [w.div_ceil(width), h.div_ceil(height)];
+            let row = block * count[0];
+            let srgb = matches!(decode, Coded::Astc(decode) if decode.srgb);
+            let of_kernel = (self.kernels.iter()).find(|(kernel, ..)| *kernel == decode.kernel());
+            let &(_, _, pipeline) = of_kernel.expect("the decode's kernel");
+            let mut push = [0; UnpackBlock::BYTES as usize];
             let mut put = |at: u32, bytes: &[u8]| {
                 push[at as usize..][..bytes.len()].copy_from_slice(bytes);
             };
-            put(AstcUnpackBlock::BLOCKS_AT, &of.blocks.to_le_bytes());
-            put(AstcUnpackBlock::TEXELS_AT, &of.texels.to_le_bytes());
+            put(UnpackBlock::BLOCKS_AT, &of.blocks.to_le_bytes());
+            put(UnpackBlock::TEXELS_AT, &of.texels.to_le_bytes());
             for (at, word) in [
-                (AstcUnpackBlock::ROW_AT, row),
-                (AstcUnpackBlock::SLICE_AT, row * count[1]),
-                (AstcUnpackBlock::TEXEL_ROW_AT, 4 * w),
-                (AstcUnpackBlock::TEXEL_SLICE_AT, 4 * w * h),
-                (AstcUnpackBlock::COUNT_AT, count[0]),
-                (AstcUnpackBlock::COUNT_AT + 4, count[1]),
-                (AstcUnpackBlock::EXTENT_AT, w),
-                (AstcUnpackBlock::EXTENT_AT + 4, h),
-                (AstcUnpackBlock::FOOTPRINT_AT, decode.width),
-                (AstcUnpackBlock::FOOTPRINT_AT + 4, decode.height),
-                (AstcUnpackBlock::SRGB_AT, u32::from(decode.srgb)),
+                (UnpackBlock::ROW_AT, row),
+                (UnpackBlock::SLICE_AT, row * count[1]),
+                (UnpackBlock::TEXEL_ROW_AT, texel * w),
+                (UnpackBlock::TEXEL_SLICE_AT, texel * w * h),
+                (UnpackBlock::COUNT_AT, count[0]),
+                (UnpackBlock::COUNT_AT + 4, count[1]),
+                (UnpackBlock::EXTENT_AT, w),
+                (UnpackBlock::EXTENT_AT + 4, h),
+                (UnpackBlock::FOOTPRINT_AT, width),
+                (UnpackBlock::FOOTPRINT_AT + 4, height),
+                (UnpackBlock::SRGB_AT, u32::from(srgb)),
             ] {
                 put(at, &word.to_le_bytes());
             }
-            let group = AstcUnpackBlock::GROUP;
+            let group = UnpackBlock::GROUP;
             let [across, down] = count.map(|n| n.div_ceil(group));
             let stage = vk::ShaderStageFlags::COMPUTE;
             // SAFETY: the command buffer records, the pipeline is of the layout, and the addresses
             // are those of buffers that hold the blocks and the texels.
             unsafe {
-                device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::COMPUTE, self.pipeline);
+                device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::COMPUTE, pipeline);
                 device.cmd_push_constants(cb, self.layout, stage, 0, &push);
                 device.cmd_dispatch(cb, across, down, of.slices);
             }
@@ -380,8 +414,8 @@ mod on_device {
             let transfer = vk::PipelineStageFlags::TRANSFER;
             let written = (compute, vk::AccessFlags::SHADER_WRITE);
             let [w, h] = of.extent;
-            let (bw, bh) = (of.decode.width, of.decode.height);
-            let rows = PIECE / (4 * w * bh);
+            let ([bw, bh], [block, texel]) = (of.decode.block_extent(), bytes_of(of.decode));
+            let rows = PIECE / (texel * w * bh);
             let general = vk::ImageLayout::GENERAL;
             if let Some(Sampled { image, .. }) = image {
                 let whole = [vk::ImageMemoryBarrier::default()
@@ -403,7 +437,7 @@ mod on_device {
             for first in (0..h.div_ceil(bh)).step_by(rows as usize) {
                 let top = first * bh;
                 let high = (rows * bh).min(h - top);
-                let row = AstcDecode::BLOCK_BYTES * w.div_ceil(bw);
+                let row = block * w.div_ceil(bw);
                 let piece = Boxed {
                     blocks: of.blocks + u64::from(first) * u64::from(row),
                     extent: [w, high],
@@ -463,8 +497,10 @@ mod on_device {
             let device = &self.device;
             // SAFETY: no work is pending, and nothing made from the device outlives it.
             unsafe {
-                device.destroy_pipeline(self.pipeline, None);
-                device.destroy_shader_module(self.module, None);
+                for &(_, module, pipeline) in &self.kernels {
+                    device.destroy_pipeline(pipeline, None);
+                    device.destroy_shader_module(module, None);
+                }
                 device.destroy_pipeline_layout(self.layout, None);
                 device.destroy_query_pool(self.queries, None);
                 device.destroy_command_pool(self.commands, None);
@@ -473,16 +509,21 @@ mod on_device {
         }
     }
 
-    /// `count` blocks of a xorshift64*'s from `seed` for `decode`: of each eight, one as it was
-    /// drawn, one a void-extent block, and six drawn until one is no error block.
-    fn blocks_of(decode: AstcDecode, seed: u64, count: usize) -> Vec<u8> {
+    /// Numbers of a xorshift64* from `seed`.
+    fn numbers(seed: u64) -> impl FnMut() -> u64 {
         let mut state = seed | 1;
-        let mut next = || {
+        move || {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
             state.wrapping_mul(0x2545_F491_4F6C_DD1D)
-        };
+        }
+    }
+
+    /// `count` blocks of a xorshift64*'s from `seed` for `decode`: of each eight, one as it was
+    /// drawn, one a void-extent block, and six drawn until one is no error block.
+    fn blocks_of(decode: AstcDecode, seed: u64, count: usize) -> Vec<u8> {
+        let mut next = numbers(seed);
         let (magenta, size) = ([0xFF, 0, 0xFF, 0xFF], [decode.width, decode.height, 1]);
         let mut out = Vec::with_capacity(16 * count);
         for i in 0..count {
@@ -510,37 +551,49 @@ mod on_device {
         let (_, vk_instance) = instance.raw();
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let mut asked: Vec<OwnKernel> = Vec::new();
+        for kernel in PixelFormat::ALL.iter().filter_map(|&pf| Coded::of(pf)) {
+            if !asked.contains(&kernel.kernel()) {
+                asked.push(kernel.kernel());
+            }
+        }
         for (name, physical) in devices {
-            let words = {
+            let kernels: Vec<(OwnKernel, Vec<u32>)> = {
                 let device = crate::Device::new(&physical, crate::DeviceOptions::default())
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let profile = device.core().translator.profile();
-                own_kernel(OwnKernel::AstcUnpack, profile)
-                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+                let made = asked.iter().map(|&kernel| {
+                    let words = own_kernel(kernel, profile);
+                    (
+                        kernel,
+                        words.unwrap_or_else(|error| panic!("{name}: {kernel:?}: {error}")),
+                    )
+                });
+                made.collect()
             };
             // SAFETY: the physical device is the instance's, on the runtime's floor, and the words
-            // are the kernel's for it.
-            let rig = unsafe { Rig::new(&name, vk_instance, physical.raw(), &words) }
+            // are the kernels' for it.
+            let rig = unsafe { Rig::new(&name, vk_instance, physical.raw(), &kernels) }
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             work(&name, &rig);
         }
     }
 
     #[test]
-    fn every_device_unpacks_each_footprint_as_the_decoder_does() {
+    fn every_device_unpacks_each_format_as_the_decoder_does() {
         each_rig(|name, rig| {
             let mut held = Vec::new();
             for (pf, decode) in PixelFormat::ALL
                 .iter()
-                .filter_map(|&pf| AstcDecode::of(pf).map(|decode| (pf, decode)))
-                .filter(|(_, decode)| !decode.hdr)
+                .filter_map(|&pf| Coded::of(pf).map(|decode| (pf, decode)))
             {
-                let blocks = blocks_of(decode, 31 * pf as u64, 2 * 64 * 64);
-                let extent = [64 * decode.width - 3, 64 * decode.height - 1];
+                let ([width, height], [size, bytes]) = (decode.block_extent(), bytes_of(decode));
+                let blocks = blocks_for(decode, 31 * pf as u64, 2 * 64 * 64);
+                let extent = [64 * width - 3, 64 * height - 1];
                 let from = rig.host(blocks.len());
                 // SAFETY: the memory is mapped, of the blocks' length, and no work uses it.
                 unsafe { std::ptr::copy(blocks.as_ptr(), from.bytes, from.len) };
-                let texels = rig.host((8 * extent[0] * extent[1]) as usize);
+                let texels = rig.host((2 * bytes * extent[0] * extent[1]) as usize);
                 rig.ran(|cb| {
                     let of = Boxed {
                         decode,
@@ -560,19 +613,20 @@ mod on_device {
                 // SAFETY: the memory is mapped, of that length, and the work that wrote it is done.
                 let got = unsafe { std::slice::from_raw_parts(texels.bytes, texels.len) };
                 let want = decode.unpacked(&blocks, [extent[0], extent[1], 2]);
-                let texel = |bytes: &[u8], i: usize| bytes[4 * i..4 * i + 4].to_vec();
-                let wrong = (0..want.len() / 4).filter(|&i| texel(got, i) != texel(&want, i));
+                let [size, bytes] = [size, bytes].map(|bytes| bytes as usize);
+                let texel = |of: &[u8], i: usize| of[bytes * i..][..bytes].to_vec();
+                let count = want.len() / bytes;
+                let wrong = (0..count).filter(|&i| texel(got, i) != texel(&want, i));
                 let wrong: Vec<usize> = wrong.collect();
                 if let Some(&i) = wrong.first() {
                     let (x, y) = (i as u32 % extent[0], i as u32 / extent[0]);
                     let (z, y) = (y / extent[1], y % extent[1]);
-                    let at = (z * 64 + y / decode.height) * 64 + x / decode.width;
-                    let block = &blocks[16 * at as usize..][..16];
+                    let at = (z * 64 + y / height) * 64 + x / width;
+                    let block = &blocks[size * at as usize..][..size];
                     panic!(
-                        "{name}: {pf:?}: {} of {} texels, the first ({x}, {y}) of slice {z}, \
+                        "{name}: {pf:?}: {} of {count} texels, the first ({x}, {y}) of slice {z}, \
                          block {block:02x?}: {:?} for {:?}",
                         wrong.len(),
-                        want.len() / 4,
                         texel(got, i),
                         texel(&want, i)
                     );
@@ -581,7 +635,7 @@ mod on_device {
                 rig.drop_buffer(texels);
                 rig.drop_buffer(from);
             }
-            assert_eq!(held.len(), 32, "{name}: {held:?}");
+            assert_eq!(held.len(), 32 + 10, "{name}: {held:?}");
             println!("{name}: as the decoder: {}", held.join(" "));
         });
     }
@@ -596,23 +650,28 @@ mod on_device {
                 PixelFormat::ASTC8x8SRGB,
                 PixelFormat::ASTC8x8LDR,
                 PixelFormat::ASTC12x12SRGB,
+                PixelFormat::ETC2RGB8,
+                PixelFormat::ETC2RGB8A1,
+                PixelFormat::EACRGBA8,
+                PixelFormat::EACR11Unorm,
+                PixelFormat::EACRG11Snorm,
             ] {
-                let decode = AstcDecode::of(pf).expect("an ASTC format");
+                let decode = Coded::of(pf).expect("a format of blocks");
+                let ([width, height], [size, bytes]) = (decode.block_extent(), bytes_of(decode));
                 let extent = [4096_u32, 4096];
-                let count = extent[0].div_ceil(decode.width) * extent[1].div_ceil(decode.height);
-                // Blocks of every mode beside one another, and one mode's alone, as a picture of
-                // one kind has them nearly.
-                let mixed = blocks_of(decode, 7, 4096);
-                for (kind, some) in [
-                    ("any mode", mixed.as_slice()),
-                    ("one block", &mixed[32..48]),
-                ] {
-                    let len = 16 * count as usize;
+                let count = extent[0].div_ceil(width) * extent[1].div_ceil(height);
+                // Blocks of every mode beside one another, and each of some valid ones alone, as an
+                // ordinary picture has them nearly.
+                let mixed = blocks_for(decode, 7, 4096);
+                let one = |n: usize| &mixed[n * size as usize..][..size as usize];
+                let ones = (2..7).map(|n| ("one block", one(n)));
+                for (kind, some) in [("any mode", mixed.as_slice())].into_iter().chain(ones) {
+                    let len = (size * count) as usize;
                     let blocks: Vec<u8> = some.iter().copied().cycle().take(len).collect();
                     let from = rig.local(&blocks);
                     let passing = PIECE as usize;
                     let passing = rig.buffer(passing, vk::MemoryPropertyFlags::DEVICE_LOCAL);
-                    let image = rig.sampled(extent);
+                    let image = rig.sampled(extent, bytes);
                     let of = Boxed {
                         decode,
                         blocks: from.address,

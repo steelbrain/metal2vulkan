@@ -827,24 +827,29 @@
   (`metal2vulkan-degrade-compressed-texel-decode`). Metal accepts `RenderTarget` in the usage of
   a block-compressed texture. The texture keeps that bit, but its image needs no attachment usage.
   A render pass that names it as a colour attachment is refused (`Refusal::AttachmentFormat`).
-- An ASTC texture of 8 bits a channel, linear or sRGB, is made on a device whose format query offers
-  no such format too, and one of the footprints 4 x 2 and 8 x 4, which no Vulkan format has, on every
-  device. It is held twice. Its blocks lie in one Private allocation of its own, every level and slice
+- An ASTC texture of 8 bits a channel, linear or sRGB, and an ETC2 or EAC one, is made on a device
+  whose format query offers no such format too, and one of ASTC's footprints 4 x 2 and 8 x 4, which
+  no Vulkan format has, on every device. Each format's own query decides: where the device samples
+  it, its own format holds it (the paragraph above). Else it is held twice. Its blocks lie in one
+  Private allocation of its own, every level and slice
   tight, a cube's faces and a 3D texture's planes each a slice, and are its contents:
   `replace_region`, `get_bytes`, each copy of a blit encoder, a view's
   among them, and its saved contents move them, exactly. Shaders sample an optimal image of
-  `R8G8B8A8_UNORM`, or of `R8G8B8A8_SRGB` for an sRGB format, whose texels the GPU works out of the
-  blocks behind each copy into them (`metal2vulkan::pipeline::OwnKernel::AstcUnpack`): the codes
-  Metal decodes of an sRGB format, and of a linear one the codes nearest Metal's values, at most
-  1/510 from them. The texels pass to the image through a Private block of the runtime's, the one
+  `R8G8B8A8_UNORM`, or of `R8G8B8A8_SRGB` for an sRGB format, and for EAC's 11-bit channels of
+  `R16_UNORM`, `R16_SNORM` or their two-channel forms, whose texels the GPU works out of the
+  blocks behind each copy into them (`metal2vulkan::pipeline::OwnKernel::AstcUnpack` and
+  `EtcUnpack`): the codes Metal decodes of ETC2, of `EAC_RGBA8` and of an sRGB ASTC format; of a
+  linear ASTC one the codes nearest Metal's values, at most 1/510 from them; and of an 11-bit
+  channel the 16-bit codes nearest them, at most 1/131070 from an unsigned one and 1/65534 from a
+  signed one. The texels pass to the image through a Private block of the runtime's, the one
   its private arena has, at most 16 MiB of them at once, which goes back once the command buffers
   that reached it have retired; one that cannot be taken fails the command buffer, or the
   `replace_region` call that asks for it. The copies of one blit encoder share the barriers around
   their unpacks, which stand at its end or before its next command that is no such copy, and the
   `replace_region` calls one commit takes share theirs; at most 64 copies share them.
-  `Metrics::texture_unpacks` counts the dispatches. It is a 2D texture, a cube, an array of either or
-  a 3D texture, every type Metal makes one in, of any usage and storage mode, with memory of its
-  own. One placed in a heap and one of any other compressed format the device does not hold stay
+  `Metrics::texture_unpacks` counts the dispatches. It is a 2D texture, a cube, an array of either or,
+  of ASTC, a 3D texture, every type Metal makes one in, of any usage and storage mode, with memory of
+  its own. One placed in a heap and one of any other compressed format the device does not hold stay
   `Gap::TextureFormat`.
 - `Device::pixel_format_info(raw)` is `MTLPixelFormatGetInfoForDevice` (Apple SPI): Metal's
   description of a raw pixel format value, its name, Apple's flags word, cast class and four

@@ -1,8 +1,8 @@
 //! The blocks of a texture whose compressed format the device does not decode, and the image they
 //! are unpacked into (`Plan`'s `unpacked`).
 //!
-//! Metal gives every Mac with Apple silicon the ASTC formats; many a Vulkan device samples none of
-//! them. Such a texture is held twice:
+//! Metal gives every Mac with Apple silicon the ASTC, ETC2 and EAC formats; many a Vulkan device
+//! samples none of them. Such a texture is held twice:
 //!
 //! - **The blocks** lie in one Private buffer of the texture's own, every level and slice tight, a
 //!   cube's faces and a 3D texture's planes each a slice.
@@ -10,10 +10,12 @@
 //!   the contents a consumer saves ([`super::contents`]) are copies of these bytes, exact, and no
 //!   texel is ever packed again.
 //! - **The image** is an optimal one of `R8G8B8A8_UNORM`, or of `R8G8B8A8_SRGB` for an sRGB format,
-//!   made and sampled as any texture of those is. No copy of a program's reads or writes it. A kernel
-//!   of the runtime's own ([`OwnKernel::AstcUnpack`]) writes its texels from the blocks, on the GPU,
-//!   behind the copies that changed them, into memory they pass through, which a copy fills the image
-//!   from: a storage image would hold them with one step less and is sampled slower on some cards.
+//!   and for an EAC format of 11 bits a channel of `R16_UNORM`, `R16_SNORM` or their two-channel
+//!   forms, made and sampled as any texture of those is. No copy of a program's reads or writes it. A
+//!   kernel of the runtime's own ([`OwnKernel::AstcUnpack`], [`OwnKernel::EtcUnpack`]) writes its
+//!   texels from the blocks, on the GPU, behind the copies that changed them, into memory they pass
+//!   through, which a copy fills the image from: a storage image would hold them with one step less
+//!   and is sampled slower on some cards.
 //!
 //! **The two cannot differ.** The buffer is [`Blocks`]' own and leaves this module in no form a
 //! command could write it through. What writes it ([`Blocks::copy_in`], [`Blocks::copy_across`])
@@ -47,8 +49,8 @@ use crate::bound::Size;
 use crate::command::Building;
 use crate::pipeline::PUSH_STAGES;
 use crate::record::EVERY_ACCESS;
-use metal2vulkan::bind::AstcDecode;
-use metal2vulkan::pipeline::{AstcUnpackBlock, OwnKernel};
+use metal2vulkan::bind::{AstcDecode, EtcDecode};
+use metal2vulkan::pipeline::{OwnKernel, UnpackBlock};
 
 /// The most unpacks kept before they are recorded: a bound on the looks each copy makes for one
 /// that meets its blocks.
@@ -65,19 +67,104 @@ const SHARED: u64 = 4 << 20;
 /// the GPU's own.
 const ALIGN: u64 = 256;
 
-/// The bytes of a block, whatever its footprint.
-const BLOCK: u64 = AstcDecode::BLOCK_BYTES as u64;
-
-/// The bytes of a texel of the image.
-const TEXEL: u64 = 4;
-
 /// The formats an image of `format` lists for its views, as that of any texture of an 8-bit format
-/// with an sRGB twin does: its own, and the twin's, which Metal views the texture in.
-pub(super) fn listed(format: vk::Format) -> [vk::Format; 2] {
+/// with an sRGB twin does: its own, and the twin's, which Metal views the texture in. None for a
+/// format of 16-bit channels, which is viewed as itself alone.
+pub(super) fn listed(format: vk::Format) -> Vec<vk::Format> {
     let [linear, srgb] = [vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB];
-    match format == srgb {
-        true => [srgb, linear],
-        false => [linear, srgb],
+    match format {
+        format if format == linear => vec![linear, srgb],
+        format if format == srgb => vec![srgb, linear],
+        _ => Vec::new(),
+    }
+}
+
+/// How a block's texels are decoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Decode {
+    Astc(AstcDecode),
+    /// ETC2 or EAC, sRGB or not.
+    Etc(EtcDecode, bool),
+}
+
+impl Decode {
+    /// That of `format`'s blocks: ASTC of 8 bits a channel, linear or sRGB, and every ETC2 and EAC
+    /// format. `None` for every other.
+    fn of(format: PixelFormat) -> Option<Decode> {
+        let srgb = formats::srgb_raw_twin(format).is_some();
+        let etc = || EtcDecode::of(format).map(|decode| Decode::Etc(decode, srgb));
+        match AstcDecode::of(format) {
+            Some(decode) => (!decode.hdr).then_some(Decode::Astc(decode)),
+            None => etc(),
+        }
+    }
+
+    /// The texels of a block, across and down.
+    fn footprint(self) -> [u32; 2] {
+        match self {
+            Decode::Astc(decode) => decode.block_extent(),
+            Decode::Etc(..) => [4, 4],
+        }
+    }
+
+    /// The bytes of a block.
+    fn block(self) -> u32 {
+        match self {
+            Decode::Astc(_) => AstcDecode::BLOCK_BYTES,
+            Decode::Etc(decode, _) => decode.block_bytes(),
+        }
+    }
+
+    /// The bytes of a texel of the image.
+    fn texel(self) -> u32 {
+        match self {
+            Decode::Astc(_) => 4,
+            Decode::Etc(decode, _) => decode.unpacked_bytes(),
+        }
+    }
+
+    /// Whether the image's channels are 8-bit codes, of a format every device renders into.
+    fn bytes(self) -> bool {
+        match self {
+            Decode::Astc(_) => true,
+            Decode::Etc(decode, _) => !decode.eleven_bit(),
+        }
+    }
+
+    fn kernel(self) -> OwnKernel {
+        match self {
+            Decode::Astc(_) => OwnKernel::AstcUnpack,
+            Decode::Etc(decode, _) => OwnKernel::EtcUnpack(decode),
+        }
+    }
+
+    /// What every texel of a block of zeros reads, which a new texture's image is cleared to: of
+    /// ASTC, whose block of zeros is an error block, Metal's opaque magenta.
+    fn zeros(self) -> [f32; 4] {
+        let Decode::Etc(decode, srgb) = self else {
+            return [1.0, 0.0, 1.0, 1.0];
+        };
+        let texel = decode.unpacked(&[0; 16], [1, 1, 1]);
+        if decode.eleven_bit() {
+            let mut color = [0.0, 0.0, 0.0, 1.0];
+            for (color, &code) in color.iter_mut().zip(texel.as_chunks::<2>().0) {
+                *color = match decode {
+                    EtcDecode::R11Snorm | EtcDecode::Rg11Snorm => {
+                        f32::from(i16::from_le_bytes(code)) / 32767.0
+                    }
+                    _ => f32::from(u16::from_le_bytes(code)) / 65535.0,
+                };
+            }
+            return color;
+        }
+        std::array::from_fn(|channel| {
+            let code = f32::from(texel[channel]) / 255.0;
+            // Its colours are black or nearly, on the straight part of the sRGB curve.
+            match srgb && channel < 3 {
+                true => code / 12.92,
+                false => code,
+            }
+        })
     }
 }
 
@@ -92,14 +179,22 @@ pub(super) fn usage() -> vk::ImageUsageFlags {
 /// How a texture's blocks are unpacked into its image: their decode, and whether the image is 3D.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Unpacking {
-    decode: AstcDecode,
+    decode: Decode,
     pub(super) volume: bool,
 }
 
+impl Unpacking {
+    /// Whether the image takes the colour attachment usage ([`Plan::own_usage`]): a 2D one of a
+    /// format every device renders into.
+    pub(super) fn attached(self) -> bool {
+        !self.volume && self.decode.bytes()
+    }
+}
+
 /// How the blocks of a texture of `d` are unpacked where the device does not sample their format:
-/// ASTC of 8 bits a channel, linear or sRGB, in each type Metal makes a texture of blocks in (2D,
-/// cube, an array of either, 3D), whatever its usage. `None` for every other texture, which is then
-/// refused as one no Vulkan format holds.
+/// ASTC of 8 bits a channel, linear or sRGB, ETC2 and EAC ([`Decode::of`]), in each type Metal makes
+/// a texture of these blocks in (2D, cube, an array of either, and of ASTC 3D), whatever its usage.
+/// `None` for every other texture, which is then refused as one no Vulkan format holds.
 pub(super) fn unpacked(d: &TextureDescriptor) -> Option<Unpacking> {
     use TextureType as T;
     let volume = match d.texture_type {
@@ -107,8 +202,9 @@ pub(super) fn unpacked(d: &TextureDescriptor) -> Option<Unpacking> {
         T::Type3D => true,
         _ => return None,
     };
-    let decode = AstcDecode::of(d.pixel_format).filter(|decode| !decode.hdr)?;
-    Some(Unpacking { decode, volume })
+    let decode = Decode::of(d.pixel_format)?;
+    let made = !volume || matches!(decode, Decode::Astc(_));
+    made.then_some(Unpacking { decode, volume })
 }
 
 /// The slices of each level of a texture held as its blocks.
@@ -139,6 +235,8 @@ pub(crate) struct Boxed {
     slices: u32,
     first: [u32; 2],
     count: [u32; 2],
+    /// The bytes of a block.
+    bytes: u32,
 }
 
 impl Boxed {
@@ -164,12 +262,12 @@ impl Boxed {
     pub(crate) fn len(&self) -> u64 {
         [self.count[0], self.count[1], self.slices]
             .into_iter()
-            .fold(BLOCK, |len, count| len * u64::from(count))
+            .fold(u64::from(self.bytes), |len, count| len * u64::from(count))
     }
 
     /// Its blocks packed at `at` in `buffer`.
     pub(crate) fn packed(&self, buffer: vk::Buffer, at: u64) -> BlockRows {
-        let row = u64::from(self.count[0]) * BLOCK;
+        let row = u64::from(self.count[0]) * u64::from(self.bytes);
         BlockRows {
             buffer,
             at,
@@ -194,7 +292,7 @@ pub(crate) struct BlockRows {
 /// both.
 fn regions(from: &BlockRows, to: &BlockRows, boxed: &Boxed) -> Vec<vk::BufferCopy> {
     let [across, down] = boxed.count.map(u64::from);
-    let (row, slices) = (across * BLOCK, u64::from(boxed.slices));
+    let (row, slices) = (across * u64::from(boxed.bytes), u64::from(boxed.slices));
     let rows_packed = down == 1 || (from.row == row && to.row == row);
     let slice = row * down;
     let packed = rows_packed && (slices == 1 || (from.slice == slice && to.slice == slice));
@@ -214,15 +312,20 @@ fn regions(from: &BlockRows, to: &BlockRows, boxed: &Boxed) -> Vec<vk::BufferCop
 }
 
 /// The first byte of each level of a texture of `extent` texels and `slices` in its buffer, for
-/// blocks of `footprint`, and the bytes of them all: level after level, each its slices one after
-/// another, each slice its rows of blocks.
-fn laid(extent: [u32; 2], footprint: [u32; 2], levels: u32, slices: Slices) -> (Vec<u64>, u64) {
+/// blocks of `footprint` and of `block` bytes, and the bytes of them all: level after level, each
+/// its slices one after another, each slice its rows of blocks.
+fn laid(
+    extent: [u32; 2],
+    (footprint, block): ([u32; 2], u32),
+    levels: u32,
+    slices: Slices,
+) -> (Vec<u64>, u64) {
     let mut len = 0;
     let starts = (0..levels)
         .map(|level| {
             let start = len;
             let [across, down] = blocks_of(extent, footprint, level).map(u64::from);
-            len += across * down * BLOCK * u64::from(slices.of_level(level));
+            len += across * down * u64::from(block) * u64::from(slices.of_level(level));
             start
         })
         .collect();
@@ -245,7 +348,7 @@ fn blocks_of(extent: [u32; 2], footprint: [u32; 2], level: u32) -> [u32; 2] {
 /// keeps the image, a command buffer or an upload, keeps the blocks.
 pub(crate) struct Blocks {
     core: Arc<Core>,
-    decode: AstcDecode,
+    decode: Decode,
     /// The texels of a slice of the first level.
     extent: [u32; 2],
     slices: Slices,
@@ -277,7 +380,7 @@ impl Blocks {
         };
         let (starts, len) = laid(
             extent,
-            [decode.width, decode.height],
+            (decode.footprint(), decode.block()),
             d.mipmap_level_count,
             slices,
         );
@@ -297,8 +400,8 @@ impl Blocks {
     pub(crate) fn unit(&self) -> CopyUnit {
         CopyUnit {
             aspect: vk::ImageAspectFlags::COLOR,
-            bytes: AstcDecode::BLOCK_BYTES,
-            block: [self.decode.width, self.decode.height],
+            bytes: self.decode.block(),
+            block: self.decode.footprint(),
         }
     }
 
@@ -309,6 +412,7 @@ impl Blocks {
             buffer,
             start,
             len: self.len,
+            color: self.decode.zeros(),
         }
     }
 
@@ -316,7 +420,7 @@ impl Blocks {
     /// block grid ([`place`]), on each of `slices` layers from its own; of a 3D texture, in each
     /// plane of the region.
     pub(crate) fn boxed(&self, placed: &Placed, slices: u32) -> Boxed {
-        let footprint = [self.decode.width, self.decode.height];
+        let footprint = self.decode.footprint();
         let of = |axis: usize| {
             let (origin, size) = (placed.origin[axis], placed.size[axis]);
             (origin / footprint[axis], size.div_ceil(footprint[axis]))
@@ -332,14 +436,16 @@ impl Blocks {
             slices,
             first: [x, y],
             count: [across, down],
+            bytes: self.decode.block(),
         }
     }
 
     /// The bytes from a row of blocks of `level` to the next, and from a slice to the next.
     fn strides(&self, level: u32) -> [u64; 2] {
-        let footprint = [self.decode.width, self.decode.height];
+        let footprint = self.decode.footprint();
         let [across, down] = blocks_of(self.extent, footprint, level).map(u64::from);
-        [across * BLOCK, across * down * BLOCK]
+        let block = u64::from(self.decode.block());
+        [across * block, across * down * block]
     }
 
     /// The offset of the first block of `boxed` from the first of the texture's.
@@ -348,7 +454,7 @@ impl Blocks {
         self.starts[boxed.level as usize]
             + u64::from(boxed.layer) * slice
             + u64::from(boxed.first[1]) * row
-            + u64::from(boxed.first[0]) * BLOCK
+            + u64::from(boxed.first[0]) * u64::from(self.decode.block())
     }
 
     /// Where the blocks of `boxed` lie. Never outside this module: it names the buffer.
@@ -368,7 +474,7 @@ impl Blocks {
     /// Err: [`Error::Translation`] or [`Error::Vulkan`] where it cannot be made.
     pub(crate) fn ready(&self) -> Result<Ready, Error> {
         let core = &self.core;
-        Ok(Ready(core.own.pipeline(core, OwnKernel::AstcUnpack)?))
+        Ok(Ready(core.own.pipeline(core, self.decode.kernel())?))
     }
 
     /// Memory for the texels of `into`, copied into by an upload, to pass through, with those of
@@ -385,7 +491,7 @@ impl Blocks {
     /// The size in texels of the blocks of `boxed`, which stop at the level's edge.
     fn texels(&self, boxed: &Boxed) -> [u32; 2] {
         let level = texels_of(self.extent, boxed.level);
-        let footprint = [self.decode.width, self.decode.height];
+        let footprint = self.decode.footprint();
         std::array::from_fn(|n| {
             let first = boxed.first[n] * footprint[n];
             (boxed.count[n] * footprint[n]).min(level[n] - first)
@@ -397,13 +503,15 @@ impl Blocks {
         let [width, height] = self.texels(boxed).map(u64::from);
         let [row, slice] = self.strides(boxed.level);
         let [across, down] = boxed.count.map(u64::from);
+        let [_, high] = self.decode.footprint().map(u64::from);
+        let texel = u64::from(self.decode.texel());
         // A level's slice is far below 4 GiB.
-        let first = (down - 1) * row + across * BLOCK;
+        let first = (down - 1) * row + across * u64::from(self.decode.block());
         Shaped {
             slices: boxed.slices,
             rows: boxed.count[1],
-            slice: width * height * TEXEL,
-            row: width * u64::from(self.decode.height) * TEXEL,
+            slice: width * height * texel,
+            row: width * high * texel,
             most: ((u64::from(u32::MAX) - first) / slice + 1).min(u64::from(boxed.slices)) as u32,
         }
     }
@@ -490,20 +598,16 @@ impl Blocks {
 
 /// The first contents of a texture held as its blocks, which its image's move home records
 /// ([`Zero::Blocks`]): blocks of zeros, as a new texture of a device that decodes the format holds,
-/// and the image cleared to what they unpack to. ASTC reads them as error blocks, which Metal gives
-/// opaque magenta.
+/// and the image cleared to what they unpack to ([`Decode::zeros`]).
 #[derive(Clone, Copy)]
 pub(crate) struct Unwritten {
     buffer: vk::Buffer,
     start: u64,
     pub(super) len: u64,
+    color: [f32; 4],
 }
 
 impl Unwritten {
-    const COLOR: vk::ClearColorValue = vk::ClearColorValue {
-        float32: [1.0, 0.0, 1.0, 1.0],
-    };
-
     /// Records the fill of the blocks and the clear of every subresource of `image`.
     ///
     /// # Safety
@@ -516,10 +620,13 @@ impl Unwritten {
         (image, layout): (vk::Image, vk::ImageLayout),
     ) {
         let every = [whole(vk::ImageAspectFlags::COLOR)];
+        let color = vk::ClearColorValue {
+            float32: self.color,
+        };
         // SAFETY: the caller's contract; the blocks are whole words of the texture's memory.
         unsafe {
             device.cmd_fill_buffer(command, self.buffer, self.start, self.len, 0);
-            device.cmd_clear_color_image(command, image, layout, &Self::COLOR, &every);
+            device.cmd_clear_color_image(command, image, layout, &color, &every);
         }
     }
 
@@ -643,44 +750,46 @@ struct Unpack {
     /// The box's size in texels.
     texels: [u32; 2],
     shaped: Shaped,
-    decode: AstcDecode,
+    decode: Decode,
+    /// The kernel of the decode.
+    pipeline: vk::Pipeline,
 }
 
 impl Unpack {
     /// The rows of texels before `part` in its slice, and its own.
     fn height(&self, part: &Part) -> [u32; 2] {
-        let before = part.row * self.decode.height;
-        let rows = part.rows * self.decode.height;
+        let [_, high] = self.decode.footprint();
+        let (before, rows) = (part.row * high, part.rows * high);
         [before, rows.min(self.texels[1] - before)]
     }
 
     /// The push constants of the dispatch of `part`, whose texels go to the address `texels`.
-    fn push(&self, part: &Part, texels: u64) -> [u8; AstcUnpackBlock::BYTES as usize] {
-        let mut push = [0; AstcUnpackBlock::BYTES as usize];
+    fn push(&self, part: &Part, texels: u64) -> [u8; UnpackBlock::BYTES as usize] {
+        let mut push = [0; UnpackBlock::BYTES as usize];
         let mut put = |at: u32, bytes: &[u8]| {
             push[at as usize..][..bytes.len()].copy_from_slice(bytes);
         };
         let [row, slice] = self.strides;
         let blocks = self.blocks + u64::from(part.slice) * slice + u64::from(part.row) * row;
-        put(AstcUnpackBlock::BLOCKS_AT, &blocks.to_le_bytes());
-        put(AstcUnpackBlock::TEXELS_AT, &texels.to_le_bytes());
+        put(UnpackBlock::BLOCKS_AT, &blocks.to_le_bytes());
+        put(UnpackBlock::TEXELS_AT, &texels.to_le_bytes());
         let (width, [_, height]) = (self.texels[0], self.height(part));
+        let texel_row = width * self.decode.texel();
+        let [across, high] = self.decode.footprint();
+        let srgb = matches!(self.decode, Decode::Astc(decode) if decode.srgb);
         for (at, value) in [
             // A row of blocks and a slice of a level are below 4 GiB.
-            (AstcUnpackBlock::ROW_AT, row as u32),
-            (AstcUnpackBlock::SLICE_AT, slice as u32),
-            (AstcUnpackBlock::TEXEL_ROW_AT, width * TEXEL as u32),
-            (
-                AstcUnpackBlock::TEXEL_SLICE_AT,
-                width * height * TEXEL as u32,
-            ),
-            (AstcUnpackBlock::COUNT_AT, self.boxed.count[0]),
-            (AstcUnpackBlock::COUNT_AT + 4, part.rows),
-            (AstcUnpackBlock::EXTENT_AT, width),
-            (AstcUnpackBlock::EXTENT_AT + 4, height),
-            (AstcUnpackBlock::FOOTPRINT_AT, self.decode.width),
-            (AstcUnpackBlock::FOOTPRINT_AT + 4, self.decode.height),
-            (AstcUnpackBlock::SRGB_AT, u32::from(self.decode.srgb)),
+            (UnpackBlock::ROW_AT, row as u32),
+            (UnpackBlock::SLICE_AT, slice as u32),
+            (UnpackBlock::TEXEL_ROW_AT, texel_row),
+            (UnpackBlock::TEXEL_SLICE_AT, texel_row * height),
+            (UnpackBlock::COUNT_AT, self.boxed.count[0]),
+            (UnpackBlock::COUNT_AT + 4, part.rows),
+            (UnpackBlock::EXTENT_AT, width),
+            (UnpackBlock::EXTENT_AT + 4, height),
+            (UnpackBlock::FOOTPRINT_AT, across),
+            (UnpackBlock::FOOTPRINT_AT + 4, high),
+            (UnpackBlock::SRGB_AT, u32::from(srgb)),
         ] {
             put(at, &value.to_le_bytes());
         }
@@ -690,9 +799,10 @@ impl Unpack {
     /// The copy of the texels of `part` into the image, out of a buffer they start at `offset` of.
     fn region(&self, part: &Part, offset: u64) -> vk::BufferImageCopy {
         let [before, height] = self.height(part);
+        let [across, high] = self.decode.footprint();
         let first = [
-            self.boxed.first[0] * self.decode.width,
-            self.boxed.first[1] * self.decode.height + before,
+            self.boxed.first[0] * across,
+            self.boxed.first[1] * high + before,
         ];
         let (slice, slices) = (self.boxed.layer + part.slice, part.slices);
         let (base_array_layer, layer_count, z, depth) = match self.volume {
@@ -737,7 +847,6 @@ enum Stream<'a> {
 #[derive(Default)]
 pub(crate) struct Unpacks {
     noted: Vec<Unpack>,
-    pipeline: vk::Pipeline,
     /// The passing memory of an upload's, which the upload holds.
     through: Option<Arc<Block>>,
 }
@@ -759,7 +868,6 @@ impl Unpacks {
 
     /// Notes the unpack of `boxed` of `blocks` into `image`.
     fn note(&mut self, blocks: &Blocks, (image, ready): (&Image, Ready), boxed: Boxed) {
-        self.pipeline = ready.0;
         self.noted.push(Unpack {
             image: image.image,
             volume: matches!(blocks.slices, Slices::Planes(_)),
@@ -771,6 +879,7 @@ impl Unpacks {
             texels: blocks.texels(&boxed),
             shaped: blocks.shape(&boxed),
             decode: blocks.decode,
+            pipeline: ready.0,
         });
     }
 
@@ -942,28 +1051,32 @@ impl Unpacks {
         let pieces = cut(self.noted.iter().map(|noted| noted.shaped), through.len);
         let last = pieces.len() - 1;
         let mut dispatches = 0;
+        // An upload's pipeline.
+        let mut bound = vk::Pipeline::null();
         barrier(&copied, &[]);
         for (n, piece) in pieces.iter().enumerate() {
-            match &mut into {
-                // SAFETY: the pipeline is the device's own, of its layout, and lives with it.
-                Stream::Encoder(building) => unsafe {
-                    building.bind_compute(core, command, (self.pipeline, Size::Whole, false));
-                },
-                // SAFETY: as above.
-                Stream::Upload => unsafe {
-                    let point = vk::PipelineBindPoint::COMPUTE;
-                    device.cmd_bind_pipeline(command, point, self.pipeline);
-                },
-            }
             for part in piece {
                 let noted = &self.noted[part.of];
+                match &mut into {
+                    // SAFETY: the pipeline is the device's own, of its layout, and lives with it.
+                    Stream::Encoder(building) => unsafe {
+                        building.bind_compute(core, command, (noted.pipeline, Size::Whole, false));
+                    },
+                    Stream::Upload if bound == noted.pipeline => {}
+                    // SAFETY: as above.
+                    Stream::Upload => unsafe {
+                        let point = vk::PipelineBindPoint::COMPUTE;
+                        device.cmd_bind_pipeline(command, point, noted.pipeline);
+                        bound = noted.pipeline;
+                    },
+                }
                 let push = noted.push(part, through.address + part.at);
                 let needed = match &mut into {
                     Stream::Encoder(building) => building.push_needed(&push),
                     Stream::Upload => true,
                 };
                 let count = [noted.boxed.count[0], part.rows];
-                let [across, down] = count.map(|n| n.div_ceil(AstcUnpackBlock::GROUP));
+                let [across, down] = count.map(|n| n.div_ceil(UnpackBlock::GROUP));
                 // SAFETY: the caller's contract; the push lies in the layout's range, the part's
                 // blocks in the texture's memory and its texels in the passing memory, on bytes of
                 // no other part of the piece.

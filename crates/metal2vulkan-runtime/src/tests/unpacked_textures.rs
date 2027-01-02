@@ -1,15 +1,16 @@
-//! ASTC textures of 8 bits a channel whose blocks the runtime unpacks (`crate::texture::blocks`),
-//! under a device cfg on every device of the cfg's kind: the two footprints no Vulkan format has on
-//! each of them, the others where the device samples none.
+//! ASTC textures of 8 bits a channel, and ETC2 and EAC ones, whose blocks the runtime unpacks
+//! (`crate::texture::blocks`), under a device cfg on every device of the cfg's kind: the two
+//! footprints of ASTC no Vulkan format has on each of them, the others where the device samples none.
 //!
 //! What holds, after every call that writes such a texture: its bytes are the blocks written, and a
-//! kernel reads of it the texels a plain texture of the same codes (`AstcDecode::unpacked`) gives,
-//! bit for bit. The other tests compare a new texture, views and saved contents the same way, count
-//! what a run of copies records, and hold every call that would need the image to be the texture's
-//! contents to the refusal it had.
+//! kernel reads of it the texels a plain texture of the same codes (`AstcDecode::unpacked`,
+//! `EtcDecode::unpacked`) gives, bit for bit. The other tests compare a new texture, views and saved
+//! contents the same way, count what a run of copies records, and hold every call that would need
+//! the image to be the texture's contents to the refusal it had.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::tests::coded_blocks::{codes, Coded};
     use crate::tests::command::on_device::{
         dispatched_on, each_device, finished, private_heap, stocked, within,
     };
@@ -24,7 +25,6 @@ pub(crate) mod on_device {
         Region, StageSource, StorageMode, Texture, TextureDescriptor, TextureFormatCause,
         TexturePlace, TextureType, TextureUsage,
     };
-    use metal2vulkan::bind::AstcDecode;
     use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The size, the levels and the slices of the arrays: no footprint divides either side, and
@@ -94,8 +94,8 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !12 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture2d<float, read>", !"air.arg_name", !"t"}
 "#;
 
-    /// Every ASTC format of 8 bits a channel.
-    const FORMATS: [PixelFormat; 32] = {
+    /// Every ASTC format of 8 bits a channel, and every ETC2 and EAC one.
+    const FORMATS: [PixelFormat; 42] = {
         use PixelFormat as P;
         [
             P::ASTC4x2SRGB,
@@ -130,6 +130,16 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             P::ASTC10x10LDR,
             P::ASTC12x10LDR,
             P::ASTC12x12LDR,
+            P::ETC2RGB8,
+            P::ETC2RGB8SRGB,
+            P::ETC2RGB8A1,
+            P::ETC2RGB8A1SRGB,
+            P::EACRGBA8,
+            P::EACRGBA8SRGB,
+            P::EACR11Unorm,
+            P::EACR11Snorm,
+            P::EACRG11Unorm,
+            P::EACRG11Snorm,
         ]
     };
 
@@ -175,6 +185,14 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         }
     }
 
+    /// `count` blocks for `decode`: of ETC2 and EAC, whose every block is valid, as drawn.
+    fn blocks_for(random: &mut Random, decode: Coded, count: u32) -> Vec<u8> {
+        match decode {
+            Coded::Astc(_) => random.blocks(count),
+            Coded::Etc(_) => random.bytes(count * decode.block_bytes()),
+        }
+    }
+
     /// A box of blocks of a level of a slice.
     #[derive(Clone, Copy, Debug)]
     pub(crate) struct At {
@@ -186,7 +204,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 
     /// What a texture is to hold: each slice's blocks of each level, tight.
     pub(crate) struct Kept {
-        decode: AstcDecode,
+        decode: Coded,
         size: [u32; 2],
         slices: u32,
         blocks: Vec<Vec<u8>>,
@@ -195,7 +213,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     impl Kept {
         /// Blocks of zeros, of a texture of `d`.
         pub(crate) fn new(d: &TextureDescriptor) -> Kept {
-            let decode = AstcDecode::of(d.pixel_format).expect("an ASTC format");
+            let decode = Coded::of(d.pixel_format).expect("a format of blocks");
             let mut kept = Kept {
                 decode,
                 size: [d.width, d.height],
@@ -205,7 +223,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             kept.blocks = (0..d.mipmap_level_count * d.array_length)
                 .map(|at| {
                     let [across, down] = kept.blocks_of(at / d.array_length);
-                    vec![0; (across * down * 16) as usize]
+                    vec![0; (across * down * decode.block_bytes()) as usize]
                 })
                 .collect();
             kept
@@ -250,11 +268,11 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 
         /// The first byte of each row of blocks of `at` in its level, and the bytes of one.
         fn rows(&self, at: &At) -> (Vec<usize>, usize) {
-            let across = self.blocks_of(at.level)[0];
+            let (across, block) = (self.blocks_of(at.level)[0], self.decode.block_bytes());
             let rows = (at.first[1]..at.first[1] + at.count[1])
-                .map(|y| ((y * across + at.first[0]) * 16) as usize)
+                .map(|y| ((y * across + at.first[0]) * block) as usize)
                 .collect();
-            (rows, (at.count[0] * 16) as usize)
+            (rows, (at.count[0] * block) as usize)
         }
 
         /// The blocks of `at`, tight.
@@ -398,7 +416,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                     got.len(),
                     want[n].map(f32::from_bits),
                     got[n].map(f32::from_bits),
-                    &codes[4 * n..4 * n + 4],
+                    codes.chunks(codes.len() / want.len()).nth(n),
                 );
             }
         }
@@ -416,14 +434,6 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         d
     }
 
-    /// The plain format whose texels are the codes of `format`'s blocks.
-    pub(crate) fn codes(format: PixelFormat) -> PixelFormat {
-        match AstcDecode::of(format).expect("an ASTC format").srgb {
-            true => PixelFormat::RGBA8UnormSRGB,
-            false => PixelFormat::RGBA8Unorm,
-        }
-    }
-
     #[track_caller]
     pub(crate) fn made(what: &str, device: &Device, d: &TextureDescriptor, index: u32) -> Texture {
         (device.new_texture(d, Some(index))).unwrap_or_else(|error| panic!("{what}: {error}"))
@@ -439,9 +449,8 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     fn unpacked(what: &str, texture: &Texture) -> bool {
         let held = texture.in_blocks().is_some();
         let format = texture.descriptor().pixel_format;
-        let extent = AstcDecode::of(format)
-            .expect("an ASTC format")
-            .block_extent();
+        let decode = Coded::of(format).expect("a format of blocks");
+        let extent = decode.block_extent();
         assert!(
             held || ![[4, 2], [8, 4]].contains(&extent),
             "{what}: {format:?} not unpacked"
@@ -468,7 +477,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     /// Writes `blocks` over `at` with `replaceRegion`.
     #[track_caller]
     fn replaced(what: &str, texture: &Texture, kept: &mut Kept, at: &At, blocks: &[u8]) {
-        let row = u64::from(at.count[0] * 16);
+        let row = u64::from(at.count[0] * kept.decode.block_bytes());
         (texture.replace_region(kept.region(at), at.level, at.slice, blocks.into(), row, 0))
             .unwrap_or_else(|error| panic!("{what}: {error}"));
         kept.write(at, blocks);
@@ -487,7 +496,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         }
     }
 
-    /// Of every format, a new texture reads opaque magenta and its bytes are zeros, over memory
+    /// Of every format, a new texture reads what blocks of zeros do, and its bytes are zeros, over memory
     /// that held other blocks; then each level and slice reads as the blocks `replaceRegion` gave.
     #[test]
     fn every_device_reads_each_format_as_its_blocks_unpacked() {
@@ -513,7 +522,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                     .collect();
                 for &[level, slice] in &every {
                     let at = whole(&kept, level, slice);
-                    let blocks = random.blocks(at.count[0] * at.count[1]);
+                    let blocks = blocks_for(&mut random, kept.decode, at.count[0] * at.count[1]);
                     replaced(&what, &dirty, &mut kept, &at, &blocks);
                 }
                 holds(&what, &dirty, &kept);
@@ -526,8 +535,10 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 let mut kept = Kept::new(&d);
                 holds(&what, &texture, &kept);
                 let ours = unpacked(&what, &texture);
-                let magenta = kept.decode.unpacked(&[0; 16], [1, 1, 1]);
-                assert_eq!(magenta, [255, 0, 255, 255], "{what}");
+                if let Coded::Astc(_) = kept.decode {
+                    let magenta = kept.decode.unpacked(&[0; 16], [1, 1, 1]);
+                    assert_eq!(magenta, [255, 0, 255, 255], "{what}");
+                }
                 if ours {
                     held.push(format);
                     for &at in &every {
@@ -538,7 +549,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 let mut seen = std::collections::BTreeSet::new();
                 for &[level, slice] in &every {
                     let at = whole(&kept, level, slice);
-                    let blocks = random.blocks(at.count[0] * at.count[1]);
+                    let blocks = blocks_for(&mut random, kept.decode, at.count[0] * at.count[1]);
                     replaced(&what, &texture, &mut kept, &at, &blocks);
                     if ours {
                         reader.same(
@@ -550,7 +561,8 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         );
                         let [width, height] = kept.texels_of(level);
                         let codes = kept.decode.unpacked(&blocks, [width, height, 1]);
-                        seen.extend(codes.as_chunks::<4>().0.iter().copied());
+                        let bytes = kept.decode.texel_bytes() as usize;
+                        seen.extend(codes.chunks(bytes).map(<[u8]>::to_vec));
                     }
                 }
                 holds(&what, &texture, &kept);
@@ -583,6 +595,9 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 PixelFormat::ASTC8x4SRGB,
                 PixelFormat::ASTC6x5SRGB,
                 PixelFormat::ASTC12x12LDR,
+                PixelFormat::ETC2RGB8A1SRGB,
+                PixelFormat::EACRGBA8,
+                PixelFormat::EACR11Snorm,
             ] {
                 let d = array(format);
                 let mut plain = d;
@@ -591,6 +606,8 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 let reference = made(name, &device, &plain, FIRST + 2);
                 let mut kept = [Kept::new(&d), Kept::new(&d)];
                 let ours = unpacked(name, &textures[0]);
+                let decode = kept[0].decode;
+                let size = decode.block_bytes();
                 let mut reads = 0;
                 for step in 0..STEPS {
                     let what = format!("{name}: {format:?}: step {step}");
@@ -599,7 +616,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                     let [across, down] = at.count;
                     match random.below(16) {
                         0..=4 => {
-                            let blocks = random.blocks(across * down);
+                            let blocks = blocks_for(&mut random, decode, across * down);
                             replaced(&what, &textures[of], &mut kept[of], &at, &blocks);
                         }
                         // Some copies from a buffer in one encoder, each where the last may lie.
@@ -608,14 +625,15 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                             let copies: Vec<_> = (0..1 + random.below(4))
                                 .map(|_| {
                                     let at = kept[of].any(&mut random);
-                                    let blocks = random.blocks(at.count[0] * at.count[1]);
-                                    let row = 16 * (at.count[0] + random.below(3));
-                                    let offset = 16 * random.below(5);
+                                    let count = at.count[0] * at.count[1];
+                                    let blocks = blocks_for(&mut random, decode, count);
+                                    let row = size * (at.count[0] + random.below(3));
+                                    let offset = size * random.below(5);
                                     let mut bytes = vec![0xa5; offset as usize];
-                                    for blocks in blocks.chunks(16 * at.count[0] as usize) {
+                                    for blocks in blocks.chunks((size * at.count[0]) as usize) {
                                         bytes.extend(blocks);
                                         bytes.resize(bytes.len().next_multiple_of(4), 0);
-                                        let pad = (row - 16 * at.count[0]) as usize;
+                                        let pad = (row - size * at.count[0]) as usize;
                                         bytes.extend(vec![0x5a; pad]);
                                     }
                                     let layout = BufferLayout {
@@ -712,8 +730,8 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         }
                         // Out to a buffer.
                         14 => {
-                            let (size, from) = (kept[of].region(&at).size, kept[of].place(&at));
-                            let row = 16 * (across + 1);
+                            let (region, from) = (kept[of].region(&at).size, kept[of].place(&at));
+                            let row = size * (across + 1);
                             let mut buffers = Buffers::sized(&device, 1 << 18);
                             let out = buffers.of(&device, &vec![0xa5; (32 + row * down) as usize]);
                             let layout = BufferLayout {
@@ -725,15 +743,15 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                                 blit.copy_from_texture_to_buffer(
                                     &textures[of],
                                     from,
-                                    size,
+                                    region,
                                     &out,
                                     layout,
                                 )
                             });
                             let mut want = vec![0xa5; 16];
-                            for blocks in kept[of].read(&at).chunks((16 * across) as usize) {
+                            for blocks in kept[of].read(&at).chunks((size * across) as usize) {
                                 want.extend(blocks);
-                                want.extend([0xa5; 16]);
+                                want.extend(vec![0xa5; size as usize]);
                             }
                             want.extend([0xa5; 16]);
                             assert!(bytes_of(&out) == want, "{what}: {at:?}: other blocks");
@@ -1165,6 +1183,9 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 (PixelFormat::ASTC4x2LDR, PixelFormat::ASTC4x2LDR),
                 (PixelFormat::ASTC8x8LDR, PixelFormat::ASTC8x8SRGB),
                 (PixelFormat::ASTC5x4SRGB, PixelFormat::ASTC5x4LDR),
+                (PixelFormat::ETC2RGB8, PixelFormat::ETC2RGB8SRGB),
+                (PixelFormat::EACRGBA8SRGB, PixelFormat::EACRGBA8),
+                (PixelFormat::EACR11Snorm, PixelFormat::EACR11Snorm),
             ] {
                 let what = format!("{name}: {format:?}");
                 let d = array(format);
@@ -1202,7 +1223,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         first: [0, 0],
                         count,
                     };
-                    let blocks = random.blocks(count[0] * count[1]);
+                    let blocks = blocks_for(&mut random, kept.decode, count[0] * count[1]);
                     put(ours, 1, 0, &blocks);
                     kept.write(&at, &blocks);
                     assert_eq!(texels_of(ours, 1, 0, blocks.len()), blocks, "{what}");
@@ -1252,7 +1273,12 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             let reader = Reader::new(name, &device, &library);
             let mut random = Random(0xBF58_476D_1CE4_E5B9);
             for storage_mode in [StorageMode::Shared, StorageMode::Private] {
-                for format in [PixelFormat::ASTC8x4LDR, PixelFormat::ASTC5x4SRGB] {
+                for format in [
+                    PixelFormat::ASTC8x4LDR,
+                    PixelFormat::ASTC5x4SRGB,
+                    PixelFormat::ETC2RGB8SRGB,
+                    PixelFormat::EACR11Unorm,
+                ] {
                     let what = format!("{name}: {format:?} {storage_mode:?}");
                     let d = array(format);
                     let source = made(&what, &device, &d, FIRST);
@@ -1266,7 +1292,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                             first: [0, 0],
                             count,
                         };
-                        let blocks = random.blocks(count[0] * count[1]);
+                        let blocks = blocks_for(&mut random, kept.decode, count[0] * count[1]);
                         replaced(&what, &source, &mut kept, &at, &blocks);
                     }
                     let (_, pieces) = save(&what, &source);
@@ -1656,7 +1682,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                     };
                     let layout = BufferLayout {
                         offset: 0,
-                        bytes_per_row: u64::from(kept.blocks_of(0)[0] * 16),
+                        bytes_per_row: u64::from(kept.blocks_of(0)[0] * kept.decode.block_bytes()),
                         bytes_per_image: 0,
                     };
                     blitted(&what, &queue, |blit| {

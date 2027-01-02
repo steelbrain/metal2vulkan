@@ -7,19 +7,20 @@
 //! stage, entry point `main`, dispatched with the workgroups the kernel names; one names no
 //! descriptor but [`OwnKernel::SamplesToBytes`], which reads set 1's sampled-image array, and
 //! [`OwnKernel::YCbCrStore`], which reads it and writes set 1's storage-image array. The push range
-//! of [`OwnKernel::AstcUnpack`] holds its parameters themselves, in place of their address
-//! ([`PushField::OwnBlock`]).
+//! of [`OwnKernel::AstcUnpack`] and of [`OwnKernel::EtcUnpack`] holds its parameters themselves, in
+//! place of their address ([`PushField::OwnBlock`]).
 
 mod astc;
 mod clears;
 mod converted;
 mod dispatches;
+mod etc;
 mod levels;
 mod samples;
 mod stencils;
+mod unpack;
 mod visibility;
 
-pub use astc::AstcUnpackBlock;
 pub use clears::{own_clear_draw, ClearPush};
 pub(crate) use converted::plane_texels;
 pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
@@ -30,8 +31,10 @@ pub use samples::{
     YCbCrDraw,
 };
 pub use stencils::{own_stencil_draw, StencilBlock};
+pub use unpack::UnpackBlock;
 pub use visibility::VisibilityResults;
 
+use crate::bind::EtcDecode;
 use crate::device::DeviceProfile;
 use crate::error::Error;
 use crate::pipeline::sym::PushField;
@@ -98,9 +101,14 @@ pub enum OwnKernel {
     /// written at another as texels of four bytes, decoded as Metal decodes them
     /// ([`AstcDecode`](crate::bind::AstcDecode)): for a consumer that keeps such a texture on a
     /// device without the format, and copies the texels into the image shaders read. Its
-    /// parameters, [`AstcUnpackBlock`]'s, are pushed themselves, and it is dispatched as they say.
+    /// parameters, [`UnpackBlock`]'s, are pushed themselves, and it is dispatched as they say.
     /// No Metal counterpart: an Apple GPU's sampler reads the blocks.
     AstcUnpack,
+    /// As [`AstcUnpack`](Self::AstcUnpack), of an ETC2 or EAC texture whose blocks decode as given,
+    /// sRGB or not: texels of [`EtcDecode::unpacked_bytes`] bytes, an 8-bit format's four codes as
+    /// Metal decodes them, or an 11-bit format's channels as the 16-bit normalized codes nearest
+    /// what Metal reads ([`EtcDecode::unpacked`]).
+    EtcUnpack(EtcDecode),
 }
 
 /// The parameter block of [`OwnKernel::ExecutionCounts`]: 8-byte aligned, of
@@ -137,6 +145,7 @@ pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>
         OwnKernel::VisibilityResults => visibility::visibility_results()?,
         OwnKernel::YCbCrStore(planes) => converted::ycbcr_store(planes)?,
         OwnKernel::AstcUnpack => astc::unpack_blocks()?,
+        OwnKernel::EtcUnpack(decode) => etc::unpack_blocks(decode)?,
     };
     samples::verified(module, profile)
 }

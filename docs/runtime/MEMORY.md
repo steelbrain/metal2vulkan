@@ -307,7 +307,7 @@ in its memory.
   clear on a Polaris card (RADV, Mesa 26.3.2) left other bytes. A multisample one, which no buffer
   copies into, has an image a pass could render to, and is cleared. The blocks of a texture the
   runtime unpacks ([Textures](TEXTURES.md#textures)) are filled with zeros and its image cleared to what those unpack to,
-  opaque magenta, as Metal reads an ASTC block of zeros. This is the runtime's answer, not Metal's
+  as Metal reads a block of zeros: opaque magenta of ASTC. This is the runtime's answer, not Metal's
   rule: Metal does not say what a new texture holds (`newTextureWithDescriptor:` is "Allocate a new
   texture with privately owned storage."). The runtime answers zero because programs read textures
   they never wrote, an Apple M3 Max answered zero for new Shared and Managed textures, and zero is

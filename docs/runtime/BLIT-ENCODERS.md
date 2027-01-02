@@ -234,7 +234,7 @@
   lie no whole number of a compressed format's blocks apart. Counted in `Metrics::aside_copies` and
   `Metrics::aside_copy_bytes`; a known gap below. Not built: what `replace_region` and `get_bytes`
   refuse (`Gap::TextureBytes`), but for a plane option's copy of a format of depth and stencil both.
-- A copy of an ASTC texture the runtime unpacks ([Textures](TEXTURES.md#textures)) moves its blocks between buffers, so none
+- A copy of a texture whose blocks the runtime unpacks ([Textures](TEXTURES.md#textures)) moves them between buffers, so none
   goes aside for its offset or its stride; one onto blocks of its own source does, through a Private
   block (`Metrics::aside_copies`). Copies into such textures that meet no block of one another
   share their barriers, as copies between buffers do.

@@ -201,10 +201,11 @@ category, and says what makes an operation carry the note and what may differ. E
   note of every texture or view whose own pixel format is block-compressed (BC1 to BC7, ASTC LDR and
   sRGB, and the ASTC HDR, ETC2 and EAC formats where the device makes them;
   `Texture::precision_note`), on every device. The texture's image is its own image of that format,
-  which the device samples through its own decode, but for an ASTC LDR or sRGB texture on a device
-  without the format: there its blocks lie in a buffer, and shaders read an `R8G8B8A8` image beside
-  them, which the runtime unpacks from the blocks each write leaves
-  (`OwnKernel::AstcUnpack`). The bounds are the
+  which the device samples through its own decode, but for an ASTC LDR or sRGB texture, an ETC2 or an
+  EAC one on a device without the format: there its blocks lie in a buffer, and shaders read an
+  `R8G8B8A8` image beside them (of an 11-bit EAC format an `R16` or `R16G16` one), which the runtime
+  unpacks from the blocks each write leaves
+  (`OwnKernel::AstcUnpack`, `OwnKernel::EtcUnpack`). The bounds are the
   largest differences from Metal's texels measured on random blocks of every format; a driver not
   named is unmeasured. Validation derives no tolerance from them; the conformance suite's BC1 to
   BC5 decode cases hold each texel to its family's largest bound on any driver (an sRGB form's to
@@ -224,7 +225,8 @@ category, and says what makes an operation carry the note and what may differ. E
   filtered one likewise beside the device's own filter; an unpacked sRGB texel holds Metal's code,
   which the device decodes. A view in the sibling format (`_LDR` of `_sRGB`, or the reverse) reads
   the codes the texture's own format gave, up to 1/255 off, as the two profiles widen a block's
-  endpoints differently. Measured
+  endpoints differently. An unpacked ETC2 or `EAC_RGBA8` texel holds Metal's codes, and an 11-bit EAC
+  channel the 16-bit code nearest Metal's value, up to 1/131070 off, a signed one 1/65534. Measured
   on more drivers: NVIDIA's 620.70.06 (the RTX 2080) a BC1 to BC3 channel 3/255 (BC3's alpha
   6/255) and a BC4 or BC5 channel 7.33/255 (signed 0.064); ANV (the Iris Xe of Raptor Lake-P) and
   Intel's Windows driver (the UHD 630) BC3's alpha 2/255 and a BC4 or BC5 channel 1.4/255 (signed

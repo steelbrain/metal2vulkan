@@ -1,10 +1,11 @@
 //! How ETC2 and EAC texels decode.
 //!
-//! No desktop GPU and no lavapipe holds an ETC2 or EAC texture in its own format. Where a device's
-//! format query holds the format, the runtime keeps the blocks in an image of it and a guest's read
-//! is the device's decode, the static note `PrecisionNote::CompressedTexelDecode`
-//! (`compressed-texel-decode`). Where it holds none, the runtime makes no texture of the format
-//! (`Gap::TextureFormat`), and the case reads as the device lacking it.
+//! Few desktop GPUs hold an ETC2 or EAC texture in its own format, and lavapipe does not. Where a
+//! device's format query holds the format, the runtime keeps the blocks in an image of it and a
+//! guest's read is the device's decode. Where it holds none, the runtime unpacks the blocks into an
+//! image of eight bits a channel, or of sixteen for the 11-bit formats, by a kernel of its own, and a
+//! guest's read is that image's texel. Either way the texture's static note is
+//! `PrecisionNote::CompressedTexelDecode` (`compressed-texel-decode`).
 //!
 //! **The recordings hold Metal's own texels**, recorded on this M3 Max.
 //! `metal2vulkan::bind::EtcDecode`, the translator's model of Metal's decode, is a cross-check
@@ -19,17 +20,18 @@
 //! the case's own rather than whatever a fresh texture holds), and one of seeded xorshift blocks.
 //! Both are loaded by `replaceRegion:` as the texture is made.
 //!
-//! **Tolerances.** None: no ETC2 or EAC bound is stated, so every texel compares exactly. The
-//! `float` a function reads of an 8-bit code is the **device's** conversion of that code, not
-//! Metal's `c / 255` correctly rounded (`device-texel-conversion`), and an sRGB form's is the
-//! device's sRGB decode (`srgb-texel-decode`). Both are native notes the suite declares for every
-//! case, and neither loosens a value: a texel the device's conversion moves is a
-//! `known-gaps-rt.tsv` row of the venue.
+//! **Tolerances.** An 8-bit channel compares exactly. An sRGB form's colour is a code the device
+//! decodes, and the code has to be Metal's. An 11-bit channel may lie **1/65535** from Metal's, a
+//! signed one **1/32767**: a step of the sixteen bits a device, and an unpacked texel, keeps of it,
+//! where Metal reads `c / 2047` and `c / 1023`. The `float` a function reads of an 8-bit code is the
+//! **device's** conversion of that code, not Metal's `c / 255` correctly rounded
+//! (`device-texel-conversion`), a native note the suite declares for every case, which loosens no
+//! value: a texel the device's conversion moves is a `known-gaps-rt.tsv` row of the venue.
 //!
 //! Nothing here can fault a GPU: one compute pass a read, one read-only texture, one buffer, one
 //! thread a texel inside the texture, no loop and no sampling.
 
-use crate::allowance::Allowance;
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
@@ -65,14 +67,14 @@ const ROUNDS: [&str; 2] = ["zero-blocks", "seeded-blocks"];
 /// One format the case reads: its name and the `MTLPixelFormat`. How its blocks decode and
 /// whether its colour is sRGB follow from the format ([`EtcDecode::of`], [`srgb_raw_twin`]), so
 /// there is no second spelling of either to keep in step.
-struct Format {
-    name: &'static str,
-    format: PixelFormat,
+pub(super) struct Format {
+    pub(super) name: &'static str,
+    pub(super) format: PixelFormat,
 }
 
 /// Every ETC2 and EAC format, in a fixed order, because the seed of a round is the format's place
 /// in that order and the bytes must stay the bytes the recordings hold.
-const FORMATS: [Format; 10] = [
+pub(super) const FORMATS: [Format; 10] = [
     Format {
         name: "etc2-rgb8",
         format: PixelFormat::ETC2RGB8,
@@ -181,6 +183,15 @@ pub fn decoders_texels(pf: PixelFormat, blocks: &[u8]) -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// A step of the sixteen bits a device, and an unpacked texel, keeps of an 11-bit format's channel.
+pub(super) fn step_of_sixteen_bits(decode: EtcDecode) -> Option<f64> {
+    match decode {
+        EtcDecode::R11Unorm | EtcDecode::Rg11Unorm => Some(1.0 / 65535.0),
+        EtcDecode::R11Snorm | EtcDecode::Rg11Snorm => Some(1.0 / 32767.0),
+        _ => None,
+    }
+}
+
 /// The case for one format.
 pub struct EtcTextures {
     at: usize,
@@ -200,6 +211,21 @@ impl EtcTextures {
     /// How the format's blocks decode.
     fn decode(&self) -> EtcDecode {
         EtcDecode::of(self.format().format).expect("an ETC2 or EAC format")
+    }
+
+    /// How far a texel of the format may lie from Metal's, by the elements of the texels each bound
+    /// speaks of: an sRGB form's three colours name Metal's codes, and an 11-bit format's channels lie
+    /// within a step of sixteen bits.
+    fn bounds(&self) -> Vec<(&'static str, Loosening)> {
+        if let Some(step) = step_of_sixteen_bits(self.decode()) {
+            return vec![("", Loosening::Absolute(step))];
+        }
+        match srgb_raw_twin(self.format().format) {
+            Some(_) => ["/0+16", "/4+16", "/8+16"]
+                .map(|color| (color, Loosening::SameSrgbCode))
+                .to_vec(),
+            None => Vec::new(),
+        }
     }
 
     /// The fixture the case runs.
@@ -246,13 +272,22 @@ impl Case for EtcTextures {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // Where the device holds the format's block itself, the runtime keeps the blocks in an
-        // image of it and reads the device's decode of them, the static note
-        // `compressed-texel-decode` of every block-compressed texture it makes. A declaration
-        // and not a tolerance: no ETC2 or EAC bound is stated, so every texel still compares exactly.
-        vec![crate::replay::notice_allowance(
+        // The static note `compressed-texel-decode` of every block-compressed texture, whose blocks
+        // the device decodes itself or the runtime unpacked. Here it is a declaration; an sRGB or an
+        // 11-bit format's texels also take a bound (below), and the others' compare exactly.
+        let mut all = vec![crate::replay::notice_allowance(
             Degradation::CompressedTexelDecode.code(),
-        )]
+        )];
+        for round in ROUNDS {
+            for (elements, bound) in self.bounds() {
+                all.push(Allowance::new(
+                    format!("case/{round}/texels{elements}"),
+                    bound,
+                    Justification::notice(Degradation::CompressedTexelDecode),
+                ));
+            }
+        }
+        all
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -408,22 +443,30 @@ mod tests {
         }
     }
 
-    /// No format loosens a texel.
-    ///
-    /// This is the ruling that a notice declaration is not a tolerance, held as a test: the
-    /// `compressed-texel-decode` declaration is on every case and loosens no value, and no ETC2 or
-    /// EAC bound is stated, so every texel of every format compares exactly.
+    /// An 8-bit linear format loosens no texel, an sRGB one its colours alone, and an 11-bit one
+    /// less than its own half step: another of its values is a difference.
     #[test]
-    fn no_format_loosens_a_texel() {
+    fn a_format_loosens_what_its_bits_leave_open() {
         for (at, format) in FORMATS.iter().enumerate() {
             let case = EtcTextures { at };
-            let loosened: Vec<String> = case
+            let loosened: Vec<Loosening> = case
                 .allowances()
                 .into_iter()
-                .filter(|allowance| allowance.path.ends_with("/texels"))
-                .map(|allowance| allowance.path)
+                .filter(|allowance| allowance.path.contains("/texels"))
+                .map(|allowance| allowance.loosening)
                 .collect();
-            assert!(loosened.is_empty(), "{}: {loosened:?}", format.name);
+            let srgb = srgb_raw_twin(format.format).is_some();
+            if case.decode().eleven_bit() {
+                let least = 0.5 / 2047.0;
+                let fine = |loosening: &Loosening| matches!(loosening, Loosening::Absolute(bound) if *bound < least);
+                let held = loosened.len() == ROUNDS.len() && loosened.iter().all(fine);
+                assert!(held, "{}: {loosened:?}", format.name);
+            } else {
+                let colors = if srgb { 3 * ROUNDS.len() } else { 0 };
+                let held = loosened.len() == colors
+                    && (loosened.iter()).all(|of| matches!(of, Loosening::SameSrgbCode));
+                assert!(held, "{}: {loosened:?}", format.name);
+            }
         }
     }
 
@@ -486,8 +529,8 @@ mod tests {
 
     /// Every texel of every committed recording is `metal2vulkan::bind::EtcDecode`'s.
     ///
-    /// The recordings hold what Metal answered on an Apple M3 Max; the decoder is what every guest
-    /// shader on a device without ETC2 actually reads. A difference is a finding rather than
+    /// The recordings hold what Metal answered on an Apple M3 Max; the decoder is what the kernels
+    /// that unpack a texture on a device without ETC2 are held to. A difference is a finding rather than
     /// something to edit away: either Apple's
     /// decode is not what we implement, or it moved.
     ///

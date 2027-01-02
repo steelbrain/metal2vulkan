@@ -1,6 +1,6 @@
 //! An ETC2 or EAC texture's texels as Metal decodes them, from its blocks: the values the
-//! conformance suite holds Metal's recorded texels to, and a decoded twin of the texture would
-//! hold on a device without the format, for a consumer that keeps one.
+//! conformance suite holds Metal's recorded texels to, and what the kernels that unpack a texture's
+//! blocks into a plain image (`OwnKernel::EtcUnpack`) work out on a device without the format.
 //!
 //! **The decode** is the Khronos Data Format Specification's (its ETC2 and EAC chapters), written
 //! here from the specification. A block is 64 bits read most significant byte first; its texels
@@ -57,7 +57,7 @@ pub enum EtcDecode {
 
 /// The individual and differential modes' modifier pairs `(a, b)` of each table: index 0 is `a`,
 /// 1 is `b`, 2 is `-a` and 3 is `-b`.
-const MODIFIERS: [(i32, i32); 8] = [
+pub(crate) const MODIFIERS: [(i32, i32); 8] = [
     (2, 8),
     (5, 17),
     (9, 29),
@@ -69,10 +69,10 @@ const MODIFIERS: [(i32, i32); 8] = [
 ];
 
 /// The T and H modes' distances.
-const DISTANCES: [i32; 8] = [3, 6, 11, 16, 23, 32, 41, 64];
+pub(crate) const DISTANCES: [i32; 8] = [3, 6, 11, 16, 23, 32, 41, 64];
 
 /// The EAC modifier tables.
-const EAC_MODIFIERS: [[i32; 8]; 16] = [
+pub(crate) const EAC_MODIFIERS: [[i32; 8]; 16] = [
     [-3, -6, -9, -15, 2, 5, 8, 14],
     [-3, -7, -10, -13, 2, 6, 9, 12],
     [-2, -5, -8, -13, 1, 4, 7, 12],
@@ -126,6 +126,15 @@ impl EtcDecode {
     pub fn texel_bytes(self) -> u32 {
         match self {
             EtcDecode::Rg11Unorm | EtcDecode::Rg11Snorm => 8,
+            _ => 4,
+        }
+    }
+
+    /// The bytes of a texel `OwnKernel::EtcUnpack` writes ([`unpacked`](Self::unpacked)): 4, or 2
+    /// for an `R11` format.
+    pub fn unpacked_bytes(self) -> u32 {
+        match self {
+            EtcDecode::R11Unorm | EtcDecode::R11Snorm => 2,
             _ => 4,
         }
     }
@@ -186,10 +195,60 @@ impl EtcDecode {
     ///
     /// Where `blocks` holds fewer blocks than the region.
     pub fn decode(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8> {
+        self.texels(blocks, size, self.texel_bytes() as usize, |values| {
+            let texel = values.map(|c| match self.eleven_bit() {
+                true => self.metal_value(c).to_le_bytes(),
+                false => c.to_le_bytes(),
+            });
+            let [[a, b, c, d], [e, f, g, h]] = texel;
+            [a, b, c, d, e, f, g, h]
+        })
+    }
+
+    /// The texels `OwnKernel::EtcUnpack` writes of a region whose `blocks` are laid out as
+    /// [`decode`](Self::decode) takes them, in tight rows of
+    /// [`unpacked_bytes`](Self::unpacked_bytes) a texel: an 8-bit format's four codes, or for each
+    /// channel of an 11-bit format the 16-bit normalized code (two's complement for a signed one)
+    /// nearest what Metal reads, at most `1 / 131070` from it, or `1 / 65534` for a signed one.
+    ///
+    /// # Panics
+    ///
+    /// Where `blocks` holds fewer blocks than the region.
+    pub fn unpacked(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8> {
+        let of = i64::from(self.channel().divisor());
+        let most = match self.channel() {
+            Channel::Signed => 32767,
+            _ => 65535,
+        };
+        self.texels(blocks, size, self.unpacked_bytes() as usize, |values| {
+            let mut out = [0; 8];
+            if !self.eleven_bit() {
+                out[..4].copy_from_slice(&values[0].to_le_bytes());
+                return out;
+            }
+            for (code, value) in out.as_chunks_mut::<2>().0.iter_mut().zip(values) {
+                let value = i64::from(value);
+                // No value lies midway between two codes: the divisors are odd.
+                let nearest = (value.abs() * most + of / 2) / of * value.signum();
+                let [low, high, ..] = nearest.to_le_bytes();
+                *code = [low, high];
+            }
+            out
+        })
+    }
+
+    /// The first `bytes` bytes of `of` each texel's values, in the order
+    /// [`decode`](Self::decode) gives the texels in.
+    fn texels(
+        self,
+        blocks: &[u8],
+        size: [u32; 3],
+        bytes: usize,
+        of: impl Fn([i32; 2]) -> [u8; 8],
+    ) -> Vec<u8> {
         let [width, height, depth] = size.map(|axis| axis as usize);
         let size = self.block_bytes() as usize;
         let (across, down) = (width.div_ceil(4), height.div_ceil(4));
-        let bytes = self.texel_bytes() as usize;
         let row = width * bytes;
         let mut out = vec![0; row * height * depth];
         for b in 0..across * down * depth {
@@ -198,11 +257,7 @@ impl EtcDecode {
             for (ty, y) in (by * 4..(by * 4 + 4).min(height)).enumerate() {
                 for (tx, x) in (bx * 4..(bx * 4 + 4).min(width)).enumerate() {
                     let at = (z * height + y) * row + x * bytes;
-                    let texel = values[ty * 4 + tx].map(|c| match self.eleven_bit() {
-                        true => self.metal_value(c).to_le_bytes(),
-                        false => c.to_le_bytes(),
-                    });
-                    out[at..at + bytes].copy_from_slice(&texel.as_flattened()[..bytes]);
+                    out[at..at + bytes].copy_from_slice(&of(values[ty * 4 + tx])[..bytes]);
                 }
             }
         }

@@ -27,6 +27,7 @@
 //! Each command is a blit, a few rectangles over 64 by 32 pixels, or a kernel of 256 threads that reads
 //! inside its texture.
 
+use super::etc_textures::step_of_sixteen_bits;
 use super::frame_targets::pass;
 use super::stage_frames::Frames;
 use super::streamed_textures::{drawing, nearest, of_levels, pieces, upload};
@@ -41,8 +42,9 @@ use crate::scene::{Bench, Scene};
 use crate::texture::{TextureRequest, Upload};
 use crate::texture_views::{ParentShape, ViewCall, ViewRequest};
 use crate::transcript::Element;
-use metal2vulkan::bind::AstcDecode;
-use metal2vulkan::metal::{PixelFormat, SamplerMinMagFilter, TextureType};
+use metal2vulkan::bind::{AstcDecode, EtcDecode};
+use metal2vulkan::metal::format::srgb_raw_twin;
+use metal2vulkan::metal::{PixelFormat, SamplerMinMagFilter, TextureType, TextureUsage};
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
@@ -79,12 +81,9 @@ const READ_SIDE: u32 = 16;
 const READ_LENGTH: usize = 16 * (READ_SIDE * READ_SIDE) as usize;
 
 /// The size of every target.
-const SCREEN: [u32; 2] = [64, 32];
-/// The bytes of a block.
-pub(super) const BLOCK: u32 = AstcDecode::BLOCK_BYTES;
-
-/// A format of the family: the row's name, the format, the format whose view shares its blocks, and
-/// its footprint.
+pub(super) const SCREEN: [u32; 2] = [64, 32];
+/// A format of the family, or of `etc_pictures`': the row's name, the format, the format whose view
+/// shares its blocks (itself, where no other does), and its footprint.
 pub(super) struct Kind {
     pub(super) name: &'static str,
     pub(super) format: PixelFormat,
@@ -114,12 +113,28 @@ pub(super) const KINDS: [Kind; 3] = [
 ];
 
 impl Kind {
+    /// The bytes of a block.
+    pub(super) fn bytes(&self) -> u32 {
+        EtcDecode::of(self.format).map_or(AstcDecode::BLOCK_BYTES, EtcDecode::block_bytes)
+    }
+
+    /// How far a texel read as a float may lie from Metal's: of ASTC [`HALF_STEP`]; of ETC2 and EAC,
+    /// whose codes are Metal's, a step of the sixteen bits a device keeps of an 11-bit channel, and of
+    /// the twelve Metal's sRGB table holds of a colour, where a nearest read's need not name Metal's code
+    /// ([`read_within`]).
+    pub(super) fn near(&self) -> f64 {
+        match EtcDecode::of(self.format) {
+            Some(decode) => step_of_sixteen_bits(decode).unwrap_or(1.0 / 4095.0),
+            None => HALF_STEP,
+        }
+    }
+
     /// The blocks across and down a level of `size` texels.
     pub(super) fn across_and_down(&self, size: [u32; 2]) -> [u32; 2] {
         [0, 1].map(|axis| size[axis].div_ceil(self.block[axis]))
     }
 
-    /// The blocks of a level of `size` texels drawn by `seed`, each row `past` blocks of zeros longer
+    /// The blocks of a level of `size` texels drawn from `pool` by `seed`, each row `past` blocks of zeros longer
     /// than the level's, and the bytes of a row.
     pub(super) fn level(
         &self,
@@ -129,14 +144,18 @@ impl Kind {
         past: u32,
     ) -> (u32, Vec<u8>) {
         let [across, down] = self.across_and_down(size);
+        let block = self.bytes() as usize;
         let bytes = (0..down)
             .flat_map(|y| (0..across + past).map(move |x| (x, y)))
-            .flat_map(|(x, y)| match x < across {
-                true => pool[mixed(seed * 65536 + y * across + x) as usize % pool.len()],
-                false => [0; 16],
+            .flat_map(|(x, y)| {
+                let drawn = match x < across {
+                    true => pool[mixed(seed * 65536 + y * across + x) as usize % pool.len()],
+                    false => [0; 16],
+                };
+                drawn.into_iter().take(block)
             })
             .collect();
-        ((across + past) * BLOCK, bytes)
+        ((across + past) * self.bytes(), bytes)
     }
 }
 
@@ -145,11 +164,10 @@ const fn mixed(n: u32) -> u32 {
     n.wrapping_add(1).wrapping_mul(0x9e37_79b1) >> 8
 }
 
-/// Sixty-four blocks of `format` drawn by a seeded stream, which show more than one colour each: a
-/// stream's blocks are often ones the format does not define, which read magenta throughout.
+/// Sixty-four blocks of `format`, the first of their bytes, drawn by a seeded stream, which show more
+/// than one colour each: a stream's blocks are often ones ASTC does not define, which read magenta
+/// throughout.
 pub(super) fn pool(format: PixelFormat) -> Vec<[u8; 16]> {
-    let decode = AstcDecode::of(format).expect("an ASTC format");
-    let [width, height] = decode.block_extent();
     let mut state = 0x9e37_79b9_7f4a_7c15 ^ u64::from(format.as_raw());
     let mut next = || {
         state ^= state << 13;
@@ -162,20 +180,45 @@ pub(super) fn pool(format: PixelFormat) -> Vec<[u8; 16]> {
         let mut block = [0; 16];
         block[..8].copy_from_slice(&next());
         block[8..].copy_from_slice(&next());
-        let texels = decode.decode(&block, [width, height, 1]);
-        let texels = texels.as_chunks::<16>().0;
-        if texels.iter().any(|texel| *texel != texels[0]) {
+        let (texels, size) = match EtcDecode::of(format) {
+            Some(decode) => (decode.decode(&block, [4, 4, 1]), decode.texel_bytes()),
+            None => {
+                let decode = AstcDecode::of(format).expect("a format of blocks");
+                let [width, height] = decode.block_extent();
+                (decode.decode(&block, [width, height, 1]), 16)
+            }
+        };
+        let (first, others) = texels.split_at(size as usize);
+        if others.chunks(size as usize).any(|texel| texel != first) {
             held.push(block);
         }
     }
     held
 }
 
-/// The 8-bit format a target takes to hold the codes a texture of `format` reads as.
-fn shown_as(format: PixelFormat) -> PixelFormat {
-    match AstcDecode::of(format) {
-        Some(AstcDecode { srgb: true, .. }) => PixelFormat::RGBA8UnormSRGB,
-        _ => PixelFormat::RGBA8Unorm,
+/// The usage of a texture in `format` that shaders read and a view shows in its sibling format: Metal's
+/// API validation asks `PixelFormatView` of an ETC2 one (`ETC2_RGB8_sRGB` viewed as `ETC2_RGB8`), and
+/// of an ASTC one nothing.
+pub(super) fn read_and_viewed(format: PixelFormat) -> TextureUsage {
+    match EtcDecode::of(format) {
+        Some(_) => TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW,
+        None => TextureUsage::SHADER_READ,
+    }
+}
+
+/// The format a target takes to hold the codes a texture of `format` reads as, of 8 bits a channel, or
+/// of `float`s where the texture's channels have 11.
+pub(super) fn shown_as(format: PixelFormat) -> (PixelFormat, Element) {
+    let srgb = match (EtcDecode::of(format), AstcDecode::of(format)) {
+        (Some(decode), _) if decode.eleven_bit() => {
+            return (PixelFormat::RGBA32Float, Element::F32)
+        }
+        (None, Some(decode)) => decode.srgb,
+        _ => srgb_raw_twin(format).is_some(),
+    };
+    match srgb {
+        true => (PixelFormat::RGBA8UnormSRGB, Element::U8),
+        false => (PixelFormat::RGBA8Unorm, Element::U8),
     }
 }
 
@@ -202,6 +245,24 @@ fn whole_piece(at: [u32; 2], size: [u32; 2]) -> [u32; 8] {
     [at[0], at[1], size[0], size[1], from[0], from[1], 1, 0]
 }
 
+/// Emit at `name` every texel of `texture`, as large as the [`SCREEN`], in a target of `format` whose
+/// channels are each an `element`.
+pub(super) fn shows_every_texel(
+    b: &mut Bench<'_>,
+    name: &str,
+    texture: Handle,
+    (format, element): (PixelFormat, Element),
+) -> Result<(), Abort> {
+    let sampler = nearest(b, 0)?;
+    let screen = b.target(&TargetSpec::read(format, SCREEN))?;
+    let draws = draws_into(b, format)?;
+    let piece = whole_piece([0, 0], SCREEN);
+    let steps = drawing(b, draws, &piece, read_through(texture, sampler))?;
+    let drawn = PassColor::cleared(screen, [0.0; 4]);
+    b.render(&[pass(vec![drawn], None, steps)])?;
+    b.shows_texels(name, screen, SCREEN, element, 4)
+}
+
 /// The dispatch of [`READS`]' kernel over `texture`, which leaves [`READ_LENGTH`] bytes in `into`.
 fn reads(b: &mut Bench<'_>, texture: Handle, into: Handle) -> Result<RenderWork, Abort> {
     Ok(RenderWork::Dispatch(Dispatch {
@@ -218,12 +279,41 @@ fn reads(b: &mut Bench<'_>, texture: Handle, into: Handle) -> Result<RenderWork,
 /// `bound` at each of `sites` of the row `row`, by the notes of the device's decode, of its sRGB decode
 /// and of its filter.
 pub(super) fn within(row: &str, sites: &[String], bound: f64) -> Vec<Allowance> {
+    loosened(row, sites, &Loosening::Absolute(bound))
+}
+
+/// The bounds of texels read nearest as `float`s in `format` at `sites` of the row `row`: of an sRGB one
+/// of ETC2 or EAC, whose blocks hold codes, a colour names Metal's code; any other number lies within
+/// `bound`.
+pub(super) fn read_within(
+    row: &str,
+    sites: &[String],
+    format: PixelFormat,
+    bound: f64,
+) -> Vec<Allowance> {
+    if EtcDecode::of(format).is_none() || srgb_raw_twin(format).is_none() {
+        return within(row, sites, bound);
+    }
+    let channel = |first: u32| -> Vec<String> {
+        (sites.iter())
+            .map(|site| format!("{site}/{first}+16"))
+            .collect()
+    };
+    [0, 4, 8]
+        .into_iter()
+        .flat_map(|first| loosened(row, &channel(first), &Loosening::SameSrgbCode))
+        .chain(within(row, &channel(12), bound))
+        .collect()
+}
+
+/// `loosening` at each of `sites` of the row `row`, by [`within`]'s notes.
+fn loosened(row: &str, sites: &[String], loosening: &Loosening) -> Vec<Allowance> {
     sites
         .iter()
         .map(|site| {
             Allowance::new(
                 format!("case/{row}/{site}"),
-                Loosening::Absolute(bound),
+                loosening.clone(),
                 Justification::any_notice(&[
                     Degradation::CompressedTexelDecode,
                     Degradation::SrgbTexelDecode,
@@ -235,14 +325,14 @@ pub(super) fn within(row: &str, sites: &[String], bound: f64) -> Vec<Allowance> 
 }
 
 /// One step of an 8-bit target.
-const STEP: f64 = 1.0;
+pub(super) const STEP: f64 = 1.0;
 
 /// How far a texel read as a float may lie from Metal's: half a step of the 8 bits an unpacked texel
 /// keeps, and of an sRGB code at the top of the curve, where a step is widest.
-pub(super) const HALF_STEP: f64 = 2.4 / 1.055 / 255.0 / 2.0;
+const HALF_STEP: f64 = 2.4 / 1.055 / 255.0 / 2.0;
 
 /// The same of the mean of four texels under weights of one half, each axis's a step of 1/256 off.
-pub(super) const MEAN: f64 = HALF_STEP + 2.0 / 256.0;
+const MEAN: f64 = HALF_STEP + 2.0 / 256.0;
 
 // ---- A picture sampled and read ---------------------------------------------------------------------
 
@@ -282,7 +372,7 @@ fn sampled(b: &mut Bench<'_>) {
                 false => request.loaded(&loaded),
             })?;
             let floats = PixelFormat::RGBA32Float;
-            let codes = shown_as(kind.format);
+            let (codes, _) = shown_as(kind.format);
             let smaller = b.target(&TargetSpec::read(floats, SCREEN))?;
             let exact = b.target(&TargetSpec::read(codes, SCREEN))?;
             let mut filtered = SamplerSpec::new();
@@ -354,8 +444,9 @@ impl Shape {
     /// The texture of the shape in `format`.
     fn request(&self, format: PixelFormat) -> TextureRequest<'static> {
         let [width, height] = self.size;
-        let mut request =
-            TextureRequest::read_2d(format.as_raw(), width, height).levels(self.levels);
+        let mut request = TextureRequest::read_2d(format.as_raw(), width, height)
+            .levels(self.levels)
+            .used(read_and_viewed(format));
         if self.slices > 1 {
             request.texture_type = TextureType::Type2DArray;
             request.slices = self.slices;
@@ -401,7 +492,7 @@ impl Shape {
         views: &[Handle],
         format: PixelFormat,
     ) -> Result<(), Abort> {
-        let codes = shown_as(format);
+        let (codes, element) = shown_as(format);
         let draws = draws_into(b, codes)?;
         let sampler = nearest(b, 0)?;
         let screen = b.target(&TargetSpec::read(codes, SCREEN))?;
@@ -430,7 +521,7 @@ impl Shape {
             None,
             steps,
         )])?;
-        b.shows_texels(name, screen, SCREEN, Element::U8, 4)
+        b.shows_texels(name, screen, SCREEN, element, 4)
     }
 
     /// Emit at `name` the blocks of every level and slice of `texture` as a blit writes them to a
@@ -447,7 +538,7 @@ impl Shape {
             .each()
             .iter()
             .map(rows)
-            .map(|[x, y]| x * y * BLOCK)
+            .map(|[x, y]| x * y * kind.bytes())
             .sum();
         let buffer = b.zeroed(length as usize)?;
         let mut offset = 0;
@@ -461,15 +552,15 @@ impl Shape {
                 into: BufferRows {
                     buffer,
                     offset,
-                    row_pitch: across * BLOCK,
+                    row_pitch: across * kind.bytes(),
                 },
                 plane: Plane::Whole,
             });
-            offset += u64::from(across * down * BLOCK);
+            offset += u64::from(across * down * kind.bytes());
         }
         b.render(&[RenderWork::Blit(BlitPass::new(steps))])?;
         let bytes = b.read(buffer, length as usize)?;
-        b.shows(name, bytes, Element::U8, BLOCK);
+        b.shows(name, bytes, Element::U8, kind.bytes());
         Ok(())
     }
 }
@@ -487,16 +578,32 @@ fn moved_row(kind: &Kind, shape: &Shape) -> String {
 }
 
 fn moved_bounds() -> Vec<Allowance> {
+    moved_bounds_of(&KINDS)
+}
+
+/// The bounds of [`moved_of`]'s rows.
+pub(super) fn moved_bounds_of(kinds: &[Kind]) -> Vec<Allowance> {
     let sites = DRAWN.map(str::to_owned);
-    KINDS
-        .iter()
-        .flat_map(|kind| SHAPES.iter().map(move |shape| moved_row(kind, shape)))
-        .flat_map(|row| within(&row, &sites, STEP))
-        .collect()
+    let mut held = Vec::new();
+    for kind in kinds {
+        let bound = match shown_as(kind.format).1 {
+            Element::F32 => kind.near(),
+            _ => STEP,
+        };
+        for shape in &SHAPES {
+            held.extend(within(&moved_row(kind, shape), &sites, bound));
+        }
+    }
+    held
 }
 
 fn moved(b: &mut Bench<'_>) {
-    for kind in &KINDS {
+    moved_of(b, &KINDS);
+}
+
+/// The rows of `astc-blocks-moved`, of `kinds`.
+pub(super) fn moved_of(b: &mut Bench<'_>, kinds: &[Kind]) {
+    for kind in kinds {
         let pool = pool(kind.format);
         for shape in &SHAPES {
             b.row(&moved_row(kind, shape), |b| {
@@ -537,17 +644,17 @@ fn blocks_moved(
     uploads.push(Upload {
         slice: last.slice,
         origin: [block[0], 0, 0],
-        ..Upload::level_0(block, BLOCK, 1, &alone)
+        ..Upload::level_0(block, kind.bytes(), 1, &alone)
     });
     let first = b.texture(&shape.request(format).loaded(&uploads))?;
     for at in shape.each() {
         let size = shape.level_size(at.level);
         let [across, down] = kind.across_and_down(size);
-        let pitch = across * BLOCK;
+        let pitch = across * kind.bytes();
         let mut bytes = b.host_slice((first, at), size, pitch)?;
         bytes.truncate((pitch * down) as usize);
         let name = format!("first-level-{}-slice-{}", at.level, at.slice);
-        b.shows(&name, bytes, Element::U8, BLOCK);
+        b.shows(&name, bytes, Element::U8, kind.bytes());
     }
     let views = shape.views(b, (first, format), format)?;
     shape.shows(b, DRAWN[0], &views, format)?;
@@ -662,7 +769,7 @@ fn streamed(b: &mut Bench<'_>) {
     for (kind, viewed) in KINDS.iter().zip([false, true, true]) {
         b.row(kind.name, |b| {
             let format = kind.format;
-            let codes = shown_as(format);
+            let (codes, _) = shown_as(format);
             let pool = pool(format);
             let draws = draws_into(b, codes)?;
             let request = TextureRequest::read_2d(format.as_raw(), SIDE, SIDE);
@@ -720,7 +827,7 @@ fn by_turns(b: &mut Bench<'_>) {
     for kind in &KINDS {
         b.row(kind.name, |b| {
             let format = kind.format;
-            let codes = shown_as(format);
+            let (codes, _) = shown_as(format);
             let pool = pool(format);
             let [width, height] = SCREEN;
             let request = TextureRequest::read_2d(format.as_raw(), width, height).private();

@@ -138,9 +138,9 @@ pub use lower_inputs::{
 pub(crate) use own::plane_texels;
 pub use own::{
     own_clear_draw, own_draw, own_kernel, own_level_draw, own_stencil_draw, own_ycbcr_draw,
-    AstcUnpackBlock, ClearPush, ConvertedLayout, ConvertedPlanes, ExecutionCounts, LevelBlock,
-    LevelSource, LevelTexels, OwnDrawModules, OwnKernel, RangeDispatches, SampleAspect,
-    SampleBytes, SampleWrite, StencilBlock, TexelBytes, VisibilityResults, YCbCrDraw,
+    ClearPush, ConvertedLayout, ConvertedPlanes, ExecutionCounts, LevelBlock, LevelSource,
+    LevelTexels, OwnDrawModules, OwnKernel, RangeDispatches, SampleAspect, SampleBytes,
+    SampleWrite, StencilBlock, TexelBytes, UnpackBlock, VisibilityResults, YCbCrDraw,
     YCbCrStoreBlock,
 };
 pub use table::FunctionHandle;

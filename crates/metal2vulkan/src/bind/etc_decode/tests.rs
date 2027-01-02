@@ -193,3 +193,43 @@ fn a_region_decodes_its_own_texels() {
         }
     }
 }
+
+/// What the unpack kernels write of an 11-bit value is the 16-bit normalized code nearest what Metal
+/// reads, of every value a block holds, and the ends are the ends; an 8-bit format's are its codes.
+#[test]
+fn an_unpacked_channel_is_the_code_nearest_metal_s_value() {
+    for (decode, most, bound) in [
+        (EtcDecode::R11Unorm, 65535.0, 0.5 / 65535.0),
+        (EtcDecode::R11Snorm, 32767.0, 0.5 / 32767.0),
+    ] {
+        let mut seen = std::collections::BTreeMap::new();
+        for head in 0..1_u64 << 16 {
+            // Every base, multiplier and table, and each of the eight indices twice.
+            let block = block(head << 48 | 0x0539_7705_3977);
+            let values = decode.block_values(&block);
+            let codes = decode.unpacked(&block, [4, 4, 1]);
+            for (value, code) in values.into_iter().zip(codes.as_chunks::<2>().0) {
+                let code = match decode {
+                    EtcDecode::R11Snorm => f64::from(i16::from_le_bytes(*code)),
+                    _ => f64::from(u16::from_le_bytes(*code)),
+                };
+                let metal = f64::from(decode.metal_value(value[0]));
+                let off = (code / most - metal).abs();
+                assert!(off <= bound * 1.001, "{decode:?}: {value:?} is {code}");
+                seen.insert(value[0], code);
+            }
+        }
+        let ends = [seen.first_key_value(), seen.last_key_value()].map(|end| end.expect("values"));
+        let low = if decode == EtcDecode::R11Snorm {
+            -most
+        } else {
+            0.0
+        };
+        assert_eq!(ends.map(|(_, &code)| code), [low, most], "{decode:?}");
+    }
+    let drawn: Vec<u8> = (0..32_u8).map(|i| i.wrapping_mul(0x9D)).collect();
+    for decode in [EtcDecode::Rgb8, EtcDecode::Rgb8A1, EtcDecode::Rgba8] {
+        let size = [5, 3, 1];
+        assert_eq!(decode.unpacked(&drawn, size), decode.decode(&drawn, size));
+    }
+}

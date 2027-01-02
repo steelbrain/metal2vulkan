@@ -24,7 +24,7 @@
 //! Each command is a blit inside its texture or one rectangle of at most 48 pixels, whose fragment
 //! function takes one sample each.
 
-use super::astc_pictures::{pool, within, Kind, BLOCK, HALF_STEP, KINDS, MEAN};
+use super::astc_pictures::{pool, read_and_viewed, read_within, within, Kind, KINDS};
 use super::sampled_shapes::{shows, Place};
 use crate::allowance::Allowance;
 use crate::case::{Abort, Handle, SamplerSpec};
@@ -128,6 +128,7 @@ impl Shape {
             size: self.size,
             levels: self.levels,
             slices: self.cubes,
+            usage: read_and_viewed(kind.format),
             ..TextureRequest::read_2d(kind.format.as_raw(), 1, 1)
         }
     }
@@ -231,7 +232,7 @@ impl Shape {
         let each = self.each();
         let bytes_of = |size: [u32; 2]| {
             let [across, down] = kind.across_and_down(size);
-            (across * BLOCK, across * down * BLOCK)
+            (across * kind.bytes(), across * down * kind.bytes())
         };
         let length: u32 = each.iter().map(|&(_, size)| bytes_of(size).1).sum();
         let buffer = b.zeroed(length as usize)?;
@@ -254,7 +255,7 @@ impl Shape {
         }
         b.render(&[RenderWork::Blit(BlitPass::new(steps))])?;
         let bytes = b.read(buffer, length as usize)?;
-        b.shows(name, bytes, Element::U8, BLOCK);
+        b.shows(name, bytes, Element::U8, kind.bytes());
         Ok(())
     }
 }
@@ -340,20 +341,30 @@ const CUBE_SITES: Sites = [
 const TWO_CUBES_SITES: Sites = [&["cube-0", "cube-1"], &["cube-1-between"], &[SIBLING]];
 
 fn cubes_bounds() -> Vec<Allowance> {
+    cubes_bounds_of(&KINDS)
+}
+
+/// The bounds of [`cubes_of`]'s rows.
+pub(super) fn cubes_bounds_of(kinds: &[Kind]) -> Vec<Allowance> {
     [
-        bounds(CUBE_SITES, &CUBE),
-        bounds(TWO_CUBES_SITES, &TWO_CUBES),
+        bounds(kinds, CUBE_SITES, &CUBE),
+        bounds(kinds, TWO_CUBES_SITES, &TWO_CUBES),
     ]
     .concat()
 }
 
-fn bounds(sites: Sites, shape: &Shape) -> Vec<Allowance> {
+fn bounds(kinds: &[Kind], sites: Sites, shape: &Shape) -> Vec<Allowance> {
     let mut held = Vec::new();
-    for row in KINDS.iter().map(|kind| row(kind, shape)) {
-        for (sites, bound) in sites.iter().zip([HALF_STEP, MEAN, 2.0 * HALF_STEP]) {
-            let sites: Vec<String> = sites.iter().map(|&site| site.to_owned()).collect();
-            held.extend(within(&row, &sites, bound));
-        }
+    for kind in kinds {
+        let near = kind.near();
+        // A mean of texels, each axis's weight a step of 1/256 off.
+        let mean = near + 2.0 / 256.0;
+        let row = row(kind, shape);
+        let [read, filtered, seen] = sites
+            .map(|sites| -> Vec<String> { sites.iter().map(|&site| site.to_owned()).collect() });
+        held.extend(read_within(&row, &read, kind.format, near));
+        held.extend(within(&row, &filtered, mean));
+        held.extend(read_within(&row, &seen, kind.sibling, 2.0 * near));
     }
     held
 }
@@ -363,7 +374,12 @@ fn row(kind: &Kind, shape: &Shape) -> String {
 }
 
 fn cubes(b: &mut Bench<'_>) {
-    for kind in &KINDS {
+    cubes_of(b, &KINDS);
+}
+
+/// The rows of `astc-cubes`, of `kinds`.
+pub(super) fn cubes_of(b: &mut Bench<'_>, kinds: &[Kind]) {
+    for kind in kinds {
         let pool = pool(kind.format);
         b.row(&row(kind, &CUBE), |b| {
             let cube = CUBE.loaded(b, kind, &pool, 100)?;
@@ -458,7 +474,7 @@ const VOLUME_SITES: Sites = [
 ];
 
 fn volumes_bounds() -> Vec<Allowance> {
-    bounds(VOLUME_SITES, &VOLUME)
+    bounds(&KINDS, VOLUME_SITES, &VOLUME)
 }
 
 fn volumes(b: &mut Bench<'_>) {

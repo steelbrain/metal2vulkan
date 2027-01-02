@@ -31,12 +31,11 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::coded_blocks::codes;
     use crate::tests::command::on_device::{each_device, private_heap, ran, Arena};
     use crate::tests::draw::on_device::{bytes_of, first_words, kernel_state, pass_of, target};
     use crate::tests::storage_element::on_device::place_id;
-    use crate::tests::unpacked_textures::on_device::{
-        self as unpacked, codes, made, At, Kept, Reader,
-    };
+    use crate::tests::unpacked_textures::on_device::{self as unpacked, made, At, Kept, Reader};
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, ClearColor, CommandBuffer, CommandQueue, ComputeCommandEncoder,

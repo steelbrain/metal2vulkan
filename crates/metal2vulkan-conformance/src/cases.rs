@@ -152,6 +152,7 @@ pub mod encoded_command_forms;
 pub mod encoder_defaults;
 pub mod encoders_by_lot;
 pub mod enqueued_orders;
+pub mod etc_pictures;
 pub mod etc_textures;
 pub mod event_orders;
 pub mod extended_range_blends;
@@ -867,6 +868,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(streamed_textures::all()),
         boxed(astc_pictures::all()),
         boxed(astc_shapes::all()),
+        boxed(etc_pictures::all()),
         boxed(translated_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
