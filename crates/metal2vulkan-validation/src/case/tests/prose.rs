@@ -235,7 +235,7 @@ fn the_prose_check_reads_citations_apart_from_content() {
 
 /// Every document of the tree: the `*.md` under the workspace's root, but for what a build or a
 /// person keeps there (`target`, the private `corpus/local`, and any name that begins with a dot).
-fn documents() -> Vec<PathBuf> {
+pub(super) fn documents() -> Vec<PathBuf> {
     fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
             let (path, name) = (entry.path(), entry.file_name());

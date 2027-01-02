@@ -67,6 +67,7 @@ fn example() -> AuthoredCase {
 
 mod buffers;
 mod depth_stencil_state;
+mod documents;
 mod function_tables;
 mod identity;
 mod indirect_commands;
