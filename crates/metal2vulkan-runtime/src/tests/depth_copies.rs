@@ -15,7 +15,8 @@
 //! second, until an empty rendering went before the copy (`crate::blit::attach_copied`). It takes
 //! no submit info of its own. On an RTX 2080 (620.85.02) it tested draws against the stencil from
 //! before the copy in the third, for `Stencil8` at level 0 of slice 0, 256 texels a side, behind a
-//! command buffer that drew the stencil, no pass cut.
+//! command buffer that drew the stencil, no pass cut. An RTX 5080 tests no draw on a level past the
+//! first against the stencil copied there (`tests_stencil_at_level_0`).
 
 use crate::tests::command::on_device::{each_device, finished, ran};
 use crate::tests::draw::on_device::{descriptor, examples, floats, pass, state, Buffers};
@@ -471,17 +472,25 @@ fn stencil_pass(
     e.end_encoding();
 }
 
+/// Whether the device of this name is one whose driver tests the stencil of a level past the first at
+/// level 0's place, beside a depth: an RTX 5080 (615.71.09 under Linux, 621.47 under Windows; the
+/// runtime README's known gaps). No query tells it.
+fn tests_stencil_at_level_0(name: &str) -> bool {
+    name.contains("RTX 5080")
+}
+
 /// A stencil of `Stencil8`, and of `Depth32Float_Stencil8`, written, copied over and tested by a draw in
 /// the command buffers of one submission: every other column, or the left half, passes and takes the
 /// draw's colour. The first command buffer leaves none that would: the runtime's zeroing, a pass's
 /// clear, its draw, or two. The passes stay whole, or go on in another command buffer ahead of each
 /// draw (`RenderCommandEncoder::continue_in`). Each at level 0 of slice 0, at another slice and at
-/// another level.
+/// another level. On a device of `tests_stencil_at_level_0` no texel passes in the shapes of that
+/// fault, and a right answer there fails the test: then its driver is mended.
 #[test]
 fn every_device_tests_a_draw_against_the_stencil_copied_before_it() {
     let library = examples();
     each_device(|name, _, device| {
-        let (mut shapes, mut failed) = (0, Vec::new());
+        let (mut shapes, mut known, mut failed) = (0, 0, Vec::new());
         let queue = device.new_command_queue(4).expect("a queue");
         let test = |compare, operation| {
             let mut test = DepthStencilDescriptor::default();
@@ -634,10 +643,14 @@ fn every_device_tests_a_draw_against_the_stencil_copied_before_it() {
                                     assert_eq!(piece.error(), None, "{name}");
                                 }
                                 let after = device.counters().metrics();
+                                let fault = tests_stencil_at_level_0(name)
+                                    && format == PixelFormat::Depth32FloatStencil8
+                                    && part.level > 0;
                                 let wrong = (reds(&color, side).iter().enumerate())
                                     .filter(|&(i, &red)| {
                                         let x = i as u32 % side;
                                         let passes = match columns {
+                                            _ if fault => false,
                                             true => x % 2 == 1,
                                             false => x < side / 2,
                                         };
@@ -647,6 +660,7 @@ fn every_device_tests_a_draw_against_the_stencil_copied_before_it() {
                                 let submissions = after.submissions - before.submissions;
                                 assert_eq!(submissions, 1, "{name}: one submission takes all");
                                 shapes += 1;
+                                known += usize::from(fault);
                                 if wrong > 0 {
                                     failed.push(format!(
                                         "{format:?}, {side} a side, level {} of slice {}, {writer:?}, \
@@ -661,7 +675,9 @@ fn every_device_tests_a_draw_against_the_stencil_copied_before_it() {
                 }
             }
         }
-        println!("{name}: {shapes} shapes of a stencil copied before a draw");
+        println!(
+            "{name}: {shapes} shapes of a stencil copied before a draw, {known} wrong as known"
+        );
         assert!(failed.is_empty(), "{name}:\n{}", failed.join("\n"));
     });
 }
