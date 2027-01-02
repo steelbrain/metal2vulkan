@@ -232,7 +232,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   `float` texture so and `StageInterface::handle_float_writes` whether it may write a `float`
   texture; one that does neither compiles as without the input. The handle selects the unsigned image at the same
   index. A write needs storage writes without a format for that view. The runtime sets the input
-  while a plane that shaders may reach lives on the device.
+  while a plane that shaders may reach lives in the program of the draw's or dispatch's queue
+  (`Device::for_program`).
   For a function that may write, through a handle, a texture whose storage image is a view of
   another format (`StorageImageChoice::through_alias`, `ExtendedRange::of_codes`), set
   `LoweringInputs::alias_handles` and put that view at the texture's element: each `float` or

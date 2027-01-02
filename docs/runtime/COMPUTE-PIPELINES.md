@@ -227,7 +227,12 @@
   makes both render pass object forms it uses one helper thread for its span, below). It makes each main pipeline
   through the device's pipeline cache where it is neither made nor being made, so a second call
   makes nothing, and so does a call for a state with no main pipeline or for a kernel past the
-  stage bound. One call after the first has something to make: once the device has its first
+  stage bound. A state whose functions reach textures through handles is finished for what lives in
+  the program of the device handle it was made through (`Device::for_program`): while a kind of
+  texture lives there that asks a content of its own, the call makes that content's pipelines, which
+  are what the program's draws and dispatches run, in place of the state's own. So a call after the
+  first may have something to make: once such a kind comes or the last of them goes, and once that
+  program has its first
   texture whose codes need a map ([Textures](TEXTURES.md#textures)), a call for a state made before it whose
   functions read a `float` texture at a slot or through a handle makes the state's second content
   and its main pipelines (`extended_contents`), from any thread while draws use the state. A

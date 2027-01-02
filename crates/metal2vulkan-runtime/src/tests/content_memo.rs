@@ -1,5 +1,5 @@
 //! The contents a state is drawn or dispatched through for what a pass, its draws' or dispatches'
-//! bindings, or the textures alive on the device ask of it (`RenderPipelineState::for_pass`,
+//! bindings, or the textures alive in their queue's program ask of it (`RenderPipelineState::for_pass`,
 //! `RenderPipelineState::for_draws`, `PipelineInner::variant`), each found in the device's map of
 //! contents or made, every lookup counted (`Metrics::content_lookups_at_encode`). A state keeps
 //! the last two it took (`crate::last_used::LastUsed`).
@@ -17,7 +17,8 @@
 //! - two compute states that may reach a `float` texture through a handle (`engine/px_edges`'
 //!   `pe_argument_sample` and `pe_argument_gather`), set in turn with one dispatch each, 1,000
 //!   times, while the `GBGR422` texture lives, then dispatched twice with it gone and twice with
-//!   another made, nothing set between: two contents, two lookups;
+//!   another made, nothing set between: two contents, two lookups, and the two with it gone stay
+//!   with their content (`Metrics::kept_asking_runs`);
 //! - one such render state, drawn in one encoder three times while no `GBGR422` texture lives, twice
 //!   more with one made, and three times with it gone, nothing set between: the two draws while it
 //!   lives alone run the content lowered for it, and a draw behind another with none alive asks
@@ -220,11 +221,12 @@ mod on_device {
                 PixelFormat::RGBA8Unorm,
                 TextureUsage::RENDER_TARGET,
             );
-            let chroma_alive = four_two_two(name, &device);
 
-            // Draws of two states that may reach a texture through a handle.
+            // Draws of two states that may reach a texture through a handle, finished while no
+            // 4:2:2 texture lived, which leaves their contents for one to the draws.
             let handles =
                 [0xf, 0xc].map(|mask| state(name, &device, &entry_descriptor(&engine, mask)));
+            let chroma_alive = four_two_two(name, &device);
             let before = device.counters().metrics();
             draw_in_turn(name, &device, &handles, (&named, &entry, &color), ROUNDS);
             let [lookups, made, chroma, launches] = moved(&before, &device.counters().metrics());
@@ -295,8 +297,9 @@ mod on_device {
                     dispatch(encoder.dispatch_threads([4, 1, 1], [4, 1, 1]));
                 }
             }
-            // The 4:2:2 texture gone, then another made, between dispatches that set nothing:
-            // each runs the content the textures alive ask for, the last two one for them.
+            // The 4:2:2 texture gone, then another made, between dispatches that set nothing: the
+            // state was never finished, so the first two stay with its content for them, and the
+            // last two run that as what lives asks.
             drop(chroma_alive);
             for _ in 0..2 {
                 dispatch(encoder.dispatch_threads([4, 1, 1], [4, 1, 1]));
@@ -307,15 +310,21 @@ mod on_device {
             }
             encoder.end_encoding();
             ran(name, &command_buffer);
-            let [lookups, made, chroma, launches] = moved(&before, &device.counters().metrics());
+            let after = device.counters().metrics();
+            let [lookups, made, chroma, launches] = moved(&before, &after);
             println!(
                 "{name}: dispatches: {lookups} lookups of the map, {made} contents made at encode \
                  ({chroma} for 4:2:2 textures), {launches} dispatches of one"
             );
             assert_eq!(
                 launches,
-                2 * ROUNDS + 2,
-                "{name}: dispatches: every one ran a 4:2:2 content while a texture lived"
+                2 * ROUNDS + 4,
+                "{name}: dispatches: every one ran a 4:2:2 content"
+            );
+            assert_eq!(
+                after.kept_asking_runs - before.kept_asking_runs,
+                2,
+                "{name}: dispatches: those while none lived"
             );
             assert_eq!(
                 (made, chroma),
@@ -528,10 +537,11 @@ mod on_device {
                 PixelFormat::RGBA8Unorm,
                 TextureUsage::RENDER_TARGET,
             );
-            let _chroma = four_two_two(name, &device);
+            // Finished before the texture: their contents for it are the draws' to make.
             let states: Vec<RenderPipelineState> = (descriptors.iter())
                 .map(|d| state(name, &device, d))
                 .collect();
+            let _chroma = four_two_two(name, &device);
             let before = device.counters().metrics();
             for _ in 0..ROUNDS {
                 draw_in_turn(name, &device, &states, (&named, &entry, &color), 1);

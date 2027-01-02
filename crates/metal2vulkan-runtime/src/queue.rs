@@ -5,6 +5,7 @@ use crate::counters::{Counters, Gauge};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Refusal};
 use crate::fault::Recent;
+use crate::program::Program;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 
@@ -42,6 +43,9 @@ pub(crate) struct QueueInner {
     /// The device, without keeping it: a command buffer handle that outlives the device's
     /// handles holds its queue, and neither keeps the device from its teardown.
     core: Weak<Core>,
+    /// The program of the handle it was made through: what its command buffers' draws and dispatches
+    /// may reach through a handle (`crate::program`).
+    pub(crate) program: Arc<Program>,
     /// Its number on the device: the device's queues are numbered from 1 in the order made.
     pub(crate) number: u64,
     /// Its last command buffers committed, for a lost device's fault report.
@@ -105,6 +109,7 @@ impl Device {
                 retired: AtomicU64::new(0),
                 counters: core.counters.clone(),
                 core: Arc::downgrade(core),
+                program: Arc::clone(self.program()),
                 number,
                 recent: Recent::default(),
                 in_line: AtomicBool::new(false),
@@ -315,7 +320,7 @@ impl QueueInner {
         let record = (live.records.pop()).map_or_else(Box::default, |record| record.0);
         drop(live);
         self.counters.rise(Gauge::CommandBuffers);
-        CommandBuffer::aside(Arc::clone(self), Device::aside(core), record)
+        CommandBuffer::aside(Arc::clone(self), Device::aside(core, &self.program), record)
     }
 
     /// A command buffer of the queue retired, or was dropped uncommitted: its place goes back,

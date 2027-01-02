@@ -15,7 +15,8 @@
 //! one without, took 130% and 38% more GPU time than its plain pipeline on an RTX 2080, where this
 //! takes the plain pipeline's (docs/runtime/TEXTURE-GAPS.md).
 
-use crate::counters::{Counters, Gauge, Metric};
+use crate::counters::{Counters, Metric};
+use crate::program::{Lives, Program};
 use crate::ring::{Placed, Reserved};
 
 /// The most words of an indirect command: `VkDrawIndexedIndirectCommand`'s.
@@ -76,11 +77,10 @@ impl Either {
     }
 }
 
-/// Before a segment is submitted, that recorded `calls`: where a texture buffer held as words
-/// lives on the device ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)),
-/// each runs its words twin, else its plain pipeline, as recorded.
-pub(crate) fn settle(counters: &Counters, calls: &[Either]) {
-    if calls.is_empty() || counters.live(Gauge::WordTextureBuffers) == 0 {
+/// Before a segment of a queue of `program` is submitted, that recorded `calls`: where a texture
+/// buffer held as words lives in the program ([`Lives::WordBuffer`]), each runs its words twin, else its plain pipeline, as recorded.
+pub(crate) fn settle(counters: &Counters, program: &Program, calls: &[Either]) {
+    if calls.is_empty() || program.live(Lives::WordBuffer) == 0 {
         return;
     }
     for call in calls {

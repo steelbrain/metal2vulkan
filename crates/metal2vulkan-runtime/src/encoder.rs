@@ -30,6 +30,7 @@ use crate::pipeline::{
     address_word, Compiled, ComputePipelineState, Field, FieldValue, Form, Interface, Kernel, Need,
     Place, SlotUse, VariantRefusal, WordsRun, PUSH_STAGES, SQUARE,
 };
+use crate::program::Program;
 use crate::record::Reach;
 use crate::render::TABLES;
 use crate::ring::CHUNK;
@@ -325,6 +326,9 @@ pub struct ComputeCommandEncoder {
     /// The device, borrowed from the recording's own handle in `building` with no count of its
     /// own: every use is while the encoder is open, and so while `building` holds that handle.
     core: Uncounted<Core>,
+    /// The program of the command buffer's queue, borrowed as the core is: what the encoder's
+    /// dispatches may reach through a handle (`crate::program`).
+    program: Uncounted<Program>,
     /// What the command buffer records, held while the encoder is open.
     building: Option<Box<Building>>,
     pub(crate) serial: bool,
@@ -467,8 +471,8 @@ struct DispatchFacts {
     variant: Option<Arc<Compiled>>,
     /// Where the kernel reads a 4:2:2 texture or one held in two planes, which the variant is
     /// lowered for ([`Chroma`]): its slots bound to one, found with the alignments, and whether
-    /// it may reach one through a handle while one lives on the device, which each dispatch looks
-    /// at again.
+    /// it may reach one through a handle while one lives in its queue's program, which each dispatch
+    /// looks at again.
     chroma: Chroma,
     /// An extended-range texture is at a slot the kernel samples or reads, and the variant maps no
     /// border (`Kinds::has_borders`): a sampler bound that reads one asks another. Found with the
@@ -769,12 +773,15 @@ impl ComputeCommandEncoder {
         // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
         // nothing uses the borrow after that.
         let core = unsafe { Uncounted::of(building.device.core()) };
+        // SAFETY: as above.
+        let program = unsafe { Uncounted::of(building.device.program()) };
         let kept = building.gpu_kept();
         let tables = Loan::new(kept.tables.take().unwrap_or_default());
         let parameters = Loan::new(kept.parameters.take().unwrap_or_default());
         ComputeCommandEncoder {
             command_buffer: command_buffer.clone(),
             core,
+            program,
             building: Some(building),
             serial,
             pipeline: None,
@@ -812,6 +819,7 @@ impl ComputeCommandEncoder {
             // The late encoder is one of the same command buffer.
             command_buffer: _,
             core: _,
+            program: _,
             building: _,
             // What it binds, for commands that inherit it (`bindings`).
             tables: _,
@@ -1883,7 +1891,7 @@ impl ComputeCommandEncoder {
             return Ok(());
         }
         // A kernel that may reach a 4:2:2 texture through a handle runs its content for one while
-        // one lives on the device, and so for a texture held in two planes, one of
+        // one lives in its queue's program, and so for a texture held in two planes, one of
         // `BGR10_XR_sRGB`, one of another extended-range format and, where it may write one too, a
         // padded 10-bit plane: a change of any decides the content again, but for the last
         // extended-range one's end, as a draw's does. One that may write a texture through a handle
@@ -1893,11 +1901,17 @@ impl ComputeCommandEncoder {
         // one lives.
         let handles = (interface.through_handles()).at_border(!self.facts.edgeless);
         let mut kinds = Kinds::default();
+        // Whether the content that runs asks for more than lives (`Metrics::kept_asking_runs`).
+        let mut kept = false;
         if handles.any() {
             let aliased = self.declared.alias_write.is_some();
-            kinds = Kinds::reached(&self.core.counters, handles, aliased);
-            if !kinds.reads_under(self.facts.chroma.kinds) {
-                self.facts.find_again();
+            kinds = Kinds::reached(&self.program, handles, aliased);
+            if !kinds.reads_under(self.facts.chroma.kinds, false) {
+                let asked = Chroma::handles(kinds.extended(kinds.maps() || state.extended()));
+                kept = state.serving(asked) == Some(self.facts.chroma);
+                if !kept {
+                    self.facts.find_again();
+                }
             }
         }
         // Every module of a state is the same function, with the same arguments and alignments,
@@ -2036,13 +2050,12 @@ impl ComputeCommandEncoder {
                 managed_rows |= u128::from(managed) << slot;
             }
             let reads = || self.reads_a_border(table, interface);
-            let counters = &self.core.counters;
-            let (borders, border) =
-                handles.borders(counters, codes, || codes_live(counters), reads);
+            let program = &*self.program;
+            let (borders, border) = handles.borders(program, codes, || codes_live(program), reads);
             let kinds = (kinds.srgb_planes(srgb_planes))
                 .texels(swizzled.is_some())
                 .borders(borders);
-            let chroma = Chroma {
+            let mut chroma = Chroma {
                 slots: [slots, 0],
                 planes: [planes, 0],
                 kinds: match slots & planes {
@@ -2054,7 +2067,6 @@ impl ComputeCommandEncoder {
                     }
                 },
             };
-            self.facts.chroma = chroma;
             self.facts.borderless = codes && !borders;
             self.facts.edgeless = !border;
             // The variant of those slots and of the buffers bound at a multiple of 4 below their
@@ -2075,6 +2087,16 @@ impl ComputeCommandEncoder {
             // The texture slots that take their textures' rows, which the content lowered for
             // texture rows reads, writes and sizes.
             let rows = self.rows_slots(interface);
+            // Alone with what a handle reaches, a content the state holds already may serve.
+            let alone = (words, rows) == (0, 0) && first.is_none() && commands.is_none();
+            if let Some(held) = (alone && handles.any())
+                .then(|| state.serving(chroma))
+                .flatten()
+            {
+                kept = held != chroma;
+                chroma = held;
+            }
+            self.facts.chroma = chroma;
             let made_for = MadeFor {
                 words,
                 aliases: Aliases {
@@ -2084,7 +2106,7 @@ impl ComputeCommandEncoder {
                 records: commands.is_some(),
                 ..MadeFor::of(chroma)
             };
-            let other = chroma.any() || extended != state.extended();
+            let other = chroma != Chroma::own(state.extended());
             let lowered = first.is_some() || words != 0 || other || rows != 0;
             self.facts.variant = match lowered || commands.is_some() {
                 false => None,
@@ -2103,7 +2125,7 @@ impl ComputeCommandEncoder {
                             }));
                         }
                         if let Some(pixel_format) = (kinds.padded())
-                            .then(|| live_padded_plane(&self.core.counters))
+                            .then(|| live_padded_plane(&self.program))
                             .flatten()
                         {
                             return Err(crate::texture::unconverted(pixel_format));
@@ -2214,6 +2236,9 @@ impl ComputeCommandEncoder {
             recording(&mut self.building).count(Metric::DispatchesWithoutEffects);
             return Ok(());
         }
+        if kept {
+            recording(&mut self.building).count(Metric::KeptAskingRuns);
+        }
         // A dispatch of a content lowered for a 4:2:2 texture, or for one held in two planes.
         if variant.is_some() && self.facts.chroma.four_two_two() {
             recording(&mut self.building).count(Metric::ChromaLaunches);
@@ -2276,7 +2301,7 @@ impl ComputeCommandEncoder {
         }
         // The module's words twin where a texture buffer held as words is bound where it reaches
         // one, and both where only a heap may come to hold one and the grid is stated.
-        let run = kernel.binds_words(core, self.heaps, |slot| {
+        let run = kernel.binds_words(&self.program, self.heaps, |slot| {
             table.texture(slot).is_some_and(|t| t.held_as_words())
         });
         let words = run.twin(direct.is_some());

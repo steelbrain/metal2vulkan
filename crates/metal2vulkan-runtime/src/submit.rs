@@ -3766,7 +3766,7 @@ impl WorkState {
         }
         // Each call recorded with two pipelines is left the one to run, as late as this for a
         // texture made while the segment waited (`crate::either`).
-        either::settle(counters, &segment.either);
+        either::settle(counters, &cb.queue.program, &segment.either);
         let mut staged = stage(
             segment,
             ((seq, pending.next), pending.committed),

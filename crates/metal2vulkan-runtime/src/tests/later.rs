@@ -404,7 +404,7 @@ fn every_device_runs_a_held_part_before_it_closes() {
         let buffers = [(); 3].map(|()| arena.buffer());
         fill(&command_buffer, &buffers[0], 5);
         // As the runtime's own recordings hold a buffer: with no handle of the program's device.
-        let own = Device::aside(device.core());
+        let own = Device::aside(device.core(), device.program());
         let into = Buffer::of(Arc::clone(buffers[1].object()), own);
         leave(&command_buffer, true, move |later| {
             // The close comes meanwhile.

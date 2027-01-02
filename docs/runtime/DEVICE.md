@@ -126,6 +126,30 @@ them over this crate's items:
 - `Device::raw` gives the instance, physical device, device and queue family handles, and
   `Device::with_present_queue` runs the consumer's presents on the runtime's queue under its lock
   (see [Presenting](PRESENTING.md)). The runtime keeps owning every handle.
+- `Device::for_program` answers a handle of the device for one program: the counterpart of the
+  `MTLDevice` each process makes, for a consumer that serves many guest processes by one device. In
+  Metal a handle in an argument buffer or a resource ID names only what its own process made. Some
+  kinds of texture are read through a handle only by a content lowered for them ([Known gaps of
+  textures](TEXTURE-GAPS.md)), and a draw or dispatch runs such a content while one of the kind
+  lives in the program of its command buffer's queue, so one process's video plane has no other
+  process's states lowered, compiled and run again. What is made through the handle (textures, views
+  and texture buffers, those of its buffers and heaps among them, samplers and queues) is the
+  program's, and clones of the handle are one program. It is the same device in every other respect:
+  indices, addresses, memory, the maps of contents and the counters are shared. What is made
+  through the device's own handle counts for every program, and its queues look at every program's
+  textures: a consumer that calls neither this nor `for_host` has one program.
+- `Device::for_host` answers the handle for the consumer's own objects, which no guest's handle
+  names, such as a cache's textures, and for storage that programs share: they count for no program
+  that took none of them (below). A function that reaches one through a handle, not at a slot, in
+  such a program reads it right only where its kind asks no content.
+- `Buffer::in_program` and `Texture::in_program` answer the same object for another program of the
+  device: a texture or a view made through the answer belongs to the program that makes it, as the
+  texture a process makes over an `IOSurface` is its own. `Texture::in_program` is the counterpart
+  of `newSharedTextureWithHandle:`: the texture itself, a `GBGR422` one of which Metal makes no view
+  among them, counts for the program that took it too, whose functions read it right through its
+  resource ID, until the texture's last handle is gone. A texture bound at a slot is read right
+  whoever made it. Equal states of two programs share one content, and a state may run in any
+  program's queues.
 - `Device::has_unified_memory` is true where Vulkan's device type is integrated or CPU.
 - `Device::programmable_sample_positions_supported` answers `programmableSamplePositionsSupported`:
   true where the device lists `VK_EXT_sample_locations` with locations at every sample count above

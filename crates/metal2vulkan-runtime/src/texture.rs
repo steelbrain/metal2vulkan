@@ -67,6 +67,7 @@ use crate::memory::{self, Block, BlockId, MemoryClass, Own, Took};
 use crate::over::{Reached, Span, TexelBox};
 use crate::pass::moved;
 use crate::places::{Fits, Place, IMAGE_UNIT};
+use crate::program::{Lent, Lives, Program};
 use crate::reaper::{Free, Job};
 use crate::replaces::{Names, Replace};
 use crate::rows_ahead::{Read, RowsAhead};
@@ -263,6 +264,8 @@ pub(crate) struct TextureInner {
     /// The list that keeps it (`crate::kept`).
     kept_by: crate::kept::KeptBy,
     core: Arc<Core>,
+    /// Whose it is: that of the handle it was made through, a view's its maker's (`crate::program`).
+    program: Arc<Program>,
     descriptor: TextureDescriptor,
     /// What holds its texels: its image, or a texture buffer's view of its buffer's bytes.
     body: Body,
@@ -319,6 +322,9 @@ pub(crate) struct TextureInner {
     /// Whether an encoder declared a read of it, where shaders are not made to read it
     /// ([`TextureInner::note_declared_read`]).
     declared: AtomicBool,
+    /// The programs that took a handle of it beside its own ([`Texture::in_program`]), one for each:
+    /// those gone leave it as the next takes one.
+    lent: Mutex<Vec<Lent>>,
     /// The image views render passes rendered into, one for each level, first layer and layer
     /// count of the image a pass rendered into (`Texture::attachment`), kept until the texture is
     /// gone or, past [`attachment_bound`], evicted while idle ([`AttachmentViews`]).
@@ -341,7 +347,7 @@ pub(crate) struct TextureInner {
     read_levels: Made<LevelRun>,
     /// Whether its index's element of set 2 is its second plane, a texture of a format Metal holds
     /// in two planes, which only the functions the runtime lowers for it read
-    /// ([`TextureObject::two_plane`], [`Gauge::TwoPlaneTextures`]).
+    /// ([`TextureObject::two_plane`], [`Lives::TwoPlane`]).
     two_plane: bool,
     /// Whether the device converts a clear of its pixel format, a view's own
     /// (`metal::format::clear_converted`), decided at its making: a render pass's `Clear` of it
@@ -2794,14 +2800,8 @@ impl Drop for TextureInner {
             let views = attachments.drain(..).map(|a| a.view).collect();
             core.reaper.give(Job::Free(Free::AttachmentViews(views)));
         }
-        if self.view.is_none() && self.emulation == FormatEmulation::ChromaPairs {
-            core.counters.fall_asking(Gauge::ChromaTextures);
-        }
-        for gauge in self.counted_kinds().chain(self.padded_gauge()) {
-            core.counters.fall_asking(gauge);
-        }
-        if self.texel_swizzle().is_some() {
-            core.counters.fall_asking(Gauge::SwizzledTextureBuffers);
+        for kind in self.lives() {
+            (self.program).fall(&core.counters, kind);
         }
         // Its buffer keeps its image for a copy back.
         let mut kept = false;
@@ -2866,9 +2866,6 @@ impl Drop for TextureInner {
         // After its elements: the view goes once nothing reaches it through them.
         if let Body::Texels(texels) = &self.body {
             core.pool.release(core, Free::TexelView(texels.view));
-            if texels.words {
-                core.counters.fall(Gauge::WordTextureBuffers);
-            }
         }
         if let Some(view) = stencil {
             core.pool.release(core, Free::SideView(view));
@@ -3793,14 +3790,15 @@ impl Device {
             }
             None => None,
         };
-        // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
+        // A 4:2:2 texture counts live while it lives ([`Lives::Chroma`]).
         if plan.emulation == FormatEmulation::ChromaPairs {
-            core.counters.rise_asking(Gauge::ChromaTextures);
+            (self.program()).rise(&core.counters, Lives::Chroma);
         }
         let clear_converted = formats::clear_converted(d.pixel_format);
         let inner = TextureInner {
             kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
+            program: Arc::clone(self.program()),
             descriptor: d,
             body: Body::Image(image),
             format: plan.format,
@@ -3821,6 +3819,7 @@ impl Device {
             emulation: plan.emulation,
             unasked: None,
             declared: AtomicBool::new(false),
+            lent: Mutex::default(),
             attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
@@ -4447,16 +4446,16 @@ impl Device {
             None => None,
         };
         let views_usage = plan.own_views(image.usage);
-        // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
+        // A 4:2:2 texture counts live while it lives ([`Lives::Chroma`]).
         if plan.emulation == FormatEmulation::ChromaPairs {
-            core.counters.rise_asking(Gauge::ChromaTextures);
+            (self.program()).rise(&core.counters, Lives::Chroma);
         }
-        // So does one whose second plane is its element of set 2 ([`Gauge::TwoPlaneTextures`]),
+        // So does one whose second plane is its element of set 2 ([`Lives::TwoPlane`]),
         // where shaders are made to read it; another counts from the first read an encoder
         // declares of it ([`TextureInner::note_declared_read`]).
         let two_plane = index.is_some() && plane.is_some() && (plan.read || unasked.is_some());
         if two_plane && unasked.is_none() {
-            core.counters.rise_asking(Gauge::TwoPlaneTextures);
+            (self.program()).rise(&core.counters, Lives::TwoPlane);
         }
         // A two-plane YCbCr texture answers its own descriptor and word, and its writes' form; its
         // copy unit is its luma plane's, which every copy of its bytes moves
@@ -4474,6 +4473,7 @@ impl Device {
         let mut inner = TextureInner {
             kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
+            program: Arc::clone(self.program()),
             descriptor,
             body: Body::Image(image),
             format: plan.format,
@@ -4494,6 +4494,7 @@ impl Device {
             emulation: plan.emulation,
             unasked,
             declared: AtomicBool::new(false),
+            lent: Mutex::default(),
             attachments: AttachmentViews::default(),
             shadow,
             levels: Made::default(),
@@ -9608,19 +9609,19 @@ impl TextureInner {
     }
 }
 
-/// The padded 10-bit formats, each with the gauge of its live textures that a handle may name.
-const PADDED_PLANES: [(PixelFormat, Gauge); 2] = [
-    (PixelFormat::R10UnormX6, Gauge::R10X6Textures),
-    (PixelFormat::RG10UnormX12, Gauge::Rg10X12Textures),
+/// The padded 10-bit formats, each with the kind a handle's textures of it count as.
+const PADDED_PLANES: [(PixelFormat, Lives); 2] = [
+    (PixelFormat::R10UnormX6, Lives::R10X6),
+    (PixelFormat::RG10UnormX12, Lives::Rg10X12),
 ];
 
-/// The first padded 10-bit format a texture of which lives on the device where a handle may name
+/// The first padded 10-bit format a texture of which lives in `program` where a handle may name
 /// it: a function that may reach it runs its content lowered under
 /// `LoweringInputs::padded_handles`, whatever made the texture resident (a declaration of this
 /// encoder or an earlier one, a heap's, a residency set, a slot).
-pub(crate) fn live_padded_plane(counters: &Counters) -> Option<PixelFormat> {
+pub(crate) fn live_padded_plane(program: &Program) -> Option<PixelFormat> {
     (PADDED_PLANES.iter())
-        .find(|&&(_, gauge)| counters.live(gauge) > 0)
+        .find(|&&(_, kind)| program.live(kind) > 0)
         .map(|&(format, _)| format)
 }
 
@@ -9726,61 +9727,98 @@ impl TextureInner {
         self.two_plane && self.emulation == FormatEmulation::ExtendedRangeUnorm
     }
 
-    /// The gauges that count it live as a texture a handle may name whose texels only a content
-    /// lowered for them reads as Metal's: held in two planes ([`Gauge::TwoPlaneTextures`]), and
-    /// there of an `_sRGB` format ([`Gauge::SrgbPlaneTextures`]) or of extended-range codes
-    /// ([`Gauge::ExtendedPlaneTextures`]), of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`
-    /// ([`Gauge::XrSrgbTextures`]) or of codes that need the map ([`Gauge::CodedTextures`]). One
+    /// Every kind it counts live as now.
+    fn lives(&self) -> impl Iterator<Item = Lives> + '_ {
+        let chroma = self.view.is_none() && self.emulation == FormatEmulation::ChromaPairs;
+        let words = matches!(&self.body, Body::Texels(texels) if texels.words);
+        let others = [
+            chroma.then_some(Lives::Chroma),
+            self.texel_swizzle().map(|_| Lives::SwizzledBuffer),
+            words.then_some(Lives::WordBuffer),
+        ];
+        (self.counted_kinds())
+            .chain(self.padded_kind())
+            .chain(others.into_iter().flatten())
+    }
+
+    /// Counts it live for `program` too, which takes a handle of it, until it is gone or the program
+    /// has: as what it counts now, and as what the first read of it an encoder declares would count
+    /// ([`note_declared_read`](Self::note_declared_read)), as the program reads it in an encoder
+    /// whose declaration may name another's handle.
+    fn lend(&self, program: &Arc<Program>) {
+        if Arc::ptr_eq(program, &self.program) {
+            return;
+        }
+        let mut kinds: Vec<Lives> = self.lives().collect();
+        for kind in self.unasked_kinds().into_iter().flatten() {
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+        }
+        if kinds.is_empty() {
+            return;
+        }
+        let mut lent = lock(&self.lent);
+        lent.retain(|lent| !lent.ended());
+        if !lent.iter().any(|lent| lent.is_to(program)) {
+            lent.extend(Lent::new(program, kinds));
+        }
+    }
+
+    /// The kinds that count it live as a texture a handle may name whose texels only a content
+    /// lowered for them reads as Metal's: held in two planes ([`Lives::TwoPlane`]), and
+    /// there of an `_sRGB` format ([`Lives::SrgbPlane`]) or of extended-range codes
+    /// ([`Lives::ExtendedPlane`]), of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`
+    /// ([`Lives::XrSrgb`]) or of codes that need the map ([`Lives::Coded`]). One
     /// shaders are made to read counts from its making. A render target they are not made to read
     /// counts from the first read an encoder declares of it
     /// ([`note_declared_read`](Self::note_declared_read)), so that while nothing reads one no
     /// other work runs, or waits for, a content lowered for it. Each until its drop.
-    fn counted_kinds(&self) -> impl Iterator<Item = Gauge> {
+    fn counted_kinds(&self) -> impl Iterator<Item = Lives> {
         let declared = (self.declared.load(Ordering::Relaxed)).then(|| self.unasked_kinds());
         let asked = self.unasked.is_none();
         let made = [
-            (asked && self.two_plane).then_some(Gauge::TwoPlaneTextures),
-            (asked && self.holds_srgb_planes()).then_some(Gauge::SrgbPlaneTextures),
-            (asked && self.holds_xr_srgb()).then_some(Gauge::XrSrgbTextures),
-            (asked && self.holds_codes()).then_some(Gauge::CodedTextures),
-            (asked && self.holds_extended_planes()).then_some(Gauge::ExtendedPlaneTextures),
+            (asked && self.two_plane).then_some(Lives::TwoPlane),
+            (asked && self.holds_srgb_planes()).then_some(Lives::SrgbPlane),
+            (asked && self.holds_xr_srgb()).then_some(Lives::XrSrgb),
+            (asked && self.holds_codes()).then_some(Lives::Coded),
+            (asked && self.holds_extended_planes()).then_some(Lives::ExtendedPlane),
         ];
         (made.into_iter())
             .chain(declared.into_iter().flatten())
             .flatten()
     }
 
-    /// The gauges that count it once a read of it is declared, where it is an extended-range render
+    /// The kinds that count it once a read of it is declared, where it is an extended-range render
     /// target shaders are not made to read but do ([`unasked`]), or one made for the views that
     /// are so; none for any other.
-    fn unasked_kinds(&self) -> [Option<Gauge>; 2] {
+    fn unasked_kinds(&self) -> [Option<Lives>; 2] {
         if self.unasked.is_none() || self.emulation != FormatEmulation::ExtendedRangeUnorm {
             return [None; 2];
         }
         match self.descriptor.pixel_format {
-            format if srgb_codes(format) => [Some(Gauge::XrSrgbTextures), None],
-            format if formats::second_plane(format).is_some() => [
-                Some(Gauge::TwoPlaneTextures),
-                Some(Gauge::ExtendedPlaneTextures),
-            ],
-            _ => [Some(Gauge::CodedTextures), None],
+            format if srgb_codes(format) => [Some(Lives::XrSrgb), None],
+            format if formats::second_plane(format).is_some() => {
+                [Some(Lives::TwoPlane), Some(Lives::ExtendedPlane)]
+            }
+            _ => [Some(Lives::Coded), None],
         }
     }
 
     /// Notes at its making, whichever call makes it, that shaders may read it as an extended-range
     /// texture: counts it live while it lives, its drop ending the count, where a handle may name
-    /// it as a padded 10-bit plane ([`padded_gauge`](Self::padded_gauge)), where it is of
-    /// `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) and where its codes need the map
-    /// ([`Gauge::CodedTextures`]): the device makes a state's content with that map while one lives
-    /// (`Core::extended`).
+    /// it as a padded 10-bit plane ([`padded_kind`](Self::padded_kind)), where it is of
+    /// `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` ([`Lives::XrSrgb`]) and where its codes need the map
+    /// ([`Lives::Coded`]): a state's content is made with that map while one lives in the state's program
+    /// (`Program::extended`).
     fn note_extended(&self) {
-        if let Some(gauge) = self.padded_gauge() {
-            self.core.counters.rise_asking(gauge);
+        if let Some(kind) = self.padded_kind() {
+            (self.program).rise(&self.core.counters, kind);
         }
-        for gauge in self.counted_kinds() {
+        for kind in self.counted_kinds() {
             // Its making counted its second plane.
-            if gauge != Gauge::TwoPlaneTextures {
-                self.core.counters.rise_asking(gauge);
+            if kind != Lives::TwoPlane {
+                (self.program).rise(&self.core.counters, kind);
             }
         }
     }
@@ -9790,15 +9828,15 @@ impl TextureInner {
     fn note_declared_read(&self) {
         let kinds = self.unasked_kinds();
         if kinds[0].is_some() && !self.declared.swap(true, Ordering::Relaxed) {
-            for gauge in kinds.into_iter().flatten() {
-                self.core.counters.rise_asking(gauge);
+            for kind in kinds.into_iter().flatten() {
+                (self.program).rise(&self.core.counters, kind);
             }
         }
     }
 
-    /// The gauge of the padded 10-bit plane it is, where shaders may reach it through its index
+    /// The kind of the padded 10-bit plane it is, where shaders may reach it through its index
     /// ([`PADDED_PLANES`]).
-    fn padded_gauge(&self) -> Option<Gauge> {
+    fn padded_kind(&self) -> Option<Lives> {
         let reached = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
         if self.index.is_none()
             || self.emulation != FormatEmulation::ExtendedRange
@@ -9808,7 +9846,7 @@ impl TextureInner {
         }
         (PADDED_PLANES.iter())
             .find(|(format, _)| *format == self.descriptor.pixel_format)
-            .map(|&(_, gauge)| gauge)
+            .map(|&(_, kind)| kind)
     }
 
     /// The block of the heap its image lies in, where it is a heap's texture: the block a
@@ -10264,6 +10302,28 @@ impl Texture {
         let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
         let length = span.min(bytes.length().saturating_sub(place.offset));
         Some((bytes, place.offset, length))
+    }
+
+    /// The texture for another program of its device ([`Device::for_program`](crate::Device::for_program),
+    /// [`Device::for_host`](crate::Device::for_host)): the counterpart of
+    /// `newSharedTextureWithHandle:`, by which a process takes a texture another made.
+    ///
+    /// The answer is a handle of the same texture, with the same
+    /// [`gpu_resource_id`](Self::gpu_resource_id). From the call on the texture counts for the
+    /// program of `device` too, whose functions read it right through its resource ID, until the
+    /// texture is gone, every handle of it dropped. A view made through the answer belongs to that
+    /// program.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for a handle of another device.
+    pub fn in_program(&self, device: &Device) -> Result<Texture, Error> {
+        if !Arc::ptr_eq(&self.inner.core, device.core()) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        self.inner.lend(device.program());
+        Ok(Texture {
+            inner: Arc::clone(&self.inner),
+            device: device.clone(),
+        })
     }
 
     /// `newTextureViewWithPixelFormat:textureType:levels:slices:`: a texture over `levels` and
@@ -11093,16 +11153,18 @@ impl Texture {
         let (core, image) = (Arc::clone(core), Arc::clone(image));
         let (id, heap, place) = (inner.id, inner.heap.clone(), inner.place.clone());
         let device = self.device.clone();
+        let program = Arc::clone(device.program());
         let finish = move |index: PlacedIndex| {
             // It counts live while it lives where its second plane is its element of set 2
-            // ([`Gauge::TwoPlaneTextures`]), as a texture's own does.
+            // ([`Lives::TwoPlane`]), as a texture's own does.
             let two_plane = index.is_some() && plane_element.is_some();
             if two_plane && unasked.is_none() {
-                core.counters.rise_asking(Gauge::TwoPlaneTextures);
+                program.rise(&core.counters, Lives::TwoPlane);
             }
             let mut view = TextureInner {
                 kept_by: crate::kept::KeptBy::default(),
                 core,
+                program,
                 descriptor: TextureDescriptor { swizzle, ..d },
                 body: Body::Image(image),
                 format: plan.format,
@@ -11138,6 +11200,7 @@ impl Texture {
                 emulation: plan.emulation,
                 unasked,
                 declared: AtomicBool::new(false),
+                lent: Mutex::default(),
                 attachments: AttachmentViews::default(),
                 shadow,
                 levels: Made::default(),
@@ -11224,8 +11287,9 @@ impl Texture {
         // it has none of its own, lowers it.
         core.counters.rise(Gauge::Textures);
         let two_plane = index.is_some();
+        let program = Arc::clone(self.device.program());
         if two_plane && inner.unasked.is_none() {
-            core.counters.rise_asking(Gauge::TwoPlaneTextures);
+            program.rise(&core.counters, Lives::TwoPlane);
         }
         let view = View {
             parent: (inner.view.as_ref())
@@ -11245,6 +11309,7 @@ impl Texture {
         };
         let mut made = TextureInner {
             kept_by: crate::kept::KeptBy::default(),
+            program,
             descriptor: TextureDescriptor { pixel_format, ..d },
             body: Body::Image(Arc::clone(image)),
             format: inner.format,
@@ -11266,6 +11331,7 @@ impl Texture {
             emulation: inner.emulation,
             unasked: inner.unasked,
             declared: AtomicBool::new(false),
+            lent: Mutex::default(),
             attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
@@ -15680,6 +15746,7 @@ impl Device {
         let inner = TextureInner {
             kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
+            program: Arc::clone(self.program()),
             descriptor: d,
             body: Body::Texels(Texels {
                 view,
@@ -15714,6 +15781,7 @@ impl Device {
             emulation: FormatEmulation::Direct,
             unasked: None,
             declared: AtomicBool::new(false),
+            lent: Mutex::default(),
             attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
@@ -15733,10 +15801,10 @@ impl Device {
             parts: PartFetches::new(vk::ComponentMapping::default()),
         };
         if form.words.is_some() {
-            core.counters.rise(Gauge::WordTextureBuffers);
+            (self.program()).rise(&core.counters, Lives::WordBuffer);
         }
         if inner.texel_swizzle().is_some() {
-            core.counters.rise_asking(Gauge::SwizzledTextureBuffers);
+            (self.program()).rise(&core.counters, Lives::SwizzledBuffer);
         }
         Ok(Texture {
             inner: Arc::new(inner),
@@ -16037,14 +16105,15 @@ impl Device {
             }
             None => None,
         };
-        // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
+        // A 4:2:2 texture counts live while it lives ([`Lives::Chroma`]).
         if plan.emulation == FormatEmulation::ChromaPairs {
-            core.counters.rise_asking(Gauge::ChromaTextures);
+            (self.program()).rise(&core.counters, Lives::Chroma);
         }
         let clear_converted = formats::clear_converted(d.pixel_format);
         let mut inner = TextureInner {
             kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
+            program: Arc::clone(self.program()),
             descriptor: d,
             body: Body::Image(image),
             format: plan.format,
@@ -16065,6 +16134,7 @@ impl Device {
             emulation: plan.emulation,
             unasked,
             declared: AtomicBool::new(false),
+            lent: Mutex::default(),
             attachments: AttachmentViews::default(),
             shadow,
             levels: Made::default(),

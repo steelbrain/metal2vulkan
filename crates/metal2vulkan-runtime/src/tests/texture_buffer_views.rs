@@ -34,7 +34,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::counters::Gauge;
+    use crate::program::Lives;
     use crate::tests::command::on_device::{
         each_device_in_both_forms, each_device_with, finished, ran, within,
     };
@@ -543,7 +543,7 @@ pub(crate) mod on_device {
             assert_eq!(translated - before, 2, "{name}: a content for each state");
             drop(swizzled);
             within("the swizzled texture buffer gone", || {
-                device.core().counters.live(Gauge::SwizzledTextureBuffers) == 0
+                device.program().live(Lives::SwizzledBuffer) == 0
             });
             let (command_buffer, color) = draw(Some(&of_the_first), None);
             finished(name, &command_buffer);

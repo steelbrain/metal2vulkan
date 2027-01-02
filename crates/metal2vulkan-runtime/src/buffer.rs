@@ -1007,6 +1007,21 @@ impl Buffer {
         self.inner.offset
     }
 
+    /// The buffer for another program of its device: a handle of the same buffer, of which a texture
+    /// made through it belongs to the program of `device`
+    /// ([`Device::for_program`](crate::Device::for_program),
+    /// [`Device::for_host`](crate::Device::for_host)), as the texture a process makes over an
+    /// `IOSurface` or a shared buffer is its own. The buffer itself is no program's: an address
+    /// reaches it from any.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for a handle of another device.
+    pub fn in_program(&self, device: &Device) -> Result<Buffer, Error> {
+        if !Arc::ptr_eq(&self.inner.core, device.core()) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        Ok(Buffer::of(Arc::clone(&self.inner), device.clone()))
+    }
+
     /// The device it was made on.
     pub(crate) fn device(&self) -> &Device {
         &self.device

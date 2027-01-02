@@ -88,7 +88,7 @@ impl ComputePipelineState {
         let mut descriptor = descriptor.clone();
         descriptor.support_indirect_command_buffers = self.support_indirect_command_buffers();
         add(&mut descriptor.kernel, functions)?;
-        compute_pipeline_state(self.inner.core(), &descriptor, sampler_ids)
+        compute_pipeline_state(self.inner.maker(), &descriptor, sampler_ids)
     }
 }
 
@@ -119,6 +119,6 @@ impl RenderPipelineState {
         if let Some(fragment) = &mut descriptor.fragment {
             add(fragment, &added.fragment_additional_binary_functions)?;
         }
-        render_state_of(self.inner.core(), &descriptor, sampler_ids)
+        render_state_of(self.inner.maker(), &descriptor, sampler_ids)
     }
 }

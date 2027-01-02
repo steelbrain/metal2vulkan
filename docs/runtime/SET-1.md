@@ -45,7 +45,8 @@ second pipeline layout, sets 0, 1 and 2 under the one layout's push range, and a
 binds set 2 once at each bind point, before its first draw or dispatch of such a pipeline. Such a
 pipeline is a state's content lowered for the textures held in two planes it reaches
 (`LoweringInputs::two_plane_slots` and `two_plane_handles`), made at the first draw or dispatch
-that binds one at a slot its functions read, or, while one lives (`Gauges::two_plane_textures`),
+that binds one at a slot its functions read, or, while one lives in its queue's program
+([`Device::for_program`](DEVICE.md#what-the-consumer-implements); `Gauges::two_plane_textures` counts every program's),
 that may reach one through a handle (`Metrics::two_plane_contents`,
 `Metrics::two_plane_launches`); a function compiled outside the runtime that would read one is
 `Gap::TwoPlaneUse` of `CompiledFunction`.

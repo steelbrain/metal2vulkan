@@ -10,6 +10,7 @@ use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::kept::Lent;
 use crate::pipeline::Compiled;
+use crate::program::{Lives, Program};
 use crate::render::{Fold, RenderCompiled};
 use crate::sampler::SamplerState;
 use crate::texture::{AliasForm, TextureInner, TextureObject};
@@ -78,7 +79,7 @@ impl Layered {
 }
 
 /// What a content is made for beside its state's descriptor: what a draw or a dispatch binds, the
-/// pass it draws in, and the textures alive on the device. Each field is the default for a content
+/// pass it draws in, and the textures alive in its queue's program. Each field is the default for a content
 /// made for nothing of its kind.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct MadeFor {
@@ -129,13 +130,17 @@ impl MadeFor {
 }
 
 impl KernelKey {
-    /// The key of the compute state `descriptor` makes on `core`'s device.
-    pub(crate) fn compute(core: &Core, descriptor: &crate::ComputePipelineDescriptor) -> KernelKey {
+    /// The key of the compute state `descriptor` makes on `core`'s device for `program`.
+    pub(crate) fn compute(
+        core: &Core,
+        program: &Program,
+        descriptor: &crate::ComputePipelineDescriptor,
+    ) -> KernelKey {
         let lowers = matches!(descriptor.kernel, crate::StageSource::Function(_));
         KernelKey {
             pipeline: core.translator.compute_pipeline_key(descriptor),
             required: descriptor.required_threads_per_threadgroup,
-            made_for: MadeFor::of(Chroma::own(core.extended(lowers))),
+            made_for: MadeFor::of(Chroma::own(program.extended(lowers))),
             lowers,
         }
     }
@@ -302,7 +307,7 @@ impl Handles {
     #[inline]
     pub(crate) fn borders(
         self,
-        counters: &Counters,
+        program: &Program,
         codes: bool,
         live: impl FnOnce() -> bool,
         reads: impl FnOnce() -> bool,
@@ -310,12 +315,12 @@ impl Handles {
         let live = (self.reads && !codes || self.samplers) && live();
         let reached = codes || live && self.reads;
         let border = !reached || reads();
-        let stated = self.samplers && live && counters.live(Gauge::BorderSamplers) > 0;
+        let stated = self.samplers && live && program.live(Lives::BorderSampler) > 0;
         (reached && border || stated, border)
     }
 
-    /// The kinds of texture that live on the device of `counters` now and that functions may reach
-    /// through a handle, with the map where one whose codes need it lives, and the map of the border
+    /// The kinds of texture that live in `program` now and that functions may reach through a
+    /// handle, with the map where one whose codes need it lives, and the map of the border
     /// where [`borders`](Self::borders), of `codes` and `reads`, finds it asked, whose second answer
     /// stands beside them. `aliased` is whether the encoder declared written one stored through its
     /// storage alias. Each gauge is looked at once, and none where nothing asks
@@ -323,12 +328,12 @@ impl Handles {
     #[inline]
     pub(crate) fn kinds(
         self,
-        (counters, aliased): (&Counters, bool),
+        (program, aliased): (&Program, bool),
         codes: bool,
         reads: impl FnOnce() -> bool,
     ) -> (Kinds, bool) {
-        match codes || self.any() && Kinds::asked(counters, aliased) {
-            true => self.look((counters, aliased), codes, reads),
+        match codes || self.any() && Kinds::asked(program, aliased) {
+            true => self.look((program, aliased), codes, reads),
             false => (Kinds::default(), true),
         }
     }
@@ -339,43 +344,43 @@ impl Handles {
     #[inline(never)]
     fn look(
         self,
-        (counters, aliased): (&Counters, bool),
+        (program, aliased): (&Program, bool),
         codes: bool,
         reads: impl FnOnce() -> bool,
     ) -> (Kinds, bool) {
-        let live = |gauge| (self.reads || self.samplers) && counters.live(gauge) > 0;
-        let (coded, xr_srgb) = (live(Gauge::CodedTextures), live(Gauge::XrSrgbTextures));
-        let extended = || coded || xr_srgb || live(Gauge::ExtendedPlaneTextures);
-        let (borders, border) = self.borders(counters, codes, extended, reads);
-        let swizzled = self.texels && counters.live(Gauge::SwizzledTextureBuffers) > 0;
+        let live = |kind| (self.reads || self.samplers) && program.live(kind) > 0;
+        let (coded, xr_srgb) = (live(Lives::Coded), live(Lives::XrSrgb));
+        let extended = || coded || xr_srgb || live(Lives::ExtendedPlane);
+        let (borders, border) = self.borders(program, codes, extended, reads);
+        let swizzled = self.texels && program.live(Lives::SwizzledBuffer) > 0;
         let kinds = Kinds::default().texels(swizzled).borders(borders);
         if !(self.reads || self.writes) {
             return (kinds, border);
         }
-        let live = |gauge| self.reads && counters.live(gauge) > 0;
-        let padded = crate::texture::live_padded_plane(counters).is_some();
+        let live = |kind| self.reads && program.live(kind) > 0;
+        let padded = crate::texture::live_padded_plane(program).is_some();
         let of = Kinds::of(
-            live(Gauge::ChromaTextures),
-            live(Gauge::TwoPlaneTextures),
+            live(Lives::Chroma),
+            live(Lives::TwoPlane),
             self.reads && xr_srgb,
             padded,
         );
         let of = of
             .extended(self.reads && coded)
-            .srgb_planes(live(Gauge::SrgbPlaneTextures))
+            .srgb_planes(live(Lives::SrgbPlane))
             .stored(self.writes && aliased);
         (Kinds(of.0 | kinds.0), border)
     }
 }
 
-/// Whether an extended-range texture shaders may read lives on the device.
-pub(crate) fn codes_live(counters: &Counters) -> bool {
-    let live = |gauge| counters.live(gauge) > 0;
-    live(Gauge::CodedTextures) || live(Gauge::XrSrgbTextures) || live(Gauge::ExtendedPlaneTextures)
+/// Whether an extended-range texture shaders may read through a handle lives in `program`.
+pub(crate) fn codes_live(program: &Program) -> bool {
+    let live = |kind| program.live(kind) > 0;
+    live(Lives::Coded) || live(Lives::XrSrgb) || live(Lives::ExtendedPlane)
 }
 
-/// The kinds of texture a content's functions may reach through a handle while one lives on the
-/// device: a 4:2:2 one (`LoweringInputs::chroma_handles`), one held in two planes
+/// The kinds of texture a content's functions may reach through a handle while one lives in
+/// the program that draws: a 4:2:2 one (`LoweringInputs::chroma_handles`), one held in two planes
 /// (`LoweringInputs::two_plane_handles`), and there or at a slot one of an `_sRGB` format
 /// (`LoweringInputs::two_plane_srgb`), one of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`
 /// (`LoweringInputs::xr_srgb_handles`) and a padded 10-bit plane
@@ -386,7 +391,7 @@ pub(crate) fn codes_live(counters: &Counters) -> bool {
 /// `RGB10A8_2P_XR10`'s first plane at their other `float` texture slots and through their handles
 /// to Metal's values (`LoweringInputs::no_extended_slots` and
 /// `LoweringInputs::no_extended_handles`, where they do not): a state's own content holds the map
-/// where such a texture lives as the state is made ([`Core::extended`]), and a draw or dispatch
+/// where such a texture lives as the state is made ([`Program::extended`]), and a draw or dispatch
 /// that binds one, or that may reach one through a handle while one lives, runs a content that
 /// does. In one word, which every bind compares and every lookup of a content hashes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -432,26 +437,28 @@ impl Kinds {
     /// (`aliased`), may ask a content of its own of a function that reaches it through a handle:
     /// none does on a device without such a texture, which one look tells.
     #[inline]
-    pub(crate) fn asked(counters: &Counters, aliased: bool) -> bool {
-        aliased || counters.live(Gauge::AskingTextures) > 0
+    pub(crate) fn asked(program: &Program, aliased: bool) -> bool {
+        aliased || program.live(Lives::Asking) > 0
     }
 
     /// Those of [`Handles::kinds`] for `through`, with no texture at a slot looked at and its
     /// [`border`](Handles::border) as it was last found.
     #[inline]
-    pub(crate) fn reached(counters: &Counters, through: Handles, aliased: bool) -> Kinds {
-        (through.kinds((counters, aliased), false, || through.border)).0
+    pub(crate) fn reached(program: &Program, through: Handles, aliased: bool) -> Kinds {
+        (through.kinds((program, aliased), false, || through.border)).0
     }
 
     /// Whether a content of kinds `held` reads the textures of these kinds, reached now, as Metal
     /// does and is made for no other its functions reach through a handle; the map, the `_sRGB`
     /// planes' curve, the storage aliases' forms, the texture buffers' swizzles and the borders'
-    /// map it may hold for none, as it reads and writes every texture right.
+    /// map it may hold for none, as it reads and writes every texture right. So it does where it is
+    /// made for others too, which cost each read a question more: where `more`, it may be.
     #[inline]
-    pub(crate) fn reads_under(self, held: Kinds) -> bool {
+    pub(crate) fn reads_under(self, held: Kinds, more: bool) -> bool {
         const SPARE: u32 =
             Kinds::EXTENDED | Kinds::SRGB_PLANES | Kinds::ALIASED | Kinds::TEXELS | Kinds::BORDERS;
-        self.handles() == held.handles() && self.0 & !held.0 & SPARE == 0
+        let (ours, theirs) = (self.handles(), held.handles());
+        (ours == theirs || more && ours.0 & !theirs.0 == 0) && self.0 & !held.0 & SPARE == 0
     }
 
     /// Its kinds reached through a handle alone.
@@ -571,6 +578,20 @@ impl Chroma {
             kinds: Kinds::default().extended(extended),
             ..Chroma::default()
         }
+    }
+
+    /// The content of what functions reach through a handle alone, no texture at a slot.
+    pub(crate) fn handles(kinds: Kinds) -> Chroma {
+        Chroma {
+            kinds,
+            ..Chroma::default()
+        }
+    }
+
+    /// Whether it is of what functions reach through a handle alone ([`handles`](Self::handles)),
+    /// and of more than a state's own content may be made for ([`own`](Self::own)).
+    pub(crate) fn of_handles(self) -> bool {
+        self.any() && self.slots == [0; 2] && self.planes == [0; 2]
     }
 
     /// The content of the map of extended-range textures alone.
@@ -931,7 +952,7 @@ impl<K: Eq + Hash + Clone, V: Clone, S: Copy + Ord> Lru<K, V, S> {
 /// The contents a state keeps beside its own that it was drawn or dispatched through, each under
 /// what it was taken for (`RenderPipelineState::for_pass`, `RenderPipelineState::for_draws`,
 /// `PipelineInner::variant`): the least recently used forgotten first ([`LastUsed`]). Two hold a
-/// state's content for a texture alive on the device and its own, or for two binding shapes, in
+/// state's content for a texture alive in a program and its own, or for two binding shapes, in
 /// turn with no lookup of the device's map; what the state holds lives while it does, whatever the
 /// map forgets.
 ///

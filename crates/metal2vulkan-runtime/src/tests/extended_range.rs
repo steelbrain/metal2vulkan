@@ -43,7 +43,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::counters::Gauge;
+    use crate::program::Lives;
     use crate::tests::chroma_pairs::on_device::point;
     use crate::tests::chroma_pairs::on_device::texel_at;
     use crate::tests::command::on_device::{each_device, ran, Arena};
@@ -506,7 +506,7 @@ pub(crate) mod on_device {
     }
 
     /// A texture whose codes need the map, at texture index 1, granted here: while it lives a state
-    /// made on `device` holds the map (`Core::extended`), the translator's default lowering.
+    /// made on `device` holds the map (`Program::extended`), the translator's default lowering.
     pub(crate) fn coded(name: &str, device: &Device) -> Texture {
         (device.grant_indices(IndexClass::Texture, 1, 1))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -615,20 +615,20 @@ pub(crate) mod on_device {
 
     #[test]
     fn a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one() {
-        let live = |device: &Device| device.core().counters.live(Gauge::XrSrgbTextures);
+        let live = |device: &Device| device.program().live(Lives::XrSrgb);
         made_only_where_reached(SRGB, (&LANES_TEXEL, texel(SRGB, LANES)), live);
     }
 
     #[test]
     fn a_content_is_made_for_a_bgra10_xr_srgb_texture_only_where_a_function_reaches_one() {
-        let live = |device: &Device| device.core().counters.live(Gauge::XrSrgbTextures);
+        let live = |device: &Device| device.program().live(Lives::XrSrgb);
         let bytes = bytes_of(WIDE_SRGB, &[LANES]);
         made_only_where_reached(WIDE_SRGB, (&bytes, texel(WIDE_SRGB, LANES)), live);
     }
 
     #[test]
     fn a_content_is_made_for_a_padded_photo_plane_only_where_a_function_reaches_one() {
-        let live = |device: &Device| device.core().counters.live(Gauge::Rg10X12Textures);
+        let live = |device: &Device| device.program().live(Lives::Rg10X12);
         let texel = (LANES_TEXEL.as_slice(), padded_texel());
         made_only_where_reached(PixelFormat::RG10UnormX12, texel, live);
     }
@@ -1449,7 +1449,7 @@ pub(crate) mod on_device {
 
     /// Metal's texel of `codes` in `RGB10A8_2P_XR10` whose alpha plane holds zero: `BGR10_XR`'s
     /// color, alpha 0; lavapipe's nearest sample of it where `lavapipe` ([`lavapipe_sample`]).
-    fn two_plane_texel(codes: [u32; 4], lavapipe: bool) -> [f32; 4] {
+    pub(crate) fn two_plane_texel(codes: [u32; 4], lavapipe: bool) -> [f32; 4] {
         let mut texel = match lavapipe {
             true => lavapipe_sample(PixelFormat::BGR10XR, codes),
             false => texel(PixelFormat::BGR10XR, codes),
@@ -1465,7 +1465,7 @@ pub(crate) mod on_device {
     }
 
     /// An `RGB10A8_2P_XR10` texture of shader-read usage, `w` by `h` of `codes`, at `index`.
-    fn two_plane(
+    pub(crate) fn two_plane(
         device: &Device,
         name: &str,
         (w, h): (u32, u32),

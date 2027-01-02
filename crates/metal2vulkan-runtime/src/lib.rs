@@ -86,6 +86,7 @@ mod pipeline;
 mod pixel_format_info;
 mod places;
 mod positions;
+mod program;
 mod queue;
 mod reaching;
 mod read_ahead;

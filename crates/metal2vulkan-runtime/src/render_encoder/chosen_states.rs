@@ -187,7 +187,12 @@ impl RenderCommandEncoder {
             }
         }
         // Held behind the commit, where no handle of the program's device may be.
-        let kept = |of: &Buffer| Buffer::of(Arc::clone(of.object()), Device::aside(&core));
+        let kept = |of: &Buffer| {
+            Buffer::of(
+                Arc::clone(of.object()),
+                Device::aside(&core, of.device().program()),
+            )
+        };
         let copied = (building.chosen.iter())
             .find(|own| own.commands.is(buffer))
             .and_then(|own| own.copy.as_ref())

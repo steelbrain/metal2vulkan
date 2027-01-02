@@ -2200,7 +2200,10 @@ attributes #0 = { mustprogress nofree nounwind willreturn memory(read) }
                 let state = state(name, &device, d);
                 let compiled = &state.inner.compiled;
                 // A content has a words twin where the device holds some format as words.
-                if !compiled.binds_words(false, |_, _| true).twin(false) {
+                if !compiled
+                    .binds_words(device.program(), false, |_, _| true)
+                    .twin(false)
+                {
                     println!("texture buffer words shapes: {name}: {what}: no words twin");
                     continue;
                 }

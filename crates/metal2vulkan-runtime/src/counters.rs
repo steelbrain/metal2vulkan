@@ -901,20 +901,6 @@ struct Atomics {
     twin_runs: AtomicU64,
 }
 
-/// The gauges [`Gauge::AskingTextures`] sums: a texture one of them counted alone would be read
-/// through a handle by a content made for none of its kind.
-const ASKING: [Gauge; 9] = [
-    Gauge::ChromaTextures,
-    Gauge::TwoPlaneTextures,
-    Gauge::SrgbPlaneTextures,
-    Gauge::ExtendedPlaneTextures,
-    Gauge::XrSrgbTextures,
-    Gauge::CodedTextures,
-    Gauge::SwizzledTextureBuffers,
-    Gauge::R10X6Textures,
-    Gauge::Rg10X12Textures,
-];
-
 impl Counters {
     /// Counters at zero, for a new device.
     pub(crate) fn new() -> Counters {
@@ -1854,10 +1840,8 @@ impl Counters {
         self.atomics.twin_runs.load(Relaxed)
     }
 
-    /// One more live resource of `gauge`'s kind, none of which asks
-    /// ([`rise_asking`](Self::rise_asking)).
+    /// One more live resource of `gauge`'s kind.
     pub(crate) fn rise(&self, gauge: Gauge) {
-        debug_assert!(!ASKING.contains(&gauge), "`rise_asking` counts these");
         self.atomics.gauges[gauge].fetch_add(1, Relaxed);
     }
 
@@ -1887,24 +1871,7 @@ impl Counters {
 
     /// One fewer live resource of `gauge`'s kind.
     pub(crate) fn fall(&self, gauge: Gauge) {
-        debug_assert!(!ASKING.contains(&gauge), "`fall_asking` counts these");
         self.atomics.gauges[gauge].fetch_sub(1, Relaxed);
-    }
-
-    /// One more live texture that `gauge` counts, of a kind only a content made for it reads as
-    /// Metal does, where a function may reach it through a handle: [`Gauge::AskingTextures`]
-    /// counts it too.
-    pub(crate) fn rise_asking(&self, gauge: Gauge) {
-        debug_assert!(ASKING.contains(&gauge), "a kind that asks");
-        self.rise(Gauge::AskingTextures);
-        self.atomics.gauges[gauge].fetch_add(1, Relaxed);
-    }
-
-    /// One fewer that [`rise_asking`](Self::rise_asking) counted.
-    pub(crate) fn fall_asking(&self, gauge: Gauge) {
-        debug_assert!(ASKING.contains(&gauge), "a kind that asks");
-        self.atomics.gauges[gauge].fetch_sub(1, Relaxed);
-        self.fall(Gauge::AskingTextures);
     }
 
     /// `amount` more of `gauge`'s kind: bytes, for [`Gauge::SpilledBytes`] and the idle bytes.
@@ -2869,7 +2836,7 @@ counted! {
     /// of two reads does not apply to it.
     translation_at_encode_max_nanos: u64 = TranslationAtEncodeMaxNanos,
     /// The encoders' lookups of the device's map of contents for a content of what a pass, a
-    /// draw's or a dispatch's bindings, or the textures alive on the device ask of the state set:
+    /// draw's or a dispatch's bindings, or the textures alive in its queue's program ask of the state set:
     /// a render state's content for a pass it does not render into as made, or that fetches a 2D
     /// array attachment, and for its draws' buffers bound below their alignment, its textures
     /// written through their storage aliases, the 4:2:2 textures and those held in two planes
@@ -3020,7 +2987,7 @@ counted! {
     /// Draws and dispatches whose encoder had declared a heap (`use_heap`) in which a texture
     /// buffer held as words may be made before they run, and nothing else to run their words twin
     /// ([`Gauges::word_pipelines`]) for: no such texture buffer was bound where they reach one, and
-    /// none lived on the device ([`Gauges::word_texture_buffers`]). One that states its counts is
+    /// none lived in their queue's program ([`Gauges::word_texture_buffers`] counts every program's). One that states its counts is
     /// recorded with its plain pipeline and with the twin, two indirect commands of which its
     /// submission leaves one its counts; [`tested_word_runs`](Self::tested_word_runs) are those
     /// that ran the twin. An execution of an indirect command buffer counts as one. Added once the
@@ -3617,8 +3584,9 @@ counted! {
     textures_over_compressible_block: u64 = TexturesOverCompressibleBlock,
     /// Contents lowered for a 4:2:2 texture (`GBGR422`, `BGRG422`): a compute or render state's
     /// content made at the first dispatch or draw that binds one at a slot its functions read, or
-    /// that may reach one through a handle while one lives on the device
-    /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), each a translation
+    /// that may reach one through a handle while one lives in its queue's program
+    /// ([`Device::for_program`](crate::Device::for_program);
+    /// `LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), each a translation
     /// and its pipelines' compiles at encode, counted also in
     /// [`translations_at_encode`](Self::translations_at_encode). No Metal counterpart: Metal's
     /// functions read the format's texels directly.
@@ -3630,7 +3598,7 @@ counted! {
     /// `metal::format::plane_formats` holds as their planes and `RGB10A8_2P_XR10`), whose second
     /// plane is its element of set 2: a compute or render state's content made at the first
     /// dispatch or draw that binds one at a slot its functions read, or that may reach one through
-    /// a handle while one lives on the device (`LoweringInputs::two_plane_slots`,
+    /// a handle while one lives in its queue's program (`LoweringInputs::two_plane_slots`,
     /// `LoweringInputs::two_plane_handles`), each a translation and its pipelines' compiles at
     /// encode, counted also in [`translations_at_encode`](Self::translations_at_encode). No Metal
     /// counterpart: Metal's functions read the format's planes directly.
@@ -3638,11 +3606,18 @@ counted! {
     /// Dispatches and draws that ran a content lowered for a texture held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)). No Metal counterpart.
     two_plane_launches: u64 = TwoPlaneLaunches,
+    /// Draws and dispatches that ran a content which asks each read through a handle what kind of
+    /// texture it meets, though none of the kinds it asks for lives any more in the program of their
+    /// queue ([`Device::for_program`](crate::Device::for_program)), as the state's own pipeline was
+    /// not made: the values are Metal's, at a larger module's cost. A
+    /// [`finish_pipeline`](crate::RenderPipelineState::finish_pipeline) of the state ends it. No Metal
+    /// counterpart.
+    kept_asking_runs: u64 = KeptAskingRuns,
     /// Contents made a second time for a state made while no texture or view of `BGRA10_XR` or
     /// `BGR10_XR`, and no view of `RGB10A8_2P_XR10` without its second plane, that shaders may read
     /// lived: the state's own content reads no such texture, so its first draw or
     /// dispatch that binds one at a slot its functions sample or read as `float`, or, where they
-    /// may reach a `float` colour texture through a handle, its first while one lives, or an
+    /// may reach a `float` colour texture through a handle, its first while one lives in its queue's program, or an
     /// earlier `finish_pipeline` of it, makes one that does. Those made at a draw or dispatch are
     /// counted also in [`translations_at_encode`](Self::translations_at_encode). A state made while
     /// one lives is made with it at once and counts nothing here. No Metal counterpart: Metal's
@@ -4445,21 +4420,21 @@ counted! {
     /// freed after the `VkPipeline`s linked from it. 0 on a device without the libraries.
     libraries: u64 = Libraries,
     /// Texture buffers held as words (`metal2vulkan::metal::format::texel_buffer_form` of each
-    /// one's format and usage): while any lives, or where its encoder declared a heap, a draw or
-    /// dispatch of a stage that reaches a texture buffer through a handle runs its words twin
+    /// one's format and usage), whichever program made them: while any lives in its queue's
+    /// program, or where its encoder declared a heap, a draw or dispatch of a stage that reaches a texture buffer through a handle runs its words twin
     /// ([`word_pipelines`](Self::word_pipelines)).
     word_texture_buffers: u64 = WordTextureBuffers,
     /// Textures over a buffer that may be reached as rows of their buffer: each a texel-buffer
     /// view of its bytes at its index's texel-buffer elements, freed once the texture is gone and
     /// its work retired. No Metal counterpart.
     rows_views: u64 = RowsViews,
-    /// Textures of `GBGR422` or `BGRG422`, held as their bytes: while any lives, a draw or
-    /// dispatch of a stage that reaches a `float` colour texture through a handle
+    /// Textures of `GBGR422` or `BGRG422`, held as their bytes, whichever program made them: while any
+    /// lives in its queue's program, a draw or dispatch of a stage that reaches a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`) runs the content lowered under
     /// `LoweringInputs::chroma_handles`.
     chroma_textures: u64 = ChromaTextures,
     /// Textures of a format Metal holds in two planes, whose second plane is their element of set
-    /// 2: while any lives, a draw or dispatch of a stage that reaches a `float` colour texture
+    /// 2, whichever program made them: while any lives in its queue's program, a draw or dispatch of a stage that reaches a `float` colour texture
     /// through a handle (`PipelineInterface::handle_float_images`) runs the content lowered under
     /// `LoweringInputs::two_plane_handles`. One made with `ShaderRead` usage counts from its
     /// making, and a render target made without it from the first read an encoder declares of it
@@ -4858,57 +4833,11 @@ counted! {
     /// rest; zero once the device is dropped.
     preprocess_idle_bytes: u64 = PreprocessIdleBytes,
     ;
-    /// The textures and views of `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` that shaders may read through an index of
-    /// their own, read inside the crate alone: while any lives, a draw or dispatch of a stage
-    /// that reaches a `float` colour texture through a handle
-    /// (`PipelineInterface::handle_float_images`) runs the content lowered under
-    /// `LoweringInputs::xr_srgb_handles`.
-    () => XrSrgbTextures,
-    /// The texture buffers, and views of them, that read through a swizzle
-    /// (`TextureInner::texel_swizzle`), read inside the crate alone: while any lives, a draw or
-    /// dispatch of a stage that may read a texture buffer through a handle
-    /// (`PipelineInterface::handle_texel_reads`) runs the content lowered under
-    /// `LoweringInputs::texel_swizzles`.
-    () => SwizzledTextureBuffers,
-    /// The textures of an `_sRGB` two-plane format that shaders may read through an index of
-    /// their own, read inside the crate alone: while any lives, a draw or dispatch of a stage that
-    /// reaches a `float` colour texture through a handle runs the content lowered under
-    /// `LoweringInputs::two_plane_srgb` too.
-    () => SrgbPlaneTextures,
-    /// The textures and views whose codes a function maps to Metal's values only in a content
-    /// with the map of extended-range textures (`TextureInner::holds_codes`), read inside the
-    /// crate alone: while any lives, a draw or dispatch of a stage that reaches a `float`
-    /// colour texture through a handle runs such a content (`Kinds::maps`).
-    () => CodedTextures,
-    /// The textures and views of `RGB10A8_2P_XR10` held in two planes that shaders may read through
-    /// an index of their own, read inside the crate alone: they, [`CodedTextures`](Self::CodedTextures)
-    /// and [`XrSrgbTextures`](Self::XrSrgbTextures) are those past whose edge the device blends a
-    /// border in as a code.
-    () => ExtendedPlaneTextures,
-    /// The textures of every kind that asks a content of its own of a function that reaches one
-    /// through a handle, once for each kind: 4:2:2 ones, those held in two planes, of an `_sRGB`
-    /// format or of extended-range codes there, `XrSrgbTextures`, `CodedTextures`, the padded 10-bit
-    /// planes and the texture buffers with a swizzle. Read inside the crate alone: while none lives,
-    /// a draw or dispatch looks at none of their gauges (`Kinds::asked`).
-    () => AskingTextures,
-    /// The sampler states with an address mode that reads the border, read inside the crate alone:
-    /// while one lives beside a texture of the three kinds above, a draw or dispatch of a stage
-    /// that may sample through a handle's sampler (`PipelineInterface::handle_samplers`) runs the
-    /// content lowered under `LoweringInputs::extended_borders`.
-    () => BorderSamplers,
     /// The textures over Managed buffers' device copies in images of their own, live or
     /// released with a copy back owed (`crate::over::ManagedOvers`'s entries), read inside the
     /// crate alone: while there are none, a draw that reaches a Managed buffer looks at no
     /// buffer for one.
     () => ManagedOvers,
-    /// The `R10UnormX6` textures and views that shaders may reach through an index of their
-    /// own, read inside the crate alone (`crate::texture::live_padded_plane`): while any lives,
-    /// a draw or dispatch of a stage that reads or writes a plain 2D `float` texture through a
-    /// handle (`PipelineInterface::handle_float_images`, `handle_float_writes`) runs the
-    /// content lowered under `LoweringInputs::padded_handles`.
-    () => R10X6Textures,
-    /// As [`R10X6Textures`](Self::R10X6Textures), of `RG10UnormX12`.
-    () => Rg10X12Textures,
     /// When the oldest idle Shared allocation the idle rule weighs became idle, in nanoseconds of
     /// [`host_time`](crate::host_time), 0 where none is ([`Gauges::shared_idle_age_nanos`]).
     () => SharedIdleSince,

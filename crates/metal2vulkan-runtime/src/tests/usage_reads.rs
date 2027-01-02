@@ -49,7 +49,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::away;
-    use crate::counters::Gauge;
+    use crate::program::Lives;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, each_device_with, private_heap, ran};
     use crate::tests::draw::on_device::{
@@ -549,12 +549,8 @@ mod on_device {
             let queue = ok(device.new_command_queue(2));
             let first = tools.next.get();
             let live = || {
-                let gauges = [
-                    Gauge::TwoPlaneTextures,
-                    Gauge::XrSrgbTextures,
-                    Gauge::CodedTextures,
-                ];
-                gauges.map(|gauge| device.core().counters.live(gauge))
+                let kinds = [Lives::TwoPlane, Lives::XrSrgb, Lives::Coded];
+                kinds.map(|kind| device.program().live(kind))
             };
             let lowered = || {
                 let metrics = device.counters().metrics();

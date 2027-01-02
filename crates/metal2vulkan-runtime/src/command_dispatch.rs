@@ -616,7 +616,8 @@ impl ComputeCommandEncoder {
         // Held behind the commit, where no handle of the program's device may be.
         let held = (left.held.as_ref()).map(|(range, offset)| {
             let object = Arc::clone(range.object());
-            (Buffer::of(object, Device::aside(&core)), *offset)
+            let aside = Device::aside(&core, range.device().program());
+            (Buffer::of(object, aside), *offset)
         });
         let state = left.encoder.state.clone();
         let mut encoder = aside.compute_command_encoder(DispatchType::Serial)?;

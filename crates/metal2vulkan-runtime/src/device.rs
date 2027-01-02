@@ -28,6 +28,7 @@ use crate::pass::ResolveModes;
 use crate::pipeline::{PUSH_STAGES, VOTE_BYTES};
 use crate::places::{Fits, Places};
 use crate::positions::SamplePosition;
+use crate::program::Program;
 use crate::reaper::{self, Job, Reaper};
 use crate::record::Recorders;
 use crate::ring::Ring;
@@ -91,9 +92,13 @@ pub struct Device {
 }
 
 /// What the device's handles share: the core and the runtime's threads, which hold the core but
-/// no handle.
+/// no handle. A program's handles ([`Device::for_program`]) share one of their own.
 struct Shared {
     core: Arc<Core>,
+    /// Whose objects are made through the handles (`crate::program`).
+    program: Arc<Program>,
+    /// The device a program's handles keep, with its threads: none of the device's own.
+    of: Option<Device>,
     threads: Mutex<Threads>,
     /// The runtime's own ([`Device::aside`]), whose end is not the device's.
     aside: bool,
@@ -517,6 +522,9 @@ pub(crate) struct Core {
     pub(crate) kernels: KernelMap,
     /// The runtime's own kernels made so far (`crate::own`).
     pub(crate) own: crate::own::OwnKernels,
+    /// The counts of what is made through the device's own handles, and the programs that count it
+    /// too (`crate::program`).
+    pub(crate) everyone: Arc<Program>,
     /// The translator's decodes and specialized entries of the functions the device's pipeline
     /// states lowered, which every creation reads, so a module is decoded and a stage
     /// specialized once for the device rather than once a state. Bounded by the translator: the
@@ -1226,6 +1234,7 @@ impl Device {
             unloaded: crate::stage::Unloaded::default(),
             kernels: KernelMap::new(),
             own: crate::own::OwnKernels::default(),
+            everyone: Program::everyone(),
             entries: metal2vulkan::pipeline::StageEntries::new(),
             closed: AtomicBool::new(false),
             halt: AtomicU8::new(RUNNING),
@@ -1233,7 +1242,9 @@ impl Device {
         });
         let device = Device {
             shared: Arc::new(Shared {
+                program: Arc::clone(&core.everyone),
                 core,
+                of: None,
                 threads: Mutex::new(Threads::default()),
                 aside: false,
             }),
@@ -1876,10 +1887,12 @@ impl Device {
     /// on its own thread, which joins with no deadline; a handle a handler still holds is then
     /// freed only by the process's end.
     pub fn quiesce(&self, timeout: Duration) -> bool {
-        let threads = self.shared.take_threads();
+        // The threads are the device's own handles'.
+        let shared = &self.shared.of.as_ref().unwrap_or(self).shared;
+        let threads = shared.take_threads();
         let deadline = Instant::now().checked_add(timeout);
-        let (idle, left) = halt(&self.shared.core, threads, deadline, true);
-        self.shared.keep_threads(left);
+        let (idle, left) = halt(&shared.core, threads, deadline, true);
+        shared.keep_threads(left);
         idle
     }
 
@@ -1943,13 +1956,79 @@ impl Device {
         &self.shared.core
     }
 
+    /// Whose the objects made through the handle are.
+    pub(crate) fn program(&self) -> &Arc<Program> {
+        &self.shared.program
+    }
+
+    /// A handle of the same device whose objects are `program`'s.
+    fn of_program(&self, program: Arc<Program>) -> Device {
+        let of = self.shared.of.as_ref().unwrap_or(self);
+        Device {
+            shared: Arc::new(Shared {
+                core: Arc::clone(of.core()),
+                program,
+                of: Some(of.clone()),
+                threads: Mutex::default(),
+                aside: false,
+            }),
+        }
+    }
+
+    /// The device for one program: the counterpart of the `MTLDevice` a process makes, where the
+    /// consumer serves several processes by one device.
+    ///
+    /// The handle is the device in every respect but one: what is made through it (textures, views
+    /// of them, texture buffers, heaps and what they hold, samplers, pipeline states, and queues with
+    /// what they encode) belongs to a program of its own. In Metal a handle in an argument buffer or
+    /// a resource ID names only what its own process made. So where a draw or dispatch runs a
+    /// function that reads textures through handles, the runtime asks which kinds of texture that
+    /// take a content of their own (held in two planes, `GBGR422`, extended-range, swizzled texture
+    /// buffers and the others of [`Gauges::two_plane_textures`](crate::Gauges::two_plane_textures)'s
+    /// like) live in the program of its command buffer's queue, and lowers, compiles and runs such a
+    /// content for those alone.
+    ///
+    /// Each call makes a new program, whichever handle it is called on. Clones of the handle are one
+    /// program. A program's objects may outlive its handles. What is made through the device's own
+    /// handle, which [`Instance`] made, counts for every program, and a queue made
+    /// through it looks at every program's textures.
+    ///
+    /// A state may be used by the queues of several programs: each draw and dispatch looks at its
+    /// own queue's program. Equal states of two programs share one compiled content. A buffer or a
+    /// texture one program made is another's too through a handle of it that the other takes
+    /// ([`Buffer::in_program`](crate::Buffer::in_program),
+    /// [`Texture::in_program`](crate::Texture::in_program)): the texture counts for both, and a
+    /// texture or view made through that handle belongs to the program that makes it. A texture at a
+    /// slot is read right whoever made it. One that only another program made, which this one took no
+    /// handle of, reached through its resource ID, is not read as Metal reads it where its kind asks a
+    /// content of its own.
+    pub fn for_program(&self) -> Device {
+        self.of_program(self.shared.core.everyone.one())
+    }
+
+    /// The device for the consumer's own objects, which no program's handle names: no Metal
+    /// counterpart. What is made through it counts for no program
+    /// ([`for_program`](Self::for_program)), the device's own handle's queues included, so a cache or
+    /// a read-back texture the consumer makes has no program's states lowered again.
+    ///
+    /// It is for what no function reaches but at a slot, and for storage that programs share, each
+    /// of which takes a handle of its own of it ([`Texture::in_program`](crate::Texture::in_program)).
+    /// A function that reaches a texture made through it by an argument buffer's handle or a resource
+    /// ID, in a program that took none or of this handle's own queues, does not read it as Metal does
+    /// where its kind asks a content of its own.
+    pub fn for_host(&self) -> Device {
+        self.of_program(Program::host())
+    }
+
     /// A handle of the runtime's own, which keeps the core and not the device: for a recording that
     /// outlives its command buffer's commit (`crate::later`), as the program's last handle ends the
     /// device while one is still to be made.
-    pub(crate) fn aside(core: &Arc<Core>) -> Device {
+    pub(crate) fn aside(core: &Arc<Core>, program: &Arc<Program>) -> Device {
         Device {
             shared: Arc::new(Shared {
                 core: Arc::clone(core),
+                program: Arc::clone(program),
+                of: None,
                 threads: Mutex::default(),
                 aside: true,
             }),
@@ -2597,14 +2676,6 @@ impl Core {
         !self.capabilities.raster_order || self.has_bug(DriverBug::RasterOrderWrites)
     }
 
-    /// Whether the content of a state made now holds the map of extended-range textures
-    /// ([`Kinds::maps`](crate::kernel_map::Chroma)): while a texture that needs it lives
-    /// ([`Gauge::CodedTextures`]), and always where the state cannot be lowered again for a draw or
-    /// dispatch that may read one (not `lowers`).
-    pub(crate) fn extended(&self, lowers: bool) -> bool {
-        !lowers || self.counters.live(Gauge::CodedTextures) != 0
-    }
-
     /// The home layout of an image whose use's own layout is `wanted`: the general layout where
     /// device creation enabled unified image layouts (`floor::Capabilities::unified_layouts`),
     /// in which every use of the image is as fast as in its own (Vulkan's `unifiedImageLayouts`);
@@ -2980,7 +3051,8 @@ pub struct RawDevice<'a> {
 
 impl Drop for Shared {
     fn drop(&mut self) {
-        if self.aside {
+        // A program's last handle gives its count of the device back after this.
+        if self.aside || self.of.is_some() {
             return;
         }
         // The last handle is gone, and the teardown starts.

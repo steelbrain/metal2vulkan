@@ -305,6 +305,7 @@ mod primitive_restart;
 mod private_arena;
 mod private_overs;
 mod private_sinks;
+mod program;
 mod provoking_vertex;
 mod push_window;
 mod pushed_texture_sizes;

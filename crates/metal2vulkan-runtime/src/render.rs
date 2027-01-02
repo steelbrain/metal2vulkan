@@ -81,6 +81,7 @@ use crate::pipeline::{
     reads_second_planes, slot_usage, slot_value, texture_access, translating, writes_no_more,
     FieldValue, Numbered, WordsRun,
 };
+use crate::program::Program;
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::constexpr_notes;
@@ -189,6 +190,14 @@ pub(crate) struct RenderInner {
     /// contents for its draws in its own `taken`, so a state holds up to six contents beside its
     /// own while it lives (two for its passes, each with two for its draws).
     taken: Mutex<LastUsed<Taken, RenderPipelineState>>,
+    /// The program of the handle the state was made through (`crate::program`): what lives there
+    /// decides what the state is made for and what [`RenderPipelineState::finish_pipeline`] makes. A
+    /// draw looks at its queue's.
+    program: Arc<Program>,
+    /// The state of this state's first content for what its functions reach through a handle alone
+    /// ([`Chroma::of_handles`]), and what it is for: made once, by the first draw that needs it or
+    /// an earlier [`RenderPipelineState::finish_pipeline`], and held as long as the state.
+    asked: Made<(Kinds, RenderPipelineState)>,
     /// The state of this state's content with the map of extended-range textures
     /// (`Kinds::maps`), where its own has none: made once, by the first draw that needs it or
     /// an earlier [`RenderPipelineState::finish_pipeline`], and held as long as the state.
@@ -214,7 +223,7 @@ struct Asked {
 /// array or 3D views and whose sample positions, where the third is set, its fragment function
 /// reads at ([`RenderPipelineState::for_pass`]), a pass of formats or samples it does not name, for
 /// a state that rasterizes nothing ([`RenderPipelineState::unrasterized`]), or its draws' bindings
-/// and the textures alive on the device, as its content is made for them ([`MadeFor`],
+/// and the textures alive in their queue's program, as its content is made for them ([`MadeFor`],
 /// [`RenderPipelineState::for_draws`]).
 #[derive(PartialEq)]
 enum Taken {
@@ -791,7 +800,7 @@ pub(crate) struct Draws {
     /// Whether a function does either, asked once where the facts are found.
     pub(crate) reaches_commands: bool,
     /// Whether a function may read, sample or gather a `float` colour texture through a handle
-    /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
+    /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives in its program, a
     /// draw runs the content lowered under `LoweringInputs::chroma_handles`, and while a texture
     /// with a second plane lives, its content lowered under `LoweringInputs::two_plane_handles`,
     /// and while one of `BGR10_XR_sRGB` lives, its content lowered under
@@ -802,8 +811,8 @@ pub(crate) struct Draws {
     /// `LoweringInputs::padded_handles` while a padded 10-bit plane lives, as one that reads one so.
     pub(crate) handle_float_writes: bool,
     /// Whether a function may read a texture buffer through a handle
-    /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives on
-    /// the device, a draw runs the content lowered under `LoweringInputs::texel_swizzles`.
+    /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives in
+    /// its queue's program, a draw runs the content lowered under `LoweringInputs::texel_swizzles`.
     pub(crate) handle_texel_reads: bool,
     /// Whether a function may sample a colour texture through a sampler it reaches through a handle
     /// (`PipelineInterface::handle_samplers`): while a sampler state that reads a border lives
@@ -1086,7 +1095,7 @@ pub(crate) struct RenderCompiled {
     /// which no slot names, where the content has a words twin ([`FormSets::words`]).
     word_handles: bool,
     /// Whether a draw may reach more than its slots hold: a texture whose kind asks another content
-    /// or the words twin, through a handle, which what lives on the device and what the encoder
+    /// or the words twin, through a handle, which what lives in the draw's program and what the encoder
     /// declares may ask of the next draw though nothing bound changed ([`stands`](Self::stands));
     /// any resource past its slots; or what an earlier pass wrote, in its vertex stages.
     pub(crate) past_slots: bool,
@@ -2296,7 +2305,7 @@ impl crate::Device {
         descriptor: &RenderPipelineDescriptor,
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
-        render_state_of(self.core(), descriptor, sampler_ids)
+        render_state_of((self.core(), self.program()), descriptor, sampler_ids)
     }
 
     /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`, without reflection.
@@ -2369,14 +2378,19 @@ impl crate::Device {
         let mut compiled = compiled?;
         compiled.origin = Origin::mesh(descriptor, began);
         let made_of = (None, Some(Box::new(descriptor.clone())));
-        state_of(core, Arc::new(compiled), made_of, sampler_ids)
+        state_of(
+            (core, self.program()),
+            Arc::new(compiled),
+            made_of,
+            sampler_ids,
+        )
     }
 }
 
-/// [`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state) of `core`'s
-/// device.
+/// [`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state) of the handle of
+/// `maker`'s device and program.
 pub(crate) fn render_state_of(
-    core: &Arc<Core>,
+    maker: (&Arc<Core>, &Arc<Program>),
     descriptor: &RenderPipelineDescriptor,
     sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
 ) -> Result<RenderPipelineState, Error> {
@@ -2385,8 +2399,8 @@ pub(crate) fn render_state_of(
     // their own, holds the map of extended-range textures from the start.
     let lowers = !descriptor.support_indirect_command_buffers
         && stages().any(|stage| matches!(stage, StageSource::Function(_)));
-    let made_for = MadeFor::of(Chroma::own(core.extended(lowers)));
-    render_pipeline_state(core, descriptor, made_for, Asked::default(), sampler_ids)
+    let made_for = MadeFor::of(Chroma::own(maker.1.extended(lowers)));
+    render_pipeline_state(maker, descriptor, made_for, Asked::default(), sampler_ids)
         .map_err(|error| error.of_stages(stages()))
 }
 
@@ -2417,12 +2431,13 @@ pub(crate) fn render_state_of(
 /// [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes in
 /// [`Metrics::two_plane_contents`](crate::Metrics).
 fn render_pipeline_state(
-    core: &Arc<Core>,
+    maker: (&Arc<Core>, &Arc<Program>),
     descriptor: &RenderPipelineDescriptor,
     made_for: MadeFor,
     asked: Asked,
     sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
 ) -> Result<RenderPipelineState, Error> {
+    let core = maker.0;
     refuse(descriptor)?;
     if asked.encode {
         core.counters.count(Metric::ContentLookupsAtEncode);
@@ -2505,13 +2520,13 @@ fn render_pipeline_state(
         }
     };
     let made_of = (Some(descriptor.clone()), None);
-    state_of(core, compiled, made_of, sampler_ids)
+    state_of(maker, compiled, made_of, sampler_ids)
 }
 
 /// A state of `compiled` made of a render pipeline's descriptor or of a mesh pipeline's, its
 /// samplers numbered as `sampler_ids` answers.
 fn state_of(
-    core: &Arc<Core>,
+    (core, program): (&Arc<Core>, &Arc<Program>),
     compiled: Arc<RenderCompiled>,
     (descriptor, mesh): (
         Option<RenderPipelineDescriptor>,
@@ -2538,6 +2553,8 @@ fn state_of(
             mesh,
             folded: Default::default(),
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
+            program: Arc::clone(program),
+            asked: Made::default(),
             extended: Made::default(),
             kept_addresses: Default::default(),
         }),
@@ -4356,6 +4373,13 @@ impl RenderCompiled {
         self.of_form(inputs).plain.cells.primary.get()
     }
 
+    /// Whether its main pipeline is made, of either form, or none is made ahead of a draw
+    /// ([`finish`](Self::finish)).
+    fn is_finished(&self) -> bool {
+        let mut forms = std::iter::once(&self.own).chain(&self.bare);
+        self.object_memory.is_some() || forms.any(|form| form.plain.cells.primary.get().is_some())
+    }
+
     /// The content's sets of the own inputs form where `inputs` or where it has no other, else of
     /// the no inputs form.
     fn of_form(&self, inputs: bool) -> &FormSets {
@@ -4374,26 +4398,35 @@ impl RenderCompiled {
     /// Whether a draw with `tables` bound runs the words twin, and why: where a stage declares
     /// `SpecKey::TexelBufferWords`, a texture buffer held as words bound at a texture buffer slot
     /// a function declares, or, where one reaches a texture buffer through a handle, a live texture
-    /// buffer held as words on the device
-    /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)) or a heap the encoder
+    /// buffer held as words in `program`, the draw's queue's, or a heap the encoder
     /// declared (`heaps`), in whose memory one may be made before the draw runs, as for a dispatch
     /// (`Kernel::binds_words`). `held` answers whether a function's slot holds such a texture.
-    pub(crate) fn binds_words(&self, heaps: bool, held: impl Fn(usize, u32) -> bool) -> WordsRun {
+    pub(crate) fn binds_words(
+        &self,
+        program: &Program,
+        heaps: bool,
+        held: impl Fn(usize, u32) -> bool,
+    ) -> WordsRun {
         if self.own.words.is_none() {
             return WordsRun::Plain;
         }
         let bound = (self.draws.texel_buffers.iter()).any(|&(table, slot)| held(table, slot));
-        WordsRun::of(&self.core, bound, self.word_handles, heaps)
+        WordsRun::of(program, bound, self.word_handles, heaps)
     }
 
     /// Whether a draw through handles still runs this content, of the kinds `held`, and its plain
-    /// `VkPipeline`: what lives on the device now and a heap declared (`heaps`) ask nothing else,
-    /// with `border` as the encoder last found it ([`Handles::borders`]).
-    pub(crate) fn stands(&self, held: Kinds, border: bool, heaps: bool) -> bool {
+    /// `VkPipeline`: what lives now in `program`, the draw's queue's, and a heap declared
+    /// (`heaps`) ask nothing else, with `border` as the encoder last found it ([`Handles::borders`]).
+    pub(crate) fn stands(
+        &self,
+        program: &Program,
+        (held, border): (Kinds, bool),
+        heaps: bool,
+    ) -> bool {
         let through = self.draws.through_handles().at_border(border);
         let words = self.word_handles && self.own.words.is_some();
-        Kinds::reached(&self.core.counters, through, false).reads_under(held)
-            && WordsRun::of(&self.core, false, words, heaps) == WordsRun::Plain
+        Kinds::reached(program, through, false).reads_under(held, false)
+            && WordsRun::of(program, false, words, heaps) == WordsRun::Plain
     }
 
     /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not, by
@@ -5291,7 +5324,7 @@ impl RenderPipelineState {
             ..Asked::default()
         };
         let state = render_pipeline_state(
-            &self.inner.compiled.core,
+            self.inner.maker(),
             &descriptor,
             MadeFor::of(Chroma::own(self.extended())),
             asked,
@@ -5368,7 +5401,7 @@ impl RenderPipelineState {
                     ..Asked::default()
                 };
                 let state = render_pipeline_state(
-                    &self.inner.compiled.core,
+                    self.inner.maker(),
                     &descriptor,
                     made_for,
                     asked,
@@ -5412,7 +5445,7 @@ impl RenderPipelineState {
             ..memory.content.clone()
         };
         let made = RenderCompiled::compiled(&compiled.core, &memory.pipeline, None, false, content);
-        let state = state_of(&compiled.core, Arc::new(made?), (None, None), |_| {
+        let state = state_of(self.inner.maker(), Arc::new(made?), (None, None), |_| {
             Ok(self.inner.numbered.ids.clone())
         })?;
         let (state, _gone) = lock(&memory.made).keep(lengths, state);
@@ -5486,7 +5519,8 @@ impl RenderPipelineState {
                     true => Ok(self.inner.numbered.ids.clone()),
                     false => Err(refused()),
                 };
-            let made = render_pipeline_state(&compiled.core, descriptor, made_for, asked, numbered);
+            let made =
+                render_pipeline_state(self.inner.maker(), descriptor, made_for, asked, numbered);
             let state = match made {
                 Ok(state) => state,
                 Err(Error::Translation { error, .. }) if !passes(&error) => {
@@ -5599,6 +5633,11 @@ impl RenderPipelineState {
         if (words, aliases.any(), chroma) == (0, false, Chroma::EXTENDED) {
             return self.extended_content(true);
         }
+        if (words, aliases.any()) == (0, false) && chroma.of_handles() {
+            if let Some(state) = self.asked_content(chroma.kinds, true)? {
+                return Ok(state);
+            }
+        }
         // Every one the state took has the state's own layered colours and sample reads, and no
         // fold.
         let found = lock(&self.inner.taken).find(|taken| match taken {
@@ -5611,11 +5650,9 @@ impl RenderPipelineState {
             return Ok(state);
         }
         let made_for = MadeFor {
-            layered: self.inner.compiled.layered(),
-            placed: self.inner.compiled.content.placed,
             words,
             aliases: aliases.clone(),
-            ..MadeFor::of(chroma)
+            ..self.made_for(chroma)
         };
         let state = self.content(made_for.clone(), true)?;
         let (state, _gone) = lock(&self.inner.taken).keep(Taken::Draws(made_for), state);
@@ -5624,7 +5661,7 @@ impl RenderPipelineState {
 
     /// Whether the state's own content maps an extended-range texture's codes (`Kinds::maps`): it
     /// was made while such a texture lived, or cannot be lowered again for one
-    /// ([`Core::extended`]).
+    /// ([`Program::extended`]).
     pub(crate) fn extended(&self) -> bool {
         self.inner.compiled.content.chroma.kinds.maps()
     }
@@ -5636,15 +5673,93 @@ impl RenderPipelineState {
     ///
     /// Err: as [`for_draws`](Self::for_draws); the next caller then makes it again.
     fn extended_content(&self, encode: bool) -> Result<RenderPipelineState, Error> {
-        let state = self.inner.extended.ensure(|| {
-            let made_for = MadeFor {
-                layered: self.inner.compiled.layered(),
-                placed: self.inner.compiled.content.placed,
-                ..MadeFor::of(Chroma::EXTENDED)
-            };
-            self.content(made_for, encode)
-        });
+        let state = self
+            .inner
+            .extended
+            .ensure(|| self.content(self.made_for(Chroma::EXTENDED), encode));
         state.cloned()
+    }
+
+    /// What a content of this state for `chroma` is made for, with its own layered colours and sample
+    /// reads.
+    fn made_for(&self, chroma: Chroma) -> MadeFor {
+        MadeFor {
+            layered: self.inner.compiled.layered(),
+            placed: self.inner.compiled.content.placed,
+            ..MadeFor::of(chroma)
+        }
+    }
+
+    /// The state of this state's first content for what its functions reach through a handle alone,
+    /// made here for `kinds` where it has none, an encoder's where `encode`, a caller that finds
+    /// another thread making it waiting for that one; `None` where it is for others, and for a mesh
+    /// state, whose functions are compiled again for a swizzle alone.
+    ///
+    /// Err: as [`for_draws`](Self::for_draws); the next caller then makes it again.
+    fn asked_content(
+        &self,
+        kinds: Kinds,
+        encode: bool,
+    ) -> Result<Option<RenderPipelineState>, Error> {
+        if self.inner.descriptor.is_none() {
+            return Ok(None);
+        }
+        let (held, state) = self.inner.asked.ensure(|| {
+            let made = self.content(self.made_for(Chroma::handles(kinds)), encode)?;
+            Ok::<_, Error>((kinds, made))
+        })?;
+        Ok((*held == kinds).then(|| state.clone()))
+    }
+
+    /// The state of the content that what lives in the state's program now asks of its functions,
+    /// which reach it through a handle, and what it is for: none where the state's own reads it, and
+    /// for a state one of whose functions is not lowered again, whose draws refuse such a texture.
+    ///
+    /// Err: as [`for_draws`](Self::for_draws).
+    fn asked_now(&self) -> Result<Option<(Kinds, RenderPipelineState)>, Error> {
+        let compiled = &self.inner.compiled;
+        let profile = compiled.core.translator.profile();
+        let border = crate::sampler::constexprs_read_a_border(profile, &compiled.constexprs);
+        let through = compiled.draws.through_handles().at_border(border);
+        let reached = Kinds::reached(&self.inner.program, through, false);
+        let own = Chroma::own(self.extended());
+        if !self.lowers_every_stage() || reached.reads_under(own.kinds, false) {
+            return Ok(None);
+        }
+        let kinds = reached.extended(reached.maps() || self.extended());
+        let state = match Chroma::handles(kinds) == Chroma::EXTENDED {
+            true => self.extended_content(false)?,
+            false => match self.asked_content(kinds, false)? {
+                Some(state) => state,
+                None => self.content(self.made_for(Chroma::handles(kinds)), false)?,
+            },
+        };
+        Ok(Some((kinds, state)))
+    }
+
+    /// The state of this state's first content for what its functions reach through a handle alone,
+    /// where it is made for `wanted`.
+    pub(crate) fn asked_for(&self, wanted: Chroma) -> Option<&RenderPipelineState> {
+        let (kinds, state) = self.inner.asked.get()?;
+        (*kinds == wanted.kinds && wanted.of_handles()).then_some(state)
+    }
+
+    /// What the content is for that a draw runs in place of the one for `wanted`, made for what the
+    /// functions reach through a handle alone: one the state holds that reads the same textures as
+    /// Metal does, if for others too. In place of the state's own, only while that one's main
+    /// pipeline is not made, which the draw would else wait for.
+    pub(crate) fn serving(&self, wanted: Chroma) -> Option<Chroma> {
+        let asked = self.inner.asked.get();
+        let asked = asked.map(|&(kinds, _)| Chroma::handles(kinds));
+        let extended = (self.inner.extended.get()).map(|_| Chroma::EXTENDED);
+        if asked.is_none() && extended.is_none() {
+            return None;
+        }
+        let own = wanted == Chroma::own(self.extended());
+        if !(own || wanted.of_handles()) || own && self.inner.compiled.is_finished() {
+            return None;
+        }
+        (extended.into_iter().chain(asked)).find(|held| wanted.kinds.reads_under(held.kinds, true))
     }
 
     /// The state of this state's descriptor for `made_for` ([`for_draws`](Self::for_draws)), its
@@ -5675,13 +5790,14 @@ impl RenderPipelineState {
             }
             let mut made = made?;
             made.origin = Origin::mesh(descriptor, began);
-            return state_of(core, Arc::new(made), (None, None), numbered);
+            return state_of(self.inner.maker(), Arc::new(made), (None, None), numbered);
         };
         let asked = Asked {
             encode,
             extends: made_for.chroma.kinds.maps() && !self.extended(),
         };
-        let state = render_pipeline_state(&compiled.core, descriptor, made_for, asked, numbered)?;
+        let state =
+            render_pipeline_state(self.inner.maker(), descriptor, made_for, asked, numbered)?;
         debug_assert!(
             draws_write_no_more(&compiled.draws, &state.inner.compiled.draws),
             "a content writes more than its state answers"
@@ -5708,6 +5824,14 @@ impl RenderPipelineState {
     /// class's, its only class) and, where the descriptor's `inputPrimitiveTopology` names the
     /// line or the point class, that class's, each at the default depth clip and fill modes. Each
     /// is made where it is neither made nor being made, so a second call makes none of them again.
+    ///
+    /// A call while a texture of a kind that asks a content of its own of a function that reaches it
+    /// through a handle (held in two planes, `GBGR422`, extended-range) lives in the state's program
+    /// ([`Device::for_program`](crate::Device::for_program)), of a state whose functions do, makes
+    /// that content and its main pipelines and not the state's own, which no draw of the program
+    /// runs while the texture lives. Once it is gone the draws stay with the content made
+    /// ([`Metrics::kept_asking_runs`](crate::Metrics::kept_asking_runs)) until a later call makes the
+    /// state's own.
     ///
     /// A later call has one thing more to make. A state's content does not read a texture of
     /// `BGRA10_XR` or `BGR10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, unless
@@ -5745,11 +5869,19 @@ impl RenderPipelineState {
     /// that draw answers the driver's error where that make fails too.
     pub fn finish_pipeline(&self) -> Result<(), Error> {
         let compiled = &self.inner.compiled;
-        compiled.finish()?;
+        let asked = self.asked_now()?;
+        if let Some((_, state)) = &asked {
+            state.inner.compiled.finish()?;
+        }
+        // The commands of an indirect command buffer run the state's own content alone.
+        if asked.is_none() || compiled.indirect {
+            compiled.finish()?;
+        }
         let slots = compiled.draws.extended_slots.iter();
         let reads = compiled.draws.handle_float_images
             || (slots.zip(self.lowered_stages())).any(|(&slots, lowered)| lowered && slots != 0);
-        if self.extended() || !reads || !compiled.core.extended(true) {
+        let maps = self.extended() || asked.is_some_and(|(kinds, _)| kinds.maps());
+        if maps || !reads || !self.inner.program.extended(true) {
             return Ok(());
         }
         self.extended_content(false)?.inner.compiled.finish()
@@ -6177,6 +6309,11 @@ impl RenderPipelineState {
 }
 
 impl RenderInner {
+    /// The device and the program of a state made from this one.
+    pub(crate) fn maker(&self) -> (&Arc<Core>, &Arc<Program>) {
+        (&self.compiled.core, &self.program)
+    }
+
     /// The device core the state was made on.
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.compiled.core

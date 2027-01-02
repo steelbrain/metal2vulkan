@@ -332,6 +332,12 @@ mod on_device {
     /// [`BOUND_LEVEL_ENCODER_INSTRUCTIONS`] holds.
     const ADDRESS_LEVEL_ENCODER_INSTRUCTIONS: u64 = 6_319;
 
+    /// The same of a kernel that writes the first level by the same calls, one that may reach a
+    /// `float` texture through its handle: lavapipe's 5 357 there, plus a fiftieth, rounded up, so
+    /// that a look at the contents such a state holds, made as each dispatch decides what runs,
+    /// shows where nothing that asks one lives.
+    const ADDRESS_FIRST_LEVEL_ENCODER_INSTRUCTIONS: u64 = 5_465;
+
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`), a
     /// bar for each driver, as the driver's own calls are most of the count on some: the count
     /// measured there, plus a tenth, rounded up. Measured: the Radeon RX 550's 8 942 and the RX 7900
@@ -348,7 +354,8 @@ mod on_device {
     /// in one command buffer after one uncounted: where the kernel writes at a level the run finds,
     /// at most [`ADDRESS_LEVEL_ENCODER_INSTRUCTIONS`] on a device that reaches a kernel's buffers at
     /// their addresses and [`BOUND_LEVEL_ENCODER_INSTRUCTIONS`] on one that binds them, and where it
-    /// writes the first level by the same calls. Each count is the least of four such command buffers'. Printed, and held, in an
+    /// writes the first level by the same calls, at most [`ADDRESS_FIRST_LEVEL_ENCODER_INSTRUCTIONS`] in
+    /// the first form. Each count is the least of four such command buffers'. Printed, and held, in an
     /// optimised build where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_writes_a_handle_s_level_within_the_instruction_budget() {
@@ -402,7 +409,8 @@ mod on_device {
                 }
                 least
             });
-            let (form, bar) = if device.translator().profile().binds_kernel_buffers() {
+            let binds = device.translator().profile().binds_kernel_buffers();
+            let (form, bar) = if binds {
                 ("bound", BOUND_LEVEL_ENCODER_INSTRUCTIONS.of(&device))
             } else {
                 ("address", ADDRESS_LEVEL_ENCODER_INSTRUCTIONS)
@@ -410,14 +418,25 @@ mod on_device {
             println!(
                 "{name}: user-space instructions an encoder of one dispatch, open to end, that \
                  writes an argument buffer's texture: {} at a level the run finds in the {form} \
-                 form (the bar {bar}), {} at its first",
-                counts[0], counts[1]
+                 form (the bar {bar}), {} at its first{}",
+                counts[0],
+                counts[1],
+                match binds {
+                    true => String::new(),
+                    false => format!(" (the bar {ADDRESS_FIRST_LEVEL_ENCODER_INSTRUCTIONS})"),
+                }
             );
             crate::tests::budget::measured(name);
             assert!(
                 counts[0] <= bar,
                 "{name}: {} instructions, over the {form} form's {bar}",
                 counts[0]
+            );
+            assert!(
+                binds || counts[1] <= ADDRESS_FIRST_LEVEL_ENCODER_INSTRUCTIONS,
+                "{name}: {} instructions at the first level, over \
+                 {ADDRESS_FIRST_LEVEL_ENCODER_INSTRUCTIONS}",
+                counts[1]
             );
         });
     }

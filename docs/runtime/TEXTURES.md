@@ -101,13 +101,13 @@
   it where a texture that needs it lives as the state is made: one of `BGR10_XR` or `BGRA10_XR`, or
   a view of `RGB10A8_2P_XR10` without its second plane, that shaders may read through its index. A
   draw or dispatch that binds such a texture at a slot its functions read as `float`, or, while one
-  lives on the device, that runs a function that may reach a `float` colour texture through a
+  lives in its queue's program ([The runtime's device](DEVICE.md)), that runs a function that may reach a `float` colour texture through a
   handle, runs a content that holds the map whatever the state's own holds ([Known gaps of textures](TEXTURE-GAPS.md)). A mesh
   state, a state for indirect command buffers and a function compiled outside the runtime hold it
   from the start. A fragment function writes the codes and a pass clears to them. For linear XR a
   pass can resolve the codes, and a blend whose source the function can correct is Vulkan's blend of the codes ([Precision notes](../PRECISION-NOTES.md)). `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image, and `BGRA10_XR_sRGB`
   `BGRA10_XR`'s. A draw or dispatch that binds a texture or view of either that shaders may read at a slot its functions read, or, while one
-  lives on the device, that runs a function that may reach a `float` colour texture through a
+  lives in its queue's program, that runs a function that may reach a `float` colour texture through a
   handle, runs the state's content lowered for it (`LoweringInputs::xr_srgb_slots`,
   `xr_srgb_handles`), which takes the signed sRGB transfer after the device's sample, gather or
   read, or filters the decoded texels itself ([Known gaps of textures](TEXTURE-GAPS.md) says at which samples). What is
@@ -399,7 +399,8 @@
   `Metrics::word_pipelines_created` their makes). A draw or dispatch runs the twin
   where a texture buffer held as words is bound at a texture buffer slot a function declares, or,
   for a function that reaches a texture buffer through an argument buffer, while any texture
-  buffer held as words lives on the device (`Gauges::word_texture_buffers`). Where none does and
+  buffer held as words lives in its queue's program (`Gauges::word_texture_buffers` counts every
+  program's). Where none does and
   its encoder declared a heap with `use_heap`, in which one may be made before the draw or dispatch
   runs, it is recorded with both pipelines, two indirect commands of which its submission leaves
   one its counts: the twin's where a texture buffer held as words lives by then, else the plain

@@ -111,6 +111,7 @@ use crate::pass::{
     StandIn, StoreAction, Target, VisibilityResultType, YCbCrTarget,
 };
 use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
+use crate::program::Program;
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
     BindingStride, DepthClip, DrawBinding, DrawPlace, Draws, Fold, IdPlace, OffsetLayout,
@@ -1532,6 +1533,9 @@ pub struct RenderCommandEncoder {
     /// The device, borrowed from the recording's own handle in `building` with no count of its
     /// own: every use is while the encoder is open, and so while `building` holds that handle.
     core: Uncounted<Core>,
+    /// The program of the command buffer's queue, borrowed as the core is: what the encoder's draws
+    /// may reach through a handle (`crate::program`).
+    program: Uncounted<Program>,
     /// What the command buffer records, held while the encoder is open.
     building: Option<Box<Building>>,
     /// The checked pass, for its second barrier and to begin its rendering again.
@@ -1866,6 +1870,8 @@ impl CommandBuffer {
         // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
         // nothing uses the borrow after that, and a refused descriptor drops it with no use.
         let core = unsafe { Uncounted::of(building.device.core()) };
+        // SAFETY: as above.
+        let program = unsafe { Uncounted::of(building.device.program()) };
         let fresh_pass = building.opens_command_buffer();
         let joined = match source {
             Source::New(d) => building.rejoin(d),
@@ -1947,6 +1953,7 @@ impl CommandBuffer {
         Ok(RenderCommandEncoder {
             command_buffer: self.clone(),
             core,
+            program,
             building: Some(building),
             command,
             discard,
@@ -3104,7 +3111,7 @@ impl RenderCommandEncoder {
         let draws = &base.inner.compiled.draws;
         // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
         // `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, and whether a function may reach one of them or a padded 10-bit plane
-        // through a handle while one lives on the device: only a content
+        // through a handle while one lives in its queue's program: only a content
         // lowered for them reads its texels as Metal's, which a function the consumer compiled, or
         // a mesh state's, has none of.
         let compiled_function = || {
@@ -3166,7 +3173,7 @@ impl RenderCommandEncoder {
         // Asked where such a texture is at a slot, and of a state that may reach past its slots
         // while one that asks lives: every other draws through what its slots ask, and no sampler
         // asks it for a border.
-        let live = (&self.core.counters, self.declared.all.alias_write.is_some());
+        let live = (&**self.program, self.declared.all.alias_write.is_some());
         let past = base.inner.compiled.past_slots && Kinds::asked(live.0, live.1);
         let reached = match codes || past {
             true => {
@@ -3197,7 +3204,7 @@ impl RenderCommandEncoder {
             if reached.srgb() {
                 return Err(crate::texture::undecoded_xr_srgb(None));
             }
-            let padded = || live_padded_plane(&self.core.counters);
+            let padded = || live_padded_plane(&self.program);
             if let Some(pixel_format) = reached.padded().then(padded).flatten() {
                 return Err(crate::texture::unconverted(pixel_format));
             }
@@ -3277,6 +3284,16 @@ impl RenderCommandEncoder {
                 !binding.stride.fetches(bound, most)
             });
         let fold = Fold::new(self.fold.depth(), self.fold.viewport(), pulled);
+        // Alone with what a handle reaches, a content the state holds already may serve: the one
+        // made for the same, or one for more.
+        let alone = words == 0 && base.inner.compiled.past_slots && !aliases.any();
+        let asked = alone.then(|| base.asked_for(chroma)).flatten();
+        if alone && asked.is_none() {
+            if let Some(held) = base.serving(chroma).filter(|&held| held != chroma) {
+                chroma = held;
+                self.building().count(Metric::KeptAskingRuns);
+            }
+        }
         // Nearly every content is made for no alias, and their lists cost more to compare.
         let aliased = aliases.any() || self.aliases.any();
         if (words, chroma, fold) == (self.words, self.chroma, self.folded)
@@ -3285,13 +3302,14 @@ impl RenderCommandEncoder {
         {
             return Ok(());
         }
-        let other = chroma.any() || extended != base.extended();
-        let drawn = match (words, aliases.any(), other) {
-            (0, false, false) => base,
+        let other = chroma != Chroma::own(base.extended());
+        let drawn = match (asked, words, aliases.any(), other) {
+            // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
+            (Some(state), ..) => unsafe { self.building().lend_render_pipeline(state) },
+            (None, 0, false, false) => base,
             _ => {
                 let made = base.for_draws((words, &aliases, chroma))?;
-                // SAFETY: the encoder holds the borrow, and it ends before its command buffer
-                // commits.
+                // SAFETY: as above.
                 unsafe { self.building().lend_render_pipeline(&made) }
             }
         };
@@ -6941,7 +6959,7 @@ impl RenderCommandEncoder {
             self.changed();
         }
         // A state that may reach a 4:2:2 texture through a handle draws through its content for
-        // one while one lives on the device, and so for a texture held in two planes, one of
+        // one while one lives in its queue's program, and so for a texture held in two planes, one of
         // `BGR10_XR_sRGB`, one of another extended-range format and, where it may write one too, a
         // padded 10-bit plane: a change of any binds its content again. But the last extended-range
         // one's end leaves a content with their map, which reads every texture right, until
@@ -6952,11 +6970,13 @@ impl RenderCommandEncoder {
             let draws = &base.inner.compiled.draws;
             let through = draws.through_handles().at_border(self.border);
             let aliased = self.declared.all.alias_write.is_some();
-            if through.any()
-                && !Kinds::reached(&self.core.counters, through, aliased)
-                    .reads_under(self.chroma.kinds)
-            {
-                self.facts.held = false;
+            let reached = Kinds::reached(&self.program, through, aliased);
+            if through.any() && !reached.reads_under(self.chroma.kinds, false) {
+                let asked = Chroma::handles(reached.extended(reached.maps() || base.extended()));
+                match base.serving(asked) == Some(self.chroma) {
+                    true => recording(&mut self.building).count(Metric::KeptAskingRuns),
+                    false => self.facts.held = false,
+                }
             }
         }
         // The buffers bound, looked at again, may ask the state's content that holds some of
@@ -7102,11 +7122,15 @@ impl RenderCommandEncoder {
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
         let tables = &self.tables;
-        let run = compiled.binds_words(!self.declared.heaps.is_empty(), |table, slot| {
-            tables[table]
-                .texture(slot)
-                .is_some_and(|t| t.held_as_words())
-        });
+        let run = compiled.binds_words(
+            &self.program,
+            !self.declared.heaps.is_empty(),
+            |table, slot| {
+                tables[table]
+                    .texture(slot)
+                    .is_some_and(|t| t.held_as_words())
+            },
+        );
         // Both pipelines of a draw recorded with its words twin take the same form.
         // An execution takes the same form here and in `execution_part`, where its
         // commands' reads are not known. A direct draw knows what it reads in place.
@@ -8155,7 +8179,7 @@ impl RenderCommandEncoder {
         let lives = || {
             let through = draws.through_handles().at_border(self.border);
             let aliased = self.declared.all.alias_write.is_some();
-            Kinds::reached(&self.core.counters, through, aliased) != Kinds::default()
+            Kinds::reached(&self.program, through, aliased) != Kinds::default()
         };
         let own = state.is(base)
             && self.fold == Fold::default()
@@ -8464,6 +8488,7 @@ impl RenderCommandEncoder {
             // the rendering attaches read-only have the next draw ask all as they are set.
             command_buffer: _,
             core: _,
+            program: _,
             building: _,
             command: _,
             tables: _,
@@ -8626,7 +8651,7 @@ impl RenderCommandEncoder {
     fn handles_stand(&self) -> bool {
         let heaps = !self.declared.heaps.is_empty();
         (self.pipeline.as_ref()).is_some_and(|state| {
-            (state.inner.compiled).stands(self.chroma.kinds, self.border, heaps)
+            (state.inner.compiled).stands(&self.program, (self.chroma.kinds, self.border), heaps)
         })
     }
 
@@ -9399,11 +9424,15 @@ impl RenderCommandEncoder {
         }
         let (topology, _) = self.executed_topology(primitives.primitive_type);
         let tables = &self.tables;
-        let words = compiled.binds_words(!self.declared.heaps.is_empty(), |table, slot| {
-            tables[table]
-                .texture(slot)
-                .is_some_and(|t| t.held_as_words())
-        });
+        let words = compiled.binds_words(
+            &self.program,
+            !self.declared.heaps.is_empty(),
+            |table, slot| {
+                tables[table]
+                    .texture(slot)
+                    .is_some_and(|t| t.held_as_words())
+            },
+        );
         let raster = self.raster.drawn(true);
         let pipeline = compiled.pipeline(topology, raster, words.twin(false), self.own_inputs())?;
         let of = (&**compiled, pipeline);

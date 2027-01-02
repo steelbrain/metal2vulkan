@@ -3058,8 +3058,9 @@ pub enum ChromaPairsGap {
     /// A swizzle other than each channel from itself.
     Swizzle,
     /// A draw or dispatch binds the texture at a slot a function compiled outside the runtime
-    /// reads, or, while one lives on the device, runs such a function that may reach a `float`
-    /// colour texture through a handle: no lowering for the texture made that function.
+    /// reads, or, while one lives in its queue's program
+    /// ([`Device::for_program`](crate::Device::for_program)), runs such a function that may reach a
+    /// `float` colour texture through a handle: no lowering for the texture made that function.
     CompiledFunction,
 }
 
@@ -3069,8 +3070,9 @@ pub enum ChromaPairsGap {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TwoPlaneGap {
     /// A draw or dispatch binds the texture at a slot a function compiled outside the runtime
-    /// reads, or, while one lives on the device, runs such a function that may reach a `float`
-    /// colour texture through a handle: no lowering for the texture made that function.
+    /// reads, or, while one lives in its queue's program
+    /// ([`Device::for_program`](crate::Device::for_program)), runs such a function that may reach a
+    /// `float` colour texture through a handle: no lowering for the texture made that function.
     CompiledFunction,
     /// An `RGB10A8_2P_XR10` texture that shaders read, made with a swizzle other than each channel
     /// from itself: a function's read takes its alpha lane from the alpha plane, which the
@@ -3101,7 +3103,7 @@ pub enum TextureFormatCause {
     /// The device holds the format only in a form whose texels need a conversion in the shader
     /// that the identity domains do not make; or, of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, that a function the consumer
     /// compiled, or a mesh state's, does not: a draw or dispatch binds such a texture at a slot
-    /// that function reads, or, while one shaders may read lives on the device, runs such a
+    /// that function reads, or, while one shaders may read lives in its queue's program, runs such a
     /// function that may reach a `float` colour texture through a handle.
     Conversion,
     /// A render target the device renders only through its word (`metal::format::WordAttachment`)

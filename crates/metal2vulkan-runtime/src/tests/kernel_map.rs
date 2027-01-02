@@ -11,8 +11,9 @@
 //!   which a later state of it shares, and forgets that one once its states are gone; every gauge
 //!   reads 0 once the device is gone.
 
-use crate::counters::{Counters, Gauge};
+use crate::counters::Counters;
 use crate::kernel_map::{Handles, Kinds, Lru};
+use crate::program::{Lives, Program};
 use std::time::{Duration, Instant};
 
 /// The map filled past its cap: the least recently used goes first, a lookup is a use, and a key
@@ -55,20 +56,21 @@ fn the_map_holds_its_cap_and_forgets_the_least_recently_used() {
 #[test]
 fn a_border_at_a_slot_asks_for_nothing_a_handle_would() {
     let counters = Counters::new();
-    for gauge in [
-        Gauge::ChromaTextures,
-        Gauge::TwoPlaneTextures,
-        Gauge::SrgbPlaneTextures,
-        Gauge::XrSrgbTextures,
-        Gauge::CodedTextures,
-        Gauge::ExtendedPlaneTextures,
-        Gauge::R10X6Textures,
-        Gauge::Rg10X12Textures,
-        Gauge::SwizzledTextureBuffers,
+    let program = Program::everyone();
+    for kind in [
+        Lives::Chroma,
+        Lives::TwoPlane,
+        Lives::SrgbPlane,
+        Lives::XrSrgb,
+        Lives::Coded,
+        Lives::ExtendedPlane,
+        Lives::R10X6,
+        Lives::Rg10X12,
+        Lives::SwizzledBuffer,
+        Lives::BorderSampler,
     ] {
-        counters.rise_asking(gauge);
+        program.rise(&counters, kind);
     }
-    counters.rise(Gauge::BorderSamplers);
     let none = Handles {
         reads: false,
         writes: false,
@@ -78,7 +80,7 @@ fn a_border_at_a_slot_asks_for_nothing_a_handle_would() {
     };
     for (aliased, border) in [(false, false), (false, true), (true, false), (true, true)] {
         assert_eq!(
-            none.kinds((&counters, aliased), true, || border),
+            none.kinds((&*program, aliased), true, || border),
             (Kinds::default().borders(border), border),
             "an alias declared written {aliased}, a border read {border}"
         );
@@ -311,7 +313,9 @@ mod on_device {
             // A make whose equal landed first: the observing kernel's content kept under the
             // tiled kernel's key, which the map holds.
             let core = device.core();
-            let key = |descriptor: &ComputePipelineDescriptor| KernelKey::compute(core, descriptor);
+            let key = |descriptor: &ComputePipelineDescriptor| {
+                KernelKey::compute(core, device.program(), descriptor)
+            };
             let held = (core.kernels.find(&key(&tiled))).expect("the tiled kernel");
             let ours = (core.kernels.find(&key(&observing))).expect("the observing kernel");
             let dropped = counters.metrics().kernel_makes_dropped;

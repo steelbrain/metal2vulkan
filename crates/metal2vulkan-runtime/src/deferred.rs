@@ -124,7 +124,8 @@ impl Taken {
         let block = Arc::new(Block::new(memory, Arc::clone(&core)));
         let contents = block.memory.mapping;
         // Held behind the commit, where no handle of the program's device may be.
-        let held = Device::aside(&core).buffer(block, 0, length, contents, None, None);
+        let held = Device::aside(&core, building.device.program())
+            .buffer(block, 0, length, contents, None, None);
         let (records, base) = commands.records();
         let (into, at) = held.device_range();
         let region = vk::BufferCopy {

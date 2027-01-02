@@ -28,6 +28,7 @@ use crate::device::{lock, Core, Device};
 use crate::error::{Error, Limit};
 use crate::floor::SAMPLER_ARRAYS;
 use crate::last_used::take_idle;
+use crate::program::{Lives, Program};
 use crate::reaper::Free;
 use ash::vk;
 use metal2vulkan::bind::SamplerDescriptor;
@@ -190,6 +191,9 @@ pub(crate) struct SamplerInner {
     /// The list that keeps it (`crate::kept`).
     kept_by: crate::kept::KeptBy,
     core: Arc<Core>,
+    /// Whose it is, where it is a state, which a function of that program may name through a handle;
+    /// a variant, which none names, counts for none.
+    program: Arc<Program>,
     descriptor: SamplerDescriptor,
     index: u32,
     word: u32,
@@ -239,7 +243,7 @@ impl Drop for SamplerInner {
                 (core.pool).release(core, object);
                 core.counters.fall(Gauge::Samplers);
                 if self.reads_border() {
-                    core.counters.fall(Gauge::BorderSamplers);
+                    (self.program).fall(&core.counters, Lives::BorderSampler);
                 }
             }
             Kind::Variant => {
@@ -276,6 +280,7 @@ impl SamplerInner {
         Ok(SamplerInner {
             kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
+            program: Arc::clone(&core.everyone),
             descriptor: *descriptor,
             index,
             word: SamplerWord::of(descriptor).0,
@@ -533,6 +538,7 @@ impl Device {
             inner: Arc::new(SamplerInner {
                 kept_by: crate::kept::KeptBy::default(),
                 core: Arc::clone(core),
+                program: Arc::clone(self.program()),
                 descriptor: *descriptor,
                 index,
                 word: SamplerWord::of(descriptor).0,
@@ -545,7 +551,7 @@ impl Device {
             _device: self.clone(),
         };
         if state.inner.reads_border() {
-            core.counters.rise(Gauge::BorderSamplers);
+            (self.program()).rise(&core.counters, Lives::BorderSampler);
         }
         Ok(state)
     }

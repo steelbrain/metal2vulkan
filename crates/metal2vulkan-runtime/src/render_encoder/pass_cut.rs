@@ -181,6 +181,7 @@ impl RenderCommandEncoder {
             // result buffer and the offsets taken in it.
             command_buffer: _,
             core: _,
+            program: _,
             pass: _,
             command: _,
             discard: _,

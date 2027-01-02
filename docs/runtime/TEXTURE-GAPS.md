@@ -259,7 +259,7 @@
 - A state made while no texture whose codes need the map lives ([Textures](TEXTURES.md#textures)) has none, so it
   makes a second content, and waits for it, at its first draw or dispatch that binds
   such a texture at a slot, or, where a function of its may reach a `float` colour texture through a
-  handle, at its first while one lives, whichever texture the handle names: no draw can tell. Metal
+  handle, at its first while one lives in its queue's program, whichever texture the handle names: no draw can tell. Metal
   makes none. It is a translation and the driver's make of one pipeline, once a state. The state
   holds it for its life, and a draw that needs no map keeps the first.
   `Metrics::extended_contents` and `extended_content_nanos` count those contents and their time. A
@@ -305,10 +305,20 @@
   such a texel.
 - A function compiled outside the runtime, and a mesh state's, has no content lowered for
   `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`: a draw or dispatch that binds a texture of one that shaders may read at a slot of
-  such a function, or, while one lives on the device, that runs a state with such a function whose
+  such a function, or, while one lives in its queue's program, that runs a state with such a function whose
   functions may reach a `float` colour texture through a handle, is `Gap::TextureFormat` of the
   format, cause `Conversion`. Trigger: a guest's walk or kept stream that meets one.
-- A dispatch or draw encoded while no texture of a form below lives on the device runs its
+- A state finished while a texture of a form below lived goes on, once the last such texture is
+  gone, through the content that asks each handle what kind it meets, for as long as its own main
+  pipeline is not made: it reads every texture right, at the cost of a larger module, and no draw
+  or dispatch waits for a make (`Metrics::kept_asking_runs`). `finish_pipeline`, called again, makes
+  the main pipeline and ends it.
+- Which kinds live is counted by program ([The runtime's device](DEVICE.md)): a function that
+  reaches through a handle a texture of a form below that its program neither made nor took
+  (`Texture::in_program`) does not read it as Metal does. In Metal a handle names no other process's
+  texture. One a program took counts for it until the texture is gone, where Metal's process may
+  have released its own sooner: that program's states run the larger contents meanwhile.
+- A dispatch or draw encoded while no texture of a form below lives in its queue's program runs its
   functions' content lowered without that form, so a texture of it made after the work was encoded
   and reached by it through a handle (a heap's texture under `useHeap:`, its resource ID written
   into an argument buffer before the commit) is not read as Metal reads it. A texture bound at a
@@ -672,8 +682,8 @@
   that reads an sRGB texture buffer's codes or writes fewer than four lanes; MSL reaches
   neither.
 - A draw or dispatch whose function reaches a texture buffer through an argument buffer runs the
-  words twin where a texture buffer held as words lives on the device as it is recorded
-  (`Gauges::word_texture_buffers`) or, where its encoder declared a heap with `use_heap`, as it is
+  words twin where a texture buffer held as words lives in its queue's program as it is recorded
+  (`Gauges::word_texture_buffers` counts every program's) or, where its encoder declared a heap with `use_heap`, as it is
   submitted, every event its command buffer waits for reached. On a device that holds some format as
   words, a texture buffer held as words that is made after such a draw or dispatch is recorded and
   before it runs, in no heap the encoder declared, and that the draw or dispatch reaches through an
@@ -1198,8 +1208,8 @@
   reconstruction is the implementation's. Only a function lowered for the texture reads its texels
   as Metal's (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`): a draw or
   dispatch that binds one at a texture slot its functions read, or that runs a function that may
-  reach a `float` colour texture through a handle while one lives on the device
-  (`Gauges::chroma_textures`), runs the state's content lowered for it. That content is made at
+  reach a `float` colour texture through a handle while one lives in its queue's program
+  (`Gauges::chroma_textures` counts every program's), runs the state's content lowered for it. That content is made at
   the first such draw or dispatch, a translation and its pipelines' compiles on the encoding thread
   (`Metrics::chroma_contents`, within `Metrics::translations_at_encode`), kept in the device's map
   of contents, and run by every such draw or dispatch (`Metrics::chroma_launches`); a state never
@@ -1227,7 +1237,7 @@
   "When sampling, ClampToEdge is the only usable wrap mode". In a content lowered for handles,
   each read, sample and gather through a handle tests whether its texture is such a texture; a
   state whose functions reach textures through handles makes that content at its first draw or
-  dispatch while one lives on the device; in a consumer's session in which a camera preview opened,
+  dispatch while one lives in its queue's program; in a consumer's session in which a camera preview opened,
   0 such makes were seen. A linear or bicubic sample carries
   `PrecisionNote::BicubicFilterArithmetic`, which the texture states as its static note
   (`Texture::precision_note`). A texture of any usage is made and read, as Metal makes and reads

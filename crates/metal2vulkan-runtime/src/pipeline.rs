@@ -75,13 +75,16 @@ use crate::fault::{Held, HeldKernel, PipelinePart};
 use crate::hazard::Access;
 use crate::index_tables::IndexTable;
 use crate::kernel_map::{
-    bound_slots, under_bindings, Chroma, Handles, KernelKey, MadeFor, MEMO_ENTRIES,
+    bound_slots, under_bindings, Chroma, Handles, KernelKey, Kinds, MadeFor, MEMO_ENTRIES,
 };
 use crate::last_used::{take_idle, LastUsed};
 use crate::made::Made;
+use crate::program::{Lives, Program};
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
-use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr, Uses};
+use crate::sampler::{
+    canonical, constexpr_notes, constexprs_read_a_border, hold_constexpr, release_constexpr, Uses,
+};
 use crate::stage::{Create, Heavy};
 use crate::state_ids::{self, PipelineStateId, PipelineStateIdRefused, StateId};
 use crate::times::host_time;
@@ -102,7 +105,7 @@ use metal2vulkan::pipeline::{
 };
 use metal2vulkan::Budget;
 use std::ffi::CStr;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The stages of the layout's one push range, which every `vkCmdPushConstants` names: a
@@ -221,6 +224,14 @@ pub(crate) struct PipelineInner {
     /// `supportIndirectCommandBuffers`: held as long as the state. `None` for a kernel the consumer
     /// compiled.
     commands: Made<Option<Arc<Compiled>>>,
+    /// The program of the handle the state was made through (`crate::program`): what lives there
+    /// decides what the state is made for and what
+    /// [`ComputePipelineState::finish_pipeline`] makes. A dispatch looks at its queue's.
+    program: Arc<Program>,
+    /// The state's first content for what its kernel reaches through a handle alone
+    /// ([`Chroma::of_handles`]), and what it is for: made once, by the first dispatch that needs it
+    /// or an earlier [`ComputePipelineState::finish_pipeline`], and held as long as the state.
+    asked: Made<(Kinds, Arc<Compiled>)>,
     /// The state's content with the map of extended-range textures (`Kinds::maps`), where its
     /// own has none: made once, by the first dispatch that needs it or an earlier
     /// [`ComputePipelineState::finish_pipeline`], and held as long as the state. `None` for a
@@ -264,6 +275,8 @@ pub(crate) struct Compiled {
     /// partial-threadgroups variant ([`Compiled::ragged_key`]), made with the main pipeline, but
     /// past the stage bound, where the first `prepare_dispatch` or dispatch of one asks for it.
     ragged: Option<DispatchVariant>,
+    /// Whether [`is_finished`](Self::is_finished) found them made, which they stay.
+    finished: AtomicBool,
 }
 
 /// What Metal's compute state answers of a content beside its threads, from its whole module's
@@ -762,9 +775,10 @@ pub(crate) enum WordsRun {
 
 impl WordsRun {
     /// Of a function a texture buffer held as words is bound to (`bound`), or that reaches one
-    /// through a handle (`handles`), in an encoder that declared a heap (`heaps`).
-    pub(crate) fn of(core: &Core, bound: bool, handles: bool, heaps: bool) -> WordsRun {
-        if bound || handles && core.counters.live(Gauge::WordTextureBuffers) > 0 {
+    /// through a handle (`handles`), in an encoder of a queue of `program` that declared a heap
+    /// (`heaps`).
+    pub(crate) fn of(program: &Program, bound: bool, handles: bool, heaps: bool) -> WordsRun {
+        if bound || handles && program.live(Lives::WordBuffer) > 0 {
             WordsRun::Held
         } else if handles && heaps {
             WordsRun::Heap
@@ -1022,7 +1036,7 @@ pub(crate) struct Interface {
     /// Whether the kernel does any of the three, asked once where a dispatch's facts are found.
     pub(crate) reaches_commands: bool,
     /// Whether the kernel may read, sample or gather a `float` colour texture through a handle
-    /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
+    /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives in its program, a
     /// dispatch of it runs its content lowered under `LoweringInputs::chroma_handles`, and while
     /// a texture with a second plane lives, its content lowered under
     /// `LoweringInputs::two_plane_handles`, and while one of `BGR10_XR_sRGB` lives, its content
@@ -1033,8 +1047,8 @@ pub(crate) struct Interface {
     /// `LoweringInputs::padded_handles` while a padded 10-bit plane lives, as one that reads one so.
     pub(crate) handle_float_writes: bool,
     /// Whether the kernel may read a texture buffer through a handle
-    /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives on
-    /// the device, a dispatch runs the content lowered under `LoweringInputs::texel_swizzles`.
+    /// (`PipelineInterface::handle_texel_reads`): while one that reads through a swizzle lives in
+    /// its queue's program, a dispatch runs the content lowered under `LoweringInputs::texel_swizzles`.
     pub(crate) handle_texel_reads: bool,
     /// Whether the kernel may sample a colour texture through a sampler it reaches through a handle
     /// (`PipelineInterface::handle_samplers`): while a sampler state that reads a border lives
@@ -1570,23 +1584,24 @@ impl crate::Device {
         descriptor: &ComputePipelineDescriptor,
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<ComputePipelineState, Error> {
-        compute_pipeline_state(self.core(), descriptor, sampler_ids)
+        compute_pipeline_state((self.core(), self.program()), descriptor, sampler_ids)
     }
 }
 
-/// [`Device::new_compute_pipeline_state`](crate::Device::new_compute_pipeline_state) of `core`'s
-/// device.
+/// [`Device::new_compute_pipeline_state`](crate::Device::new_compute_pipeline_state) of the handle
+/// of `maker`'s device and program.
 pub(crate) fn compute_pipeline_state(
-    core: &Arc<Core>,
+    maker: (&Arc<Core>, &Arc<Program>),
     descriptor: &ComputePipelineDescriptor,
     sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
 ) -> Result<ComputePipelineState, Error> {
-    (state_of(core, descriptor, sampler_ids)).map_err(|error| error.of_stages([&descriptor.kernel]))
+    (state_of(maker, descriptor, sampler_ids))
+        .map_err(|error| error.of_stages([&descriptor.kernel]))
 }
 
 /// [`compute_pipeline_state`], its translator's error naming no function.
 fn state_of(
-    core: &Arc<Core>,
+    (core, program): (&Arc<Core>, &Arc<Program>),
     descriptor: &ComputePipelineDescriptor,
     sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
 ) -> Result<ComputePipelineState, Error> {
@@ -1603,7 +1618,7 @@ fn state_of(
         }
         false => descriptor,
     };
-    let key = KernelKey::compute(core, descriptor);
+    let key = KernelKey::compute(core, program, descriptor);
     let compiled = match core.kernels.find(&key) {
         Some(compiled) => compiled,
         None => {
@@ -1625,6 +1640,8 @@ fn state_of(
             source,
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
             commands: Made::default(),
+            program: Arc::clone(program),
+            asked: Made::default(),
             extended: Made::default(),
             kept_addresses: OnceLock::new(),
         }),
@@ -1902,6 +1919,7 @@ impl Compiled {
             linked: LinkedFunctions::new(),
             main: None,
             ragged: None,
+            finished: AtomicBool::new(false),
         }
     }
 }
@@ -3003,6 +3021,14 @@ impl ComputePipelineState {
     /// A state made with `supportIndirectCommandBuffers` whose kernel's private memory passes
     /// 16 KiB makes here the main pipeline of its commands too, where its descriptor holds one.
     ///
+    /// A call while a texture of a kind that asks a content of its own of a function that reaches it
+    /// through a handle lives in the state's program
+    /// ([`Device::for_program`](crate::Device::for_program)), of a state whose kernel does, makes
+    /// that content and its main pipeline and not the state's own, which no dispatch of the program
+    /// runs while the texture lives. Once it is gone the dispatches stay with the content made
+    /// ([`Metrics::kept_asking_runs`](crate::Metrics::kept_asking_runs)) until a later call, or a
+    /// dispatch that needs the state's own, makes that.
+    ///
     /// It returns at once where the pipeline is made, or another thread is making it, so a
     /// second call does not make it again. A call while a texture of `BGRA10_XR` or
     /// `BGR10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, that shaders may read
@@ -3026,7 +3052,11 @@ impl ComputePipelineState {
     /// error where that make fails too.
     pub fn finish_pipeline(&self) -> Result<(), Error> {
         let compiled = &self.inner.compiled;
-        compiled.finish()?;
+        let asked = self.inner.asked_now()?;
+        asked
+            .as_ref()
+            .map_or(compiled, |(_, asked)| asked)
+            .finish()?;
         let interface = &compiled.whole.interface;
         // The commands of a kernel with a private arena run in rounds, on pipelines no dispatch of
         // the encoder makes.
@@ -3036,7 +3066,8 @@ impl ComputePipelineState {
             }
         }
         let reads = interface.extended_slots != 0 || interface.handle_float_images;
-        if self.inner.extended() || !reads || !compiled.core.extended(true) {
+        let maps = self.inner.extended() || asked.is_some_and(|(kinds, _)| kinds.maps());
+        if maps || !reads || !self.inner.program.extended(true) {
             return Ok(());
         }
         match self.inner.extended_content(false)? {
@@ -3477,6 +3508,8 @@ impl ComputePipelineState {
                 commands: Made::default(),
                 source: None,
                 taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
+                program: Arc::clone(device.program()),
+                asked: Made::default(),
                 extended: Made::default(),
                 kept_addresses: OnceLock::new(),
             }),
@@ -3495,6 +3528,11 @@ impl ComputePipelineState {
 impl PipelineInner {
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.compiled.core
+    }
+
+    /// The device and the program of a state made from this one.
+    pub(crate) fn maker(&self) -> (&Arc<Core>, &Arc<Program>) {
+        (self.core(), &self.program)
     }
 
     /// The state's descriptor, where its kernel is a function.
@@ -3530,6 +3568,14 @@ impl PipelineInner {
         if *made_for == own {
             return self.commands_content(true).transpose();
         }
+        if made_for.chroma.of_handles() && *made_for == MadeFor::of(made_for.chroma) {
+            let kinds = made_for.chroma.kinds;
+            match self.asked_content(kinds, true) {
+                Ok(Some(compiled)) => return Some(Ok(compiled)),
+                Ok(None) => {}
+                Err(error) => return Some(Err(error)),
+            }
+        }
         let found = lock(&self.taken).find(|taken| taken == made_for);
         if let Some(compiled) = found {
             return Some(Ok(compiled));
@@ -3539,6 +3585,61 @@ impl PipelineInner {
             let (compiled, _gone) = lock(&self.taken).keep(made_for.clone(), compiled);
             compiled
         }))
+    }
+
+    /// The state's first content for what its kernel reaches through a handle alone, made here for
+    /// `kinds` where it has none, a dispatch's where `encode`, a caller that finds another thread
+    /// making it waiting for that one; `None` where it is for others. The state keeps its source.
+    ///
+    /// Err: as [`variant`](Self::variant); the next caller then makes it again.
+    fn asked_content(&self, kinds: Kinds, encode: bool) -> Result<Option<Arc<Compiled>>, Error> {
+        let (held, compiled) = self.asked.ensure(|| {
+            let made = self.content(&MadeFor::of(Chroma::handles(kinds)), encode)?;
+            Ok::<_, Error>((kinds, made.expect("a state with its source")))
+        })?;
+        Ok((*held == kinds).then(|| Arc::clone(compiled)))
+    }
+
+    /// The content that what lives in the state's program now asks of its kernel, which reaches it
+    /// through a handle, and what it is for: none where the state's own reads it.
+    ///
+    /// Err: as [`variant`](Self::variant).
+    fn asked_now(&self) -> Result<Option<(Kinds, Arc<Compiled>)>, Error> {
+        let interface = &self.compiled.whole.interface;
+        let border =
+            constexprs_read_a_border(self.core().translator.profile(), &interface.constexprs);
+        let through = interface.through_handles().at_border(border);
+        let reached = Kinds::reached(&self.program, through, false);
+        let own = Chroma::own(self.extended());
+        if self.source.is_none() || reached.reads_under(own.kinds, false) {
+            return Ok(None);
+        }
+        let kinds = reached.extended(reached.maps() || self.extended());
+        let made = match Chroma::handles(kinds) == Chroma::EXTENDED {
+            true => self.extended_content(false)?,
+            false => match self.asked_content(kinds, false)? {
+                Some(compiled) => Some(compiled),
+                None => self.content(&MadeFor::of(Chroma::handles(kinds)), false)?,
+            },
+        };
+        Ok(made.map(|made| (kinds, made)))
+    }
+
+    /// What the content is for that a dispatch runs in place of the one for `wanted`, made for what
+    /// the kernel reaches through a handle alone: one the state holds that reads the same textures as
+    /// Metal does, if for others too. In place of the state's own, only while that one's main
+    /// pipeline is not made, which the dispatch would else wait for.
+    pub(crate) fn serving(&self, wanted: Chroma) -> Option<Chroma> {
+        let asked = self.asked.get().map(|&(kinds, _)| Chroma::handles(kinds));
+        let extended = (self.extended.get()).map(|_| Chroma::EXTENDED);
+        if asked.is_none() && extended.is_none() {
+            return None;
+        }
+        let own = wanted == Chroma::own(self.extended());
+        if !(own || wanted.of_handles()) || own && self.compiled.is_finished() {
+            return None;
+        }
+        (extended.into_iter().chain(asked)).find(|held| wanted.kinds.reads_under(held.kinds, true))
     }
 
     /// The state's content for commands of an indirect command buffer: its kernel, reading what a
@@ -3557,7 +3658,7 @@ impl PipelineInner {
 
     /// Whether the state's own content maps an extended-range texture's codes (`Kinds::maps`): it
     /// was made while such a texture lived, or the consumer compiled its kernel
-    /// ([`Core::extended`]).
+    /// ([`Program::extended`]).
     pub(crate) fn extended(&self) -> bool {
         (self.source.as_ref()).is_none_or(|(_, key)| key.made_for.chroma.kinds.maps())
     }
@@ -3644,6 +3745,18 @@ impl Compiled {
             }
         }
         Ok(())
+    }
+
+    /// Whether its main pipelines, where it has them, are made.
+    fn is_finished(&self) -> bool {
+        if self.finished.load(Relaxed) {
+            return true;
+        }
+        let made = (self.ahead()).all(|(kernel, variant)| kernel.is_made(&variant));
+        if made {
+            self.finished.store(true, Relaxed);
+        }
+        made
     }
 
     /// The content's variant whose module `module` is, where it is lowered: none for its own.
@@ -4071,14 +4184,14 @@ impl Kernel {
     /// Whether a dispatch runs the words twin, and why, `held` answering whether a texture slot holds a
     /// texture buffer held as words: where the kernel declares `SpecKey::TexelBufferWords`
     /// ([`Interface::words`]), such a texture at a texture buffer slot it declares, or, where it
-    /// reaches a texture buffer through a handle, a live texture buffer held as words on the
-    /// device ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)) or a heap the
+    /// reaches a texture buffer through a handle, a live texture buffer held as words in
+    /// `program` ([`Lives::WordBuffer`]) or a heap the
     /// encoder declared (`heaps`): the handle is read as the dispatch runs, and may name one made in
     /// the heap's memory after the dispatch was encoded. A texture `use_resource` declares lives
     /// already, and the gauge counts it.
     pub(crate) fn binds_words(
         &self,
-        core: &Core,
+        program: &Program,
         heaps: bool,
         held: impl Fn(u32) -> bool,
     ) -> WordsRun {
@@ -4086,7 +4199,7 @@ impl Kernel {
             return WordsRun::Plain;
         };
         let bound = reach.slots.iter().any(|&slot| held(slot));
-        WordsRun::of(core, bound, reach.handles, heaps)
+        WordsRun::of(program, bound, reach.handles, heaps)
     }
 
     /// The ids of the kernel's specialization constants and their values for `variant`, 4 bytes

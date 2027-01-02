@@ -367,7 +367,7 @@ mod on_device {
             d.usage = TextureUsage::SHADER_READ;
             let plain = device.new_texture(&d, Some(1)).unwrap();
             let made = || device.counters().metrics().translations_at_encode;
-            let live = || live_padded_plane(&device.core().counters);
+            let live = || live_padded_plane(device.program());
             let mut buffers = Buffers::new(&device);
             let id = plain.gpu_resource_id().to_bits();
             let members = [id, id, sampler.gpu_resource_id().to_bits()];
@@ -419,7 +419,7 @@ mod on_device {
     fn a_surface_s_padded_plane_at_an_index_counts_while_it_lives() {
         each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
-            let live = || live_padded_plane(&device.core().counters);
+            let live = || live_padded_plane(device.program());
             let (mut in_place, mut wrong) = (0, Vec::new());
             for handle in ExportHandle::ALL {
                 if !exports_for(name, &device, "a surface as", handle) {

@@ -19,7 +19,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::counters::Gauge;
+    use crate::program::Lives;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, PATIENCE};
     use crate::tests::draw::on_device::{
@@ -72,7 +72,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{what}: {error}"));
                 (device.grant_indices(IndexClass::Texture, 1, 8))
                     .unwrap_or_else(|error| panic!("{what}: {error}"));
-                let holds = || device.core().extended(true);
+                let holds = || device.program().extended(true);
                 let of = |format, usage| {
                     let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
                     d.usage = usage;
@@ -163,7 +163,7 @@ mod on_device {
             assert_eq!(read(&later, "later states", &plain, PLAIN), none, "{name}");
             assert_eq!(metrics().content_lookups_at_encode, lookups, "{name}");
             drop(linear);
-            let live = device.core().counters.live(Gauge::CodedTextures);
+            let live = device.program().live(Lives::Coded);
             assert_eq!(live, 0, "{name}: none lives again");
             assert_eq!(read(&readers, "none again", &plain, PLAIN), none, "{name}");
             println!(
@@ -257,15 +257,16 @@ mod on_device {
             };
             assert_eq!(device.handles(), 1, "{name}: the test's");
             let before = counters.metrics();
+            let program = std::sync::Arc::clone(device.program());
             drop(device);
-            counters.rise_asking(Gauge::CodedTextures);
+            program.rise(&counters, Lives::Coded);
             for kernel in &kernels {
                 kernel.finish_pipeline().expect("finished");
             }
             for draw in &draws {
                 draw.finish_pipeline().expect("finished");
             }
-            counters.fall_asking(Gauge::CodedTextures);
+            program.fall(&counters, Lives::Coded);
             let after = counters.metrics();
             assert_eq!(made(&before, &after), [4, 0], "{name}: one a state");
             assert_eq!(
