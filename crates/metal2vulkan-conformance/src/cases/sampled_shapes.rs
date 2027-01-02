@@ -79,7 +79,7 @@ const MODES: [(&str, SamplerAddressMode); 6] = [
 
 /// A place a texture is sampled at.
 #[derive(Clone, Copy, Default)]
-struct Place {
+pub(super) struct Place {
     at: [f32; 4],
     layer: f32,
     lod: f32,
@@ -87,15 +87,20 @@ struct Place {
 }
 
 impl Place {
-    fn at(at: [f32; 3]) -> Self {
+    pub(super) fn at(at: [f32; 3]) -> Self {
         Self {
             at: [at[0], at[1], at[2], 0.0],
             ..Self::default()
         }
     }
 
-    fn of_layer(mut self, layer: u32) -> Self {
+    pub(super) fn of_layer(mut self, layer: u32) -> Self {
         self.layer = layer as f32;
+        self
+    }
+
+    pub(super) fn of_level(mut self, level: u32) -> Self {
+        self.lod = level as f32;
         self
     }
 
@@ -146,7 +151,7 @@ fn texture(
 }
 
 /// Emit at `name` what `fragment` returns of `texture` through `sampler` at each of `places`.
-fn shows(
+pub(super) fn shows(
     b: &mut Bench<'_>,
     name: &str,
     fragment: &str,

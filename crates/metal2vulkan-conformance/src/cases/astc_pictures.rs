@@ -81,18 +81,18 @@ const READ_LENGTH: usize = 16 * (READ_SIDE * READ_SIDE) as usize;
 /// The size of every target.
 const SCREEN: [u32; 2] = [64, 32];
 /// The bytes of a block.
-const BLOCK: u32 = AstcDecode::BLOCK_BYTES;
+pub(super) const BLOCK: u32 = AstcDecode::BLOCK_BYTES;
 
 /// A format of the family: the row's name, the format, the format whose view shares its blocks, and
 /// its footprint.
-struct Kind {
-    name: &'static str,
-    format: PixelFormat,
-    sibling: PixelFormat,
-    block: [u32; 2],
+pub(super) struct Kind {
+    pub(super) name: &'static str,
+    pub(super) format: PixelFormat,
+    pub(super) sibling: PixelFormat,
+    pub(super) block: [u32; 2],
 }
 
-const KINDS: [Kind; 3] = [
+pub(super) const KINDS: [Kind; 3] = [
     Kind {
         name: "4x4-ldr",
         format: PixelFormat::ASTC4x4LDR,
@@ -115,13 +115,19 @@ const KINDS: [Kind; 3] = [
 
 impl Kind {
     /// The blocks across and down a level of `size` texels.
-    fn across_and_down(&self, size: [u32; 2]) -> [u32; 2] {
+    pub(super) fn across_and_down(&self, size: [u32; 2]) -> [u32; 2] {
         [0, 1].map(|axis| size[axis].div_ceil(self.block[axis]))
     }
 
     /// The blocks of a level of `size` texels drawn by `seed`, each row `past` blocks of zeros longer
     /// than the level's, and the bytes of a row.
-    fn level(&self, pool: &[[u8; 16]], seed: u32, size: [u32; 2], past: u32) -> (u32, Vec<u8>) {
+    pub(super) fn level(
+        &self,
+        pool: &[[u8; 16]],
+        seed: u32,
+        size: [u32; 2],
+        past: u32,
+    ) -> (u32, Vec<u8>) {
         let [across, down] = self.across_and_down(size);
         let bytes = (0..down)
             .flat_map(|y| (0..across + past).map(move |x| (x, y)))
@@ -141,7 +147,7 @@ const fn mixed(n: u32) -> u32 {
 
 /// Sixty-four blocks of `format` drawn by a seeded stream, which show more than one colour each: a
 /// stream's blocks are often ones the format does not define, which read magenta throughout.
-fn pool(format: PixelFormat) -> Vec<[u8; 16]> {
+pub(super) fn pool(format: PixelFormat) -> Vec<[u8; 16]> {
     let decode = AstcDecode::of(format).expect("an ASTC format");
     let [width, height] = decode.block_extent();
     let mut state = 0x9e37_79b9_7f4a_7c15 ^ u64::from(format.as_raw());
@@ -211,7 +217,7 @@ fn reads(b: &mut Bench<'_>, texture: Handle, into: Handle) -> Result<RenderWork,
 
 /// `bound` at each of `sites` of the row `row`, by the notes of the device's decode, of its sRGB decode
 /// and of its filter.
-fn within(row: &str, sites: &[String], bound: f64) -> Vec<Allowance> {
+pub(super) fn within(row: &str, sites: &[String], bound: f64) -> Vec<Allowance> {
     sites
         .iter()
         .map(|site| {
@@ -233,10 +239,10 @@ const STEP: f64 = 1.0;
 
 /// How far a texel read as a float may lie from Metal's: half a step of the 8 bits an unpacked texel
 /// keeps, and of an sRGB code at the top of the curve, where a step is widest.
-const HALF_STEP: f64 = 2.4 / 1.055 / 255.0 / 2.0;
+pub(super) const HALF_STEP: f64 = 2.4 / 1.055 / 255.0 / 2.0;
 
 /// The same of the mean of four texels under weights of one half, each axis's a step of 1/256 off.
-const MEAN: f64 = HALF_STEP + 2.0 / 256.0;
+pub(super) const MEAN: f64 = HALF_STEP + 2.0 / 256.0;
 
 // ---- A picture sampled and read ---------------------------------------------------------------------
 

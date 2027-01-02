@@ -10,8 +10,10 @@
   takes the same on all three with it. The runtime states no texture's size
   (`allocatedSize`), so a consumer that answers one counts both. A copy into it costs a dispatch
   over the blocks it wrote and a copy of their texels too, where Metal's costs the copy, and a texel
-  of a linear format reads the nearest of 256 codes, where Metal's reads 12 bits. A cube, a 3D
-  texture and the half-float formats are not built (`Gap::TextureFormat`). Nor is a place in a heap,
+  of a linear format reads the nearest of 256 codes, where Metal's reads 12 bits. A 3D texture's
+  image is made without the colour attachment usage, as any 3D texture shaders read alone is: with it
+  the image would have to serve 2D views of its planes, and be laid out for them. The half-float
+  formats are not built (`Gap::TextureFormat`). Nor is a place in a heap,
   and the heap's size and alignment of such a texture is refused with it: the place is one range of
   the heap's block, whose bytes a texture aliasing it reads, and this texture is held twice, as its
   blocks and as the image.

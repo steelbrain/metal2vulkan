@@ -77,7 +77,6 @@ use crate::tiled::Fill;
 use crate::unordered::IMAGE_ACCESSES;
 use crate::ImportHandle;
 use ash::vk;
-use metal2vulkan::bind::AstcDecode;
 use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{
     self as formats, bicubic_texels_word, ChromaSubsampling, ExtendedRange, FormatEmulation,
@@ -101,7 +100,7 @@ mod contents;
 
 pub use contents::TextureContentsInfo;
 
-use blocks::{Blocks, Unwritten};
+use blocks::{Blocks, Unpacking, Unwritten};
 
 /// `MTLStorageMode` of a texture. Shared, Managed, Private and Memoryless textures are all device
 /// images; Shared and Managed differ from Private only in that [`Texture::replace_region`] and
@@ -2964,9 +2963,10 @@ impl Device {
     /// for its other usages.
     ///
     /// An ASTC format of 8 bits a channel, linear or sRGB, that the device does not sample is made
-    /// all the same as a 2D texture or a 2D array: its blocks in memory of their own,
-    /// which every copy moves, and an image of 8-bit codes the GPU unpacks them into behind each
-    /// copy ([`Metrics::texture_unpacks`](crate::Metrics::texture_unpacks)).
+    /// all the same, in every type Metal makes one in (2D, cube, an array of either, 3D): its
+    /// blocks in memory of their own, which every copy moves, and an image of 8-bit codes the GPU
+    /// unpacks them into behind each copy
+    /// ([`Metrics::texture_unpacks`](crate::Metrics::texture_unpacks)).
     ///
     /// Err: what Metal refuses ([`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`],
     /// [`Refusal::TextureCubeNotSquare`], [`Refusal::DepthStencilTextureType`],
@@ -4102,7 +4102,7 @@ impl Device {
             .flatten();
         // The blocks of a texture whose image is unpacked from them (`blocks`).
         let blocks = (plan.unpacked)
-            .map(|decode| Blocks::new(core, &d, shape.layers, decode))
+            .map(|how| Blocks::new(core, &d, shape.layers, how))
             .transpose()?;
         // Where the linear image with the feedback usage does not lie as the texture's bytes do,
         // the one without it may: a draw then reads it through its shadow (`Plan::linear_loop`).
@@ -4677,7 +4677,7 @@ pub(crate) struct Plan {
     /// How the texture's blocks are unpacked into its image, where the device does not decode them
     /// ([`blocks::unpacked`]). `format` is then that of the texels they are unpacked to. No copy of
     /// a program's moves the image's texels: `unit` is `None`.
-    unpacked: Option<AstcDecode>,
+    unpacked: Option<Unpacking>,
     word: u32,
     emulation: FormatEmulation,
     /// The format's compatibility class, which every format the image lists shares.
@@ -4760,9 +4760,11 @@ impl Plan {
 
     /// The colour attachment usage where a pass resolves into the image (`resolves`), and where a
     /// texture's blocks are unpacked into it: some drivers compress no other image in memory, so
-    /// without the usage it would sample slower than a texture of the same texels.
+    /// without the usage it would sample slower than a texture of the same texels. Not a 3D image,
+    /// which the usage would have laid out as an array of planes ([`flags`](Self::flags)), as no
+    /// other 3D texture shaders read is.
     fn own_usage(&self) -> vk::ImageUsageFlags {
-        match self.resolves || self.unpacked.is_some() {
+        match self.resolves || self.unpacked.is_some_and(|how| !how.volume) {
             true => vk::ImageUsageFlags::COLOR_ATTACHMENT,
             false => vk::ImageUsageFlags::empty(),
         }

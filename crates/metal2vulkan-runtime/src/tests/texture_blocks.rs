@@ -53,6 +53,7 @@ fn unpack(image: u64, home: vk::ImageLayout, boxed: Boxed, texels: [u32; 2]) -> 
     let row = u64::from(texels[0]) * 5 * TEXEL;
     Unpack {
         image: vk::Image::from_raw(image),
+        volume: false,
         home,
         filled: match home {
             vk::ImageLayout::GENERAL => home,
@@ -73,12 +74,20 @@ fn unpack(image: u64, home: vk::ImageLayout, boxed: Boxed, texels: [u32; 2]) -> 
 #[test]
 fn levels_and_slices_lie_tight() {
     // 61 x 43 texels in blocks of 6 x 5: 11 x 9 blocks, then 30 x 21 in 5 x 5 and 15 x 10 in 3 x 2.
-    let (starts, len) = laid([61, 43], [6, 5], 3, 2);
+    let (starts, len) = laid([61, 43], [6, 5], 3, Slices::Layers(2));
     assert_eq!(starts, [0, 2 * 99 * 16, 2 * (99 + 25) * 16]);
     assert_eq!(len, 2 * (99 + 25 + 6) * 16);
     // The last level of a chain is one block, whatever the texture's other axis.
-    let (starts, len) = laid([8, 1], [12, 12], 4, 1);
+    let (starts, len) = laid([8, 1], [12, 12], 4, Slices::Layers(1));
     assert_eq!((starts, len), (vec![0, 16, 32, 48], 64));
+    // A 3D texture's planes halve with each level, to one: 7, 3, 1 and 1.
+    let (starts, len) = laid([61, 43], [6, 5], 4, Slices::Planes(7));
+    let ends = [7 * 99, 3 * 25, 6, 2].map(|blocks| blocks * 16);
+    assert_eq!(
+        starts,
+        [0, ends[0], ends[0] + ends[1], ends[0] + ends[1] + ends[2]]
+    );
+    assert_eq!(len, ends.iter().sum::<u64>());
 }
 
 #[test]
@@ -294,6 +303,18 @@ fn a_part_s_dispatch_and_copy_name_its_blocks_and_texels() {
     };
     assert_eq!(read(&last), (0x630 + 2 * 0xb0, 37 * 3 * 4, [7, 1], [37, 3]));
     assert_eq!(copied(&last), ([6, 1], [24, 20], [37, 3]));
+    // Of a 3D image the slices are planes of its one layer.
+    let volume = Unpack {
+        volume: true,
+        ..unpack(1, home, one.boxed, [37, 13])
+    };
+    let region = volume.region(&whole, 0);
+    let of = region.image_subresource;
+    assert_eq!(
+        (of.mip_level, of.base_array_layer, of.layer_count),
+        (2, 0, 1)
+    );
+    assert_eq!((region.image_offset.z, region.image_extent.depth), (6, 2));
 }
 
 #[test]
@@ -305,12 +326,20 @@ fn the_moves_name_each_level_once_over_the_layers_written() {
     let at = |image, home, level, layers| {
         unpack(image, home, boxed(level, layers, [0, 0], [1, 1]), [6, 5])
     };
+    // Planes of a 3D image, whose level a barrier names whole.
+    let volume = |planes| Unpack {
+        volume: true,
+        ..at(3, general, 0, planes)
+    };
+    let every = [0, vk::REMAINING_ARRAY_LAYERS];
     let unpacks = Unpacks {
         noted: vec![
             at(1, sampled, 0, [4, 1]),
             at(1, sampled, 1, [0, 1]),
             at(1, sampled, 0, [1, 2]),
             at(2, general, 0, [0, 1]),
+            volume([3, 2]),
+            volume([0, 1]),
         ],
         pipeline: vk::Pipeline::null(),
         through: None,
@@ -335,6 +364,7 @@ fn the_moves_name_each_level_once_over_the_layers_written() {
             (1, [from, to], 0, [1, 4]),
             (1, [from, to], 1, [0, 1]),
             (2, [home, home], 0, [0, 1]),
+            (3, [home, home], 0, every),
         ]
     );
     assert_eq!(
@@ -343,6 +373,7 @@ fn the_moves_name_each_level_once_over_the_layers_written() {
             (1, [to, from], 0, [1, 4]),
             (1, [to, from], 1, [0, 1]),
             (2, [home, home], 0, [0, 1]),
+            (3, [home, home], 0, every),
         ]
     );
 }
@@ -379,6 +410,9 @@ fn the_format_query_alone_says_which_are_unpacked() {
             for (texture_type, asked) in [
                 (TextureType::Type2D, read),
                 (TextureType::Type2DArray, read),
+                (TextureType::Cube, read),
+                (TextureType::CubeArray, read),
+                (TextureType::Type3D, read),
                 (TextureType::Type2D, TextureUsage::RENDER_TARGET),
                 (TextureType::Type2D, TextureUsage::PIXEL_FORMAT_VIEW),
             ] {
@@ -392,7 +426,12 @@ fn the_format_query_alone_says_which_are_unpacked() {
                     assert!(form.unit.is_some(), "{what}: no copy unit");
                     continue;
                 }
-                assert_eq!(form.unpacked, AstcDecode::of(format), "{what}");
+                let how = form.unpacked.expect("its blocks are unpacked");
+                assert_eq!(Some(how.decode), AstcDecode::of(format), "{what}");
+                // A 3D image takes no attachment usage, which would have its planes laid apart.
+                let volume = texture_type == TextureType::Type3D;
+                let attached = form.own_usage() == vk::ImageUsageFlags::COLOR_ATTACHMENT;
+                assert_eq!((how.volume, attached), (volume, !volume), "{what}");
                 assert!(form.format == view, "{what}: its view's format");
                 assert!(form.image_format() == view, "{what}: its image's");
                 assert!(form.usage == super::usage(), "{what}: its usage");
@@ -428,7 +467,7 @@ fn refused(what: &str, format: PixelFormat, answer: Result<Plan, Error>) {
 }
 
 /// What the runtime does not unpack stays refused in the words it had: ASTC's half-float formats,
-/// ETC2, EAC and PVRTC, and an 8-bit ASTC cube, cube array or 3D texture.
+/// ETC2, EAC and PVRTC, and an 8-bit ASTC texture of a type Metal makes none in.
 #[test]
 fn what_is_not_unpacked_is_refused_as_before() {
     use PixelFormat as P;
@@ -442,9 +481,8 @@ fn what_is_not_unpacked_is_refused_as_before() {
         (flat, P::EACRGBA8, read),
         (flat, P::EACR11Unorm, read),
         (flat, P::PVRTCRGBA4BPP, read),
-        (TextureType::Cube, P::ASTC8x8LDR, read),
-        (TextureType::CubeArray, P::ASTC8x8SRGB, read),
-        (TextureType::Type3D, P::ASTC4x4LDR, read),
+        (TextureType::Type1D, P::ASTC8x8LDR, read),
+        (TextureType::Type2DMultisample, P::ASTC4x4LDR, read),
     ] {
         let mut d = descriptor(texture_type, format);
         d.usage = usage;

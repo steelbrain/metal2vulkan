@@ -413,6 +413,7 @@ mod unfreed;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod unit_waits;
 mod unnamed_types;
+mod unpacked_shapes;
 mod unpacked_textures;
 mod unrasterized_any_pass;
 mod unsubmitted;

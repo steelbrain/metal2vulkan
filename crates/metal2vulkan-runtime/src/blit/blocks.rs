@@ -148,7 +148,11 @@ impl BlitCommandEncoder {
         (buffer, lies): (&Buffer, Lies),
         into_image: bool,
     ) -> Result<(), Error> {
-        let bytes_per_row = lies.layout.bytes_per_row;
+        let BufferLayout {
+            bytes_per_row,
+            bytes_per_image,
+            ..
+        } = lies.layout;
         let side = Side {
             unit: Some(blocks.unit()),
             ..side
@@ -159,14 +163,12 @@ impl BlitCommandEncoder {
         let boxed = blocks.boxed(&copy.placed, 1);
         let (vk_buffer, base) = buffer.device_range();
         let span = (copy.offset - base, copy.buffer_span);
-        // The stride of one row alone is not read, by Metal either.
-        let packed = boxed.packed(vk_buffer, copy.offset);
-        let outside = match boxed.one_row() {
-            true => packed,
-            false => BlockRows {
-                row: bytes_per_row,
-                ..packed
-            },
+        // The stride of one row alone is not read, nor that of one image, by Metal either.
+        let outside = BlockRows {
+            buffer: vk_buffer,
+            at: copy.offset,
+            row: bytes_per_row,
+            slice: bytes_per_image,
         };
         if into_image {
             let ready = blocks.ready()?;

@@ -4,7 +4,8 @@
 //! Metal gives every Mac with Apple silicon the ASTC formats; many a Vulkan device samples none of
 //! them. Such a texture is held twice:
 //!
-//! - **The blocks** lie in one Private buffer of the texture's own, every level and slice tight.
+//! - **The blocks** lie in one Private buffer of the texture's own, every level and slice tight, a
+//!   cube's faces and a 3D texture's planes each a slice.
 //!   They are the texture's contents: `replaceRegion`, `getBytes`, each copy of a blit encoder and
 //!   the contents a consumer saves ([`super::contents`]) are copies of these bytes, exact, and no
 //!   texel is ever packed again.
@@ -88,19 +89,49 @@ pub(super) fn usage() -> vk::ImageUsageFlags {
         | vk::ImageUsageFlags::TRANSFER_DST
 }
 
-/// How the blocks of a texture of `d` are unpacked where the device does not sample their format:
-/// ASTC of 8 bits a channel, linear or sRGB, in a 2D texture or a 2D array, whatever its usage.
-/// `None` for every other texture, which is then refused as one no Vulkan format holds.
-pub(super) fn unpacked(d: &TextureDescriptor) -> Option<AstcDecode> {
-    let flat = matches!(
-        d.texture_type,
-        TextureType::Type2D | TextureType::Type2DArray
-    );
-    AstcDecode::of(d.pixel_format).filter(|decode| flat && !decode.hdr)
+/// How a texture's blocks are unpacked into its image: their decode, and whether the image is 3D.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Unpacking {
+    decode: AstcDecode,
+    pub(super) volume: bool,
 }
 
-/// A box of blocks of a texture: of one level of its image, of `slices` layers from `layer`, the
-/// first block and how many of them, across and down.
+/// How the blocks of a texture of `d` are unpacked where the device does not sample their format:
+/// ASTC of 8 bits a channel, linear or sRGB, in each type Metal makes a texture of blocks in (2D,
+/// cube, an array of either, 3D), whatever its usage. `None` for every other texture, which is then
+/// refused as one no Vulkan format holds.
+pub(super) fn unpacked(d: &TextureDescriptor) -> Option<Unpacking> {
+    use TextureType as T;
+    let volume = match d.texture_type {
+        T::Type2D | T::Type2DArray | T::Cube | T::CubeArray => false,
+        T::Type3D => true,
+        _ => return None,
+    };
+    let decode = AstcDecode::of(d.pixel_format).filter(|decode| !decode.hdr)?;
+    Some(Unpacking { decode, volume })
+}
+
+/// The slices of each level of a texture held as its blocks.
+#[derive(Clone, Copy, Debug)]
+enum Slices {
+    /// The layers of its image, as many at each level.
+    Layers(u32),
+    /// The planes of a 3D image, of the first level's count: each level has half the last's.
+    Planes(u32),
+}
+
+impl Slices {
+    fn of_level(self, level: u32) -> u32 {
+        match self {
+            Slices::Layers(layers) => layers,
+            Slices::Planes(planes) => (planes >> level).max(1),
+        }
+    }
+}
+
+/// A box of blocks of a texture: of one level of its image, of `slices` slices from `layer`, each a
+/// layer of the image or a plane of a 3D one, the first block and how many of them, across and
+/// down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Boxed {
     level: u32,
@@ -127,11 +158,6 @@ impl Boxed {
                     other.count[axis],
                 )
             })
-    }
-
-    /// Whether it is one row of blocks of one slice.
-    pub(crate) fn one_row(&self) -> bool {
-        self.count[1] == 1 && self.slices == 1
     }
 
     /// The bytes of its blocks.
@@ -187,16 +213,16 @@ fn regions(from: &BlockRows, to: &BlockRows, boxed: &Boxed) -> Vec<vk::BufferCop
         .collect()
 }
 
-/// The first byte of each level of a texture of `extent` texels and `layers` layers in its
-/// buffer, for blocks of `footprint`, and the bytes of them all: level after level, each its slices
-/// one after another, each slice its rows of blocks.
-fn laid(extent: [u32; 2], footprint: [u32; 2], levels: u32, layers: u32) -> (Vec<u64>, u64) {
+/// The first byte of each level of a texture of `extent` texels and `slices` in its buffer, for
+/// blocks of `footprint`, and the bytes of them all: level after level, each its slices one after
+/// another, each slice its rows of blocks.
+fn laid(extent: [u32; 2], footprint: [u32; 2], levels: u32, slices: Slices) -> (Vec<u64>, u64) {
     let mut len = 0;
     let starts = (0..levels)
         .map(|level| {
             let start = len;
             let [across, down] = blocks_of(extent, footprint, level).map(u64::from);
-            len += across * down * BLOCK * u64::from(layers);
+            len += across * down * BLOCK * u64::from(slices.of_level(level));
             start
         })
         .collect();
@@ -220,8 +246,9 @@ fn blocks_of(extent: [u32; 2], footprint: [u32; 2], level: u32) -> [u32; 2] {
 pub(crate) struct Blocks {
     core: Arc<Core>,
     decode: AstcDecode,
-    /// The first level's texels.
+    /// The texels of a slice of the first level.
     extent: [u32; 2],
+    slices: Slices,
     /// Each level's first byte in the block.
     starts: Vec<u64>,
     len: u64,
@@ -233,7 +260,7 @@ pub(crate) struct Blocks {
 pub(crate) struct Ready(vk::Pipeline);
 
 impl Blocks {
-    /// The blocks of a texture of `d` and of `layers` layers, unpacked by `decode`: their memory,
+    /// The blocks of a texture of `d` and of `layers` layers, unpacked as `how` says: their memory,
     /// which the texture's move home fills ([`Unwritten`]).
     ///
     /// Err: what taking the memory answers.
@@ -241,20 +268,25 @@ impl Blocks {
         core: &Arc<Core>,
         d: &TextureDescriptor,
         layers: u32,
-        decode: AstcDecode,
+        Unpacking { decode, volume }: Unpacking,
     ) -> Result<Box<Blocks>, Error> {
         let extent = [d.width, d.height];
+        let slices = match volume {
+            true => Slices::Planes(d.depth),
+            false => Slices::Layers(layers),
+        };
         let (starts, len) = laid(
             extent,
             [decode.width, decode.height],
             d.mipmap_level_count,
-            layers,
+            slices,
         );
         let memory = core.take_memory(MemoryClass::Private, len, Site::Texture)?;
         Ok(Box::new(Blocks {
             core: Arc::clone(core),
             decode,
             extent,
+            slices,
             starts,
             len,
             block: Arc::new(Block::new(memory, Arc::clone(core))),
@@ -281,7 +313,8 @@ impl Blocks {
     }
 
     /// The blocks of `placed`, a region of the texture or of a view of it checked against its
-    /// block grid ([`place`]), on each of `slices` layers from its own.
+    /// block grid ([`place`]), on each of `slices` layers from its own; of a 3D texture, in each
+    /// plane of the region.
     pub(crate) fn boxed(&self, placed: &Placed, slices: u32) -> Boxed {
         let footprint = [self.decode.width, self.decode.height];
         let of = |axis: usize| {
@@ -289,9 +322,13 @@ impl Blocks {
             (origin / footprint[axis], size.div_ceil(footprint[axis]))
         };
         let ((x, across), (y, down)) = (of(0), of(1));
+        let (layer, slices) = match self.slices {
+            Slices::Layers(_) => (placed.layer, slices),
+            Slices::Planes(_) => (placed.origin[2], placed.size[2]),
+        };
         Boxed {
             level: placed.level,
-            layer: placed.layer,
+            layer,
             slices,
             first: [x, y],
             count: [across, down],
@@ -594,6 +631,8 @@ fn cut(boxes: impl Iterator<Item = Shaped>, len: u64) -> Vec<Vec<Part>> {
 /// One noted unpack: a box of blocks of an image, and what its dispatches and copies need.
 struct Unpack {
     image: vk::Image,
+    /// Whether the image is 3D: the box's slices are planes of its one layer.
+    volume: bool,
     home: vk::ImageLayout,
     /// The layout a copy into the image names it in.
     filled: vk::ImageLayout,
@@ -655,6 +694,11 @@ impl Unpack {
             self.boxed.first[0] * self.decode.width,
             self.boxed.first[1] * self.decode.height + before,
         ];
+        let (slice, slices) = (self.boxed.layer + part.slice, part.slices);
+        let (base_array_layer, layer_count, z, depth) = match self.volume {
+            true => (0, 1, slice, slices),
+            false => (slice, slices, 0, 1),
+        };
         vk::BufferImageCopy {
             buffer_offset: offset,
             // Tight: a row of the region's texels, and as many rows as it has.
@@ -663,19 +707,19 @@ impl Unpack {
             image_subresource: vk::ImageSubresourceLayers {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 mip_level: self.boxed.level,
-                base_array_layer: self.boxed.layer + part.slice,
-                layer_count: part.slices,
+                base_array_layer,
+                layer_count,
             },
             // A texture's sides are far below 2^31.
             image_offset: vk::Offset3D {
                 x: first[0] as i32,
                 y: first[1] as i32,
-                z: 0,
+                z: z as i32,
             },
             image_extent: vk::Extent3D {
                 width: self.texels[0],
                 height,
-                depth: 1,
+                depth,
             },
         }
     }
@@ -718,6 +762,7 @@ impl Unpacks {
         self.pipeline = ready.0;
         self.noted.push(Unpack {
             image: image.image,
+            volume: matches!(blocks.slices, Slices::Planes(_)),
             home: image.home,
             filled: image.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
             boxed,
@@ -738,14 +783,16 @@ impl Unpacks {
         }
     }
 
-    /// The moves of each level the unpacks write, over the layers they write of it: from home to
-    /// the copies' layout behind every earlier use, and home for every later one.
+    /// The moves of each level the unpacks write, over the layers they write of it, a 3D image's
+    /// level whole: from home to the copies' layout behind every earlier use, and home for every
+    /// later one.
     fn moves(&self) -> [Vec<vk::ImageMemoryBarrier2<'static>>; 2] {
         use vk::AccessFlags2 as A;
         use vk::PipelineStageFlags2 as S;
         let mut away: Vec<vk::ImageMemoryBarrier2<'static>> = Vec::new();
         for Unpack {
             image,
+            volume,
             home,
             filled,
             boxed,
@@ -757,18 +804,22 @@ impl Unpacks {
                 of.image == *image && of.subresource_range.base_mip_level == boxed.level
             };
             if let Some(of) = away.iter_mut().find(same) {
+                if *volume {
+                    continue;
+                }
                 let range = &mut of.subresource_range;
                 let last = (range.base_array_layer + range.layer_count).max(end);
                 range.base_array_layer = range.base_array_layer.min(start);
                 range.layer_count = last - range.base_array_layer;
                 continue;
             }
+            let [base_array_layer, layer_count] = barrier_layers(*volume, start, boxed.slices);
             let range = vk::ImageSubresourceRange {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 base_mip_level: boxed.level,
                 level_count: 1,
-                base_array_layer: start,
-                layer_count: boxed.slices,
+                base_array_layer,
+                layer_count,
             };
             away.push(
                 moved(*image, range, *home, *filled)

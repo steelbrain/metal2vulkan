@@ -830,7 +830,8 @@
 - An ASTC texture of 8 bits a channel, linear or sRGB, is made on a device whose format query offers
   no such format too, and one of the footprints 4 x 2 and 8 x 4, which no Vulkan format has, on every
   device. It is held twice. Its blocks lie in one Private allocation of its own, every level and slice
-  tight, and are its contents: `replace_region`, `get_bytes`, each copy of a blit encoder, a view's
+  tight, a cube's faces and a 3D texture's planes each a slice, and are its contents:
+  `replace_region`, `get_bytes`, each copy of a blit encoder, a view's
   among them, and its saved contents move them, exactly. Shaders sample an optimal image of
   `R8G8B8A8_UNORM`, or of `R8G8B8A8_SRGB` for an sRGB format, whose texels the GPU works out of the
   blocks behind each copy into them (`metal2vulkan::pipeline::OwnKernel::AstcUnpack`): the codes
@@ -841,9 +842,10 @@
   `replace_region` call that asks for it. The copies of one blit encoder share the barriers around
   their unpacks, which stand at its end or before its next command that is no such copy, and the
   `replace_region` calls one commit takes share theirs; at most 64 copies share them.
-  `Metrics::texture_unpacks` counts the dispatches. It is a 2D texture or a 2D array of any
-  usage and storage mode, with memory of its own. A cube, a 3D texture, one placed in a heap and
-  one of any other compressed format the device does not hold stay `Gap::TextureFormat`.
+  `Metrics::texture_unpacks` counts the dispatches. It is a 2D texture, a cube, an array of either or
+  a 3D texture, every type Metal makes one in, of any usage and storage mode, with memory of its
+  own. One placed in a heap and one of any other compressed format the device does not hold stay
+  `Gap::TextureFormat`.
 - `Device::pixel_format_info(raw)` is `MTLPixelFormatGetInfoForDevice` (Apple SPI): Metal's
   description of a raw pixel format value, its name, Apple's flags word, cast class and four
   words (a block's bytes and extent for a format of blocks), as an Apple M3 Max answers it under
