@@ -386,9 +386,9 @@ the lowerings from one device to the next.
 Its files go to the driver, so the directory is the user's alone. On Linux and macOS the device looks
 at it once, as it is made, through one open handle, a symbolic link followed: one it makes has mode
 0700, and one of this process's user that is open to others (a umask of 002 leaves 0775) loses their
-permissions and keeps its files. It is not used where it belongs to another user who is not root, a
-process of root's on a user's directory included, or where others can write to it and it is root's or
-has the sticky bit, as `/tmp` does. The device is then made as with no directory, and
+permissions and keeps its files. It is not used where it belongs to another user (a user's to a process
+of root's, and one a process of root's made to the user's own, included), or where others can write
+to it and it has the sticky bit, as `/tmp` does for root. The device is then made as with no directory, and
 `Device::cache_dir_unused` says why, in a line for the consumer's log. A directory of this user's is
 used whatever mode it shows after the change: a file system that keeps permissions gives its owner
 the change, and one that does not says nothing by its modes. A network drive is as any other. Access
