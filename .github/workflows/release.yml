@@ -6,17 +6,25 @@ name: Release
 # from the previous weekly tag: the latest tag of the version form reachable from master's head's
 # parent. With no earlier weekly tag, GitHub generates no notes: the release carries a fixed note
 # naming the commit, since GitHub's default start, the latest earlier release, lies thousands of
-# commits back. It builds and attaches nothing, and changes no crate's Cargo version. When
-# master's head already has its release, the run creates nothing. A tag of the version that
+# commits back. It changes no crate's Cargo version. When master's head already has its release, the
+# run creates nothing. A tag of the version that
 # already exists, as one a failed create can leave, is taken as it is: `gh release create`
 # creates a tag only where none exists (`--target` names where), and otherwise releases the
 # existing one. A create that GitHub answers with a server error (HTTP 5xx) is tried again, up to
 # three tries five seconds apart, and before each further try the run checks again whether the
 # release exists, so a try that landed despite its error is not repeated.
 #
+# A release that was made then gets the C library (docs/C-API.md): one archive a target, each built on
+# its own system by `scripts/capi-release`, which packs what `scripts/capi-install` installs, unpacks
+# it elsewhere and builds and runs the C example against it there. The release does not wait for
+# them, and a target whose job fails stops no other: its archive is missing, the release's notes name
+# it, and the last job is red. Running the failed jobs again attaches it.
+#
 # Only a scheduled run on master publishes. A push to a branch that changes this file or the
-# version script runs the same steps, its reads included, without publishing: it prints master's
-# head, its version, the notes' range and the command it would run, and creates nothing. Branches
+# version script, or what packs the C library, runs the same steps, its reads included, without
+# publishing: it prints master's head, its version, the notes' range and the command it would run,
+# builds the archives of the branch's own commit and keeps them with the run, and creates nothing.
+# Branches
 # are named so that a tag push, for which GitHub evaluates no path filter, runs nothing.
 
 on:
@@ -27,14 +35,22 @@ on:
     paths:
       - .github/workflows/release.yml
       - scripts/project-version
+      - scripts/capi-release
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   weekly:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      # The commit the archives are of, and what became of its release: `made`, `exists` or `none`.
+      commit: ${{ steps.release.outputs.commit }}
+      release: ${{ steps.release.outputs.release }}
     steps:
       # Every branch and tag: master's head and the weekly tags it reaches. The token stays out of
       # the clone's git config; `gh` takes it from GH_TOKEN.
@@ -44,6 +60,7 @@ jobs:
           persist-credentials: false
 
       - name: Tag and release master's head
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -55,6 +72,9 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match "$weekly" "$head^" 2>/dev/null || true)
           echo "master's head: $head"
           echo "version: $version"
+          say() { echo "$1" >> "$GITHUB_OUTPUT"; }
+          say "version=$version"
+          say "commit=$head"
           if [ -n "$previous" ]; then
             echo "notes: $previous..$version ($(git rev-list --count "$previous..$head") commits)"
           else
@@ -67,6 +87,7 @@ jobs:
           }
           if exists; then
             echo "release $version exists: nothing to create"
+            say release=exists
             exit 0
           fi
           create=(gh release create "$version" --target "$head" --title "$version")
@@ -81,11 +102,13 @@ jobs:
                 sleep 5
                 if exists; then
                   echo "release $version exists after try $((try - 1)): nothing more to create"
+                  say release=made
                   exit 0
                 fi
               fi
               if out=$("${create[@]}" 2>&1); then
                 echo "$out"
+                say release=made
                 exit 0
               fi
               echo "$out" >&2
@@ -96,5 +119,124 @@ jobs:
             done
             exit 1
           else
+            say release=none
+            say "commit=$GITHUB_SHA"
+            say "version=$(scripts/project-version "$GITHUB_SHA")"
             echo "no-publish ($GITHUB_EVENT_NAME on $GITHUB_REF): would run, up to three tries on a server error: ${create[*]}"
+          fi
+
+  # The C library for each target, built, packed and used on its own system. Linux's are built on the
+  # oldest glibc they are promised for, 2.28, in AlmaLinux 8's image by its digest. This job can
+  # write nothing of the repository's.
+  package:
+    name: C library (${{ matrix.target }})
+    needs: weekly
+    if: needs.weekly.outputs.release != 'exists'
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-26.04, container: "almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342", glibc: "2.28" }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-26.04-arm, container: "almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342", glibc: "2.28" }
+          - { target: aarch64-apple-darwin, os: macos-26 }
+          - { target: x86_64-apple-darwin, os: macos-26-intel }
+          - { target: x86_64-pc-windows-msvc, os: windows-2025-vs2026 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The image has neither a compiler nor git. rustup's installer is the release its version
+      # names, checked against its sha256.
+      - name: Install the compiler, CMake and rustup (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          dnf -y install gcc gcc-c++ make cmake pkgconf-pkg-config git python3 binutils
+          host=$(uname -m)-unknown-linux-gnu
+          case $host in
+            x86_64-*) sum=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c ;;
+            aarch64-*) sum=e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c ;;
+          esac
+          init=$RUNNER_TEMP/rustup-init
+          curl -sSfL --retry 5 -o "$init" "https://static.rust-lang.org/rustup/archive/1.28.2/$host/rustup-init"
+          echo "$sum  $init" | sha256sum -c
+          chmod +x "$init"
+          "$init" -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.weekly.outputs.commit }}
+          persist-credentials: false
+
+      - name: Install Rust
+        # The dated nightly and components rust-toolchain.toml names.
+        run: rustup toolchain install
+
+      - name: Build, pack and use the package
+        env:
+          VERSION: ${{ needs.weekly.outputs.version }}
+          GLIBC: ${{ matrix.glibc }}
+          # macOS 11, the first on Apple silicon.
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          set -euo pipefail
+          python=$(command -v python3 || command -v python)
+          "$python" scripts/capi-release pack --version "$VERSION" --out package ${GLIBC:+--glibc "$GLIBC"}
+          ls -l package
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c-library-${{ matrix.target }}
+          path: package/
+          if-no-files-found: error
+
+  # Attaches the archives there are, with their sums, and is red where one is missing.
+  attach:
+    name: Attach the C library
+    needs: [weekly, package]
+    if: always() && needs.weekly.outputs.release == 'made'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.weekly.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: c-library-*
+          path: package
+          merge-multiple: true
+
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.weekly.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p package
+          missing=$(scripts/capi-release sums --dir package \
+            x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
+            aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc) || true
+          gh release upload "$VERSION" package/* --clobber
+          # The line about the C library is the notes' last, written anew by each run.
+          mark='**C library**'
+          notes=$(gh release view "$VERSION" --json body --jq .body | grep -vF "$mark" || true)
+          line="$mark (docs/C-API.md): one archive a target, and SHA256SUMS."
+          if [ -n "$missing" ]; then
+            line="$line No archive of $(echo $missing | sed 's/ /, /g') this time: its build failed."
+          fi
+          printf '%s\n\n%s\n' "$notes" "$line" > notes.md
+          gh release edit "$VERSION" --notes-file notes.md
+          if [ -n "$missing" ]; then
+            echo "::error::no archive of: $missing"
+            exit 1
           fi

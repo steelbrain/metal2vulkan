@@ -12,6 +12,11 @@ who destroys what it gives, and which threads may call it. It is C99, and C++ ta
 
 ## Install
 
+Each weekly [release](https://github.com/steelbrain/metal2vulkan/releases) holds the package built for
+Linux (x86-64 and ARM64, glibc 2.28 or later), macOS 11 or later (Apple silicon and Intel) and Windows
+(x86-64, for MSVC): an archive a target, to unpack where you like, and `SHA256SUMS`. A target whose build
+failed that week is named in the release's notes.
+
 From the repository, with Rust (`rust-toolchain.toml` names the toolchain, which `rustup` fetches)
 and a C compiler:
 
