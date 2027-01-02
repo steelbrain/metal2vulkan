@@ -67,8 +67,9 @@ pub const SEMANTICS_VERSION: u32 = 2743;
 ///
 /// Bump it whenever the encoding changes: a field, variant or tag added, removed, reordered or
 /// re-typed in an encoded type, its `codec` body or its `envelope`. A variant removed while its tag
-/// stays unused needs no bump: an entry holding it fails to decode, which is a miss. The commit that
-/// bumps it says what changed; this comment keeps no history.
+/// stays unused needs no bump: an entry holding it fails to decode, which is a miss.
+/// `tests/semantics_sources.rs` fails when the code that encodes changes under it and an unchanged
+/// [`SEMANTICS_VERSION`]. The commit that bumps it says what changed; this comment keeps no history.
 pub const ARTIFACT_FORMAT_VERSION: u32 = 676;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the

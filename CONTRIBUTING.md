@@ -180,7 +180,9 @@ a hash of each source file an output comes from, without its comments and tests,
 `SEMANTICS_VERSION` it stands for. A change that moves one raises the version and runs
 `python3 scripts/semantics-sources/semantics_sources.py --bless`; one that can change no output runs
 it with `--output-unchanged` too, and its commit says why in a line `Semantics: unchanged: why`.
-This table moves in the change itself, and where a rebase conflicts on it, `--bless` writes it again.
+The files that encode an artifact ask the same of `ARTIFACT_FORMAT_VERSION`; a commit that raises
+that one alone has the line too. This table moves in the change itself, and where a
+rebase conflicts on it, `--bless` writes it again.
 
 The golden tables are re-blessed only at named pins, on `development` (AGENTS.md, Git workflow), not
 in a change.

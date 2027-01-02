@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The sources the translator's output comes from, against the `SEMANTICS_VERSION` they stand under.
+"""The sources the translator's output comes from and those that encode it, against the versions
+they stand under: `SEMANTICS_VERSION` and `ARTIFACT_FORMAT_VERSION`.
 
     semantics_sources.py --check                     # compare with the table; what moved
     semantics_sources.py --bless                     # write the table, after a raised version
     semantics_sources.py --bless --output-unchanged  # write it where no output can change
     semantics_sources.py --selftest                  # the reading, over texts whose answer is known
 
-`crates/metal2vulkan/tests/semantics_sources.tsv` is the table: `cache::SEMANTICS_VERSION`, then each
-source file with the first 64 bits of a SHA-256 over its code.
+`crates/metal2vulkan/tests/semantics_sources.tsv` is the table: the two versions, then each source
+file with the first 64 bits of a SHA-256 over its code.
 `crates/metal2vulkan/tests/semantics_sources.rs` says why, and runs `--check` and `--selftest`.
 
 A file's code is its tokens without comments, white space, a comma before a closing bracket and the
@@ -24,6 +25,11 @@ CRATES = ["crates/metal2vulkan-air/src", "crates/metal2vulkan/src"]
 TABLE = "crates/metal2vulkan/tests/semantics_sources.tsv"
 VERSION = "crates/metal2vulkan/src/cache/mod.rs"
 
+# The files that turn an output into an artifact's bytes and back: they stand under the format's
+# version, and under `SEMANTICS_VERSION` too, as each of the two makes every kept artifact a miss.
+ENCODING = {f"crates/metal2vulkan/src/cache/{name}.rs"
+            for name in ("artifacts", "checksum", "codec", "envelope")}
+
 OWN = "crates/metal2vulkan/src/pipeline/own"
 # The files of the modules for a consumer's own work, which no artifact holds: `uncached` holds that.
 OWN_ALONE = {f"{OWN}/{name}.rs" for name in
@@ -37,8 +43,7 @@ OWN_CALLER = f"{RUNTIME}/own.rs"
 # What no output comes from, by path under the repository, a directory with its `/`.
 APART = {
     "crates/metal2vulkan/src/ash_interop/": "conversions between plain values and `ash`'s",
-    "crates/metal2vulkan/src/cache/": "the encoding of an output, under `ARTIFACT_FORMAT_VERSION`, "
-                                      "and the versions themselves",
+    "crates/metal2vulkan/src/cache/": "the versions themselves, the keys, and `ENCODING`",
     "crates/metal2vulkan/src/env_vars.rs": "the tools' variables, which no translation reads",
     "crates/metal2vulkan/src/main.rs": "the command line",
     **{path: "modules for a consumer's own work: made anew for each device, and in no artifact"
@@ -48,8 +53,9 @@ APART = {
 }
 
 HEADER = """\
-# The code metal2vulkan's output comes from and the cache::SEMANTICS_VERSION it stands under, written
-# by scripts/semantics-sources/semantics_sources.py --bless; crates/metal2vulkan/tests/semantics_sources.rs
+# The code metal2vulkan's output comes from and is encoded by, and the cache::SEMANTICS_VERSION and
+# cache::ARTIFACT_FORMAT_VERSION it stands under, written by
+# scripts/semantics-sources/semantics_sources.py --bless; crates/metal2vulkan/tests/semantics_sources.rs
 # says when. One line a file: its path, and the first 64 bits of a SHA-256 over its code.
 """
 
@@ -157,7 +163,7 @@ def output_source(path):
 def derive(paths, read):
     """{path: hash} of the sources among `paths`, each read by `read`."""
     return {p: hashlib.sha256(code(read(p)).encode()).hexdigest()[:16]
-            for p in sorted(paths) if output_source(p)}
+            for p in sorted(paths) if output_source(p) or p in ENCODING}
 
 
 def public(toks):
@@ -205,18 +211,35 @@ def uncached(sources):
 
 
 def version(text):
-    return int(re.search(r"^pub const SEMANTICS_VERSION: u32 = (\d+);", text, re.M).group(1))
+    """(SEMANTICS_VERSION, ARTIFACT_FORMAT_VERSION) as `text` states them."""
+    return tuple(int(re.search(rf"^pub const {name}: u32 = (\d+);", text, re.M).group(1))
+                 for name in ("SEMANTICS_VERSION", "ARTIFACT_FORMAT_VERSION"))
 
 
-def table(semantics, files):
+def table(versions, files):
     """The table's text."""
-    return HEADER + f"semantics\t{semantics}\n" + "".join(f"{p}\t{h}\n" for p, h in files.items())
+    heads = zip(("semantics", "format"), versions)
+    return HEADER + "".join(f"{p}\t{h}\n" for p, h in [*heads, *files.items()])
 
 
 def parse(text):
-    """(semantics, {path: hash}) of a table."""
+    """(versions, {path: hash}) of a table."""
     rows = dict(l.split("\t") for l in text.splitlines() if l and not l.startswith("#"))
-    return int(rows.pop("semantics")), rows
+    return (int(rows.pop("semantics")), int(rows.pop("format"))), rows
+
+
+def asked(was, now):
+    """What `now` still owes, (versions, {path: hash}) both: "semantics" where a source an output
+    comes from moved under an unchanged `SEMANTICS_VERSION`, "format" where one that encodes it did
+    under two unchanged versions.
+    """
+    (at, pinned), (versions, files) = was, now
+    gone = {p for p in pinned.keys() | files.keys() if pinned.get(p) != files.get(p)}
+    owed = []
+    if versions[0] == at[0]:
+        owed += ["semantics"] * bool(gone - ENCODING)
+        owed += ["format"] * bool(gone & ENCODING and versions[1] == at[1])
+    return owed
 
 
 def moved(was, now):
@@ -227,7 +250,7 @@ def moved(was, now):
 
 
 def tree(root):
-    """(SEMANTICS_VERSION, {path: hash}) of the tree at `root`."""
+    """(versions, {path: hash}) of the tree at `root`."""
     paths = [f.relative_to(root).as_posix() for c in CRATES for f in (root / c).rglob("*.rs")]
     read = lambda p: (root / p).read_text(encoding="utf-8")
     return version(read(VERSION)), derive(paths, read)
@@ -246,14 +269,15 @@ def check(root):
         return False, "\n".join(alone + [
             "", "A file of `OWN_ALONE` is left out of the table because no artifact holds its modules. Where",
             "that is no longer so, take it out of `OWN_ALONE`, raise cache::SEMANTICS_VERSION and --bless."])
-    semantics, files = tree(root)
-    at, pinned = parse((root / TABLE).read_text(encoding="utf-8"))
-    lines = moved(pinned, files)
-    if semantics == at and not lines:
-        return True, f"{len(files)} sources under SEMANTICS_VERSION {semantics}"
+    now = versions, files = tree(root)
+    was = at, pinned = parse((root / TABLE).read_text(encoding="utf-8"))
+    if was == now:
+        return True, f"{len(files)} sources under SEMANTICS_VERSION {versions[0]}, format {versions[1]}"
     bless = "python3 scripts/semantics-sources/semantics_sources.py --bless"
-    out = [f"{TABLE} is of SEMANTICS_VERSION {at}, the tree has {semantics}"] + lines
-    if semantics == at:
+    out = [f"{TABLE} is of SEMANTICS_VERSION {at[0]} and ARTIFACT_FORMAT_VERSION {at[1]}, the tree "
+           f"has {versions[0]} and {versions[1]}"] + moved(pinned, files)
+    owed = asked(was, now)
+    if "semantics" in owed:
         out += ["",
                 "The code the translator's output comes from changed under an unchanged version. Where the",
                 "output of any input may change (words, a refusal, a reflection, a note), a cached artifact",
@@ -262,24 +286,32 @@ def check(root):
                 "Where no output can change (a name, a move, speed), write the table alone, and the commit",
                 "says why in a line `Semantics: unchanged: why`:",
                 f"    {bless} --output-unchanged"]
-    else:
+    if "format" in owed:
+        out += ["",
+                "The code that encodes an artifact changed under unchanged versions. Where the bytes of any",
+                "artifact may change, or what is read from them, one kept before is now read by it: raise",
+                f"cache::ARTIFACT_FORMAT_VERSION ({VERSION}), then bless as above. Where neither",
+                "can, `--output-unchanged` and the same line in the commit."]
+    if not owed:
         out += ["", f"Write the table: {bless}"]
     return False, "\n".join(out)
 
 
 def bless(root, unchanged):
-    semantics, files = tree(root)
+    now = versions, files = tree(root)
     path = root / TABLE
-    at, pinned = parse(path.read_text(encoding="utf-8")) if path.exists() else (0, {})
+    was = at, pinned = parse(path.read_text(encoding="utf-8")) if path.exists() else ((0, 0), {})
     lines = moved(pinned, files)
-    if semantics < at:
-        return False, f"SEMANTICS_VERSION {semantics} is under the table's {at}"
-    if lines and semantics == at and not unchanged:
+    if versions[0] < at[0] or versions[1] < at[1]:
+        return False, f"the versions {versions} are under the table's {at}"
+    owed = [] if unchanged else asked(was, now)
+    if owed:
+        names = {"semantics": "SEMANTICS_VERSION", "format": "ARTIFACT_FORMAT_VERSION"}
         return False, "\n".join(lines + [
-            "", f"SEMANTICS_VERSION is still the table's {at}: raise it, or, where no input's output",
-            "can change, say so with --output-unchanged and in the commit."])
-    path.write_text(table(semantics, files), encoding="utf-8")
-    return True, "\n".join(lines + [f"wrote {TABLE}: {len(files)} sources under {semantics}"])
+            "", f"Still the table's: {', '.join(names[o] for o in owed)}. Raise it, or, where nothing it",
+            "stands for can change, say so with --output-unchanged and in the commit."])
+    path.write_text(table(versions, files), encoding="utf-8")
+    return True, "\n".join(lines + [f"wrote {TABLE}: {len(files)} sources under {versions}"])
 
 
 # ---------------------------------------------------------------- the self test
@@ -353,11 +385,24 @@ def selftest():
     bad += [f"own modules that stand alone: {line}" for line in uncached(ALONE)]
     bad += [f"{name}: not seen" for name, p, text in BROKEN if not uncached({**ALONE, p: text})]
     files = {"a.rs": "0" * 16, "b.rs": "1" * 16}
-    if parse(table(7, files)) != (7, files):
+    if parse(table((7, 5), files)) != ((7, 5), files):
         bad.append("a table does not read back")
     if moved(files, {"a.rs": "2" * 16, "c.rs": "1" * 16}) != ["changed: a.rs", "new: c.rs", "gone: b.rs"]:
         bad.append("what moved is not named")
-    return not bad, "\n".join(bad) or f"{len(CASES) + len(PATHS) + len(BROKEN) + 3} cases hold"
+    codec = "crates/metal2vulkan/src/cache/codec.rs"
+    for name, versions, moves, want in [
+            ("nothing", (7, 5), {}, []),
+            ("a source", (7, 5), {"a.rs": "2"}, ["semantics"]),
+            ("a source, the version raised", (8, 5), {"a.rs": "2"}, []),
+            ("a source, the format raised alone", (7, 6), {"a.rs": "2"}, ["semantics"]),
+            ("the encoding", (7, 5), {codec: "2"}, ["format"]),
+            ("the encoding, the format raised", (7, 6), {codec: "2"}, []),
+            ("the encoding, the semantics raised", (8, 5), {codec: "2"}, []),
+            ("both", (7, 5), {"a.rs": "2", codec: "2"}, ["semantics", "format"])]:
+        was = {"a.rs": "1", codec: "1"}
+        if asked(((7, 5), was), (versions, {**was, **moves})) != want:
+            bad.append(f"{name} moved under {versions}: not {want}")
+    return not bad, "\n".join(bad) or f"{len(CASES) + len(PATHS) + len(BROKEN) + 11} cases hold"
 
 
 def main():

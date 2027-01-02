@@ -1,7 +1,9 @@
-# The code metal2vulkan's output comes from and the cache::SEMANTICS_VERSION it stands under, written
-# by scripts/semantics-sources/semantics_sources.py --bless; crates/metal2vulkan/tests/semantics_sources.rs
+# The code metal2vulkan's output comes from and is encoded by, and the cache::SEMANTICS_VERSION and
+# cache::ARTIFACT_FORMAT_VERSION it stands under, written by
+# scripts/semantics-sources/semantics_sources.py --bless; crates/metal2vulkan/tests/semantics_sources.rs
 # says when. One line a file: its path, and the first 64 bits of a SHA-256 over its code.
 semantics	2743
+format	676
 crates/metal2vulkan-air/src/abi/args.rs	474d8b9fa19cc38d
 crates/metal2vulkan-air/src/abi/check.rs	2b3510f1bc2f7f20
 crates/metal2vulkan-air/src/abi/core_image.rs	b53fa7aaf84e6186
@@ -190,6 +192,10 @@ crates/metal2vulkan/src/bind/state.rs	009ca7bfcdf8215d
 crates/metal2vulkan/src/bind/table.rs	e45f26a3c37d4ccd
 crates/metal2vulkan/src/bind/ycbcr_convert.rs	52e33fdff2ce51b0
 crates/metal2vulkan/src/bind/ycbcr_store.rs	06a2af3fad45a5ba
+crates/metal2vulkan/src/cache/artifacts.rs	8a0093b415d90f6e
+crates/metal2vulkan/src/cache/checksum.rs	4f9a818025aea9bc
+crates/metal2vulkan/src/cache/codec.rs	4d98f6ca465b22f4
+crates/metal2vulkan/src/cache/envelope.rs	17b808a16f8d51e3
 crates/metal2vulkan/src/device/check.rs	084f7e2e3f64be52
 crates/metal2vulkan/src/device/derive.rs	3581c38757fea980
 crates/metal2vulkan/src/device/description.rs	40ed427bce393e97

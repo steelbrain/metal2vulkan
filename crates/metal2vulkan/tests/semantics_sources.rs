@@ -1,9 +1,10 @@
-//! The code an output comes from stands under the `cache::SEMANTICS_VERSION` it was written for.
+//! The code an output comes from stands under the `cache::SEMANTICS_VERSION` it was written for,
+//! and the code that encodes it under the `cache::ARTIFACT_FORMAT_VERSION`.
 //!
 //! Every cache key holds `SEMANTICS_VERSION`, so a change of the output under an unchanged number
 //! serves each consumer that keeps a cache the output of before. `src/tests/golden_hashes.rs` sees
-//! such a change in the fixtures it compiles, and only until the number is above its table's: from a
-//! raise to the next bless it can name none. This test needs no compile and is never behind.
+//! such a change in the fixtures it compiles, and only until the number is above its table's: from
+//! a raise to the next bless it can name none. This test needs no compile and is never behind.
 //! `tests/semantics_sources.tsv` holds the number and a hash of each source file's code, and a file
 //! whose code moved asks for one of two things:
 //!
@@ -14,15 +15,20 @@
 //!   `--bless --output-unchanged`, and say why in the commit, in a line `Semantics: unchanged: why`.
 //!   A raise would empty every consumer's cache for nothing.
 //!
+//! The files that encode an artifact ask the same of `ARTIFACT_FORMAT_VERSION`: a struct's fields
+//! are written in order with no names, so a changed encoding may read an artifact kept before as
+//! another. A raise of `SEMANTICS_VERSION` answers them too, as it makes every kept artifact a
+//! miss.
+//!
 //! The hash is of the code: a comment, a test and the formatter's lines move nothing.
 //!
 //! # What it cannot see
 //!
 //! - Whether what the writer said is so. It asks; the golden table and the cases answer.
 //! - A change of a dependency, and of the files the script lists as apart from every output, with
-//!   why: the artifact encoding has a version of its own, and the rest are tools, or modules for the
-//!   consumer's own work, which each device makes anew. Of those last the script holds that no code
-//!   of a program's function takes any, and that the runtime keeps none under this version.
+//!   why: they are the keys, tools, or modules for the consumer's own work, which each device makes
+//!   anew. Of those last the script holds that no code of a program's function takes any, and that
+//!   the runtime keeps none under this version.
 
 use std::process::Command;
 
