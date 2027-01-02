@@ -2334,14 +2334,20 @@ pub(crate) mod on_device {
             });
             let made_ahead = counters.gauges().shared_idle_bytes;
             assert_eq!(made_ahead, len, "{name}: one Shared allocation made ahead");
-            let three: Vec<AllocationId> = blocks.iter().map(|block| block.allocation).collect();
-            let units = || -> Vec<AllocationId> {
-                (core.pool.allocations(MemoryClass::Shared).iter())
-                    .map(|&(allocation, ..)| allocation)
-                    .collect()
+            // By number: the pool promises no order, as it lists a unit once it is made, which a
+            // busy machine may have done for the one made ahead before a take's.
+            let sorted = |units: &[AllocationId]| {
+                let mut units = units.to_vec();
+                units.sort_unstable();
+                units
             };
-            // In no order the pool promises: the unit made ahead is listed once it is made, which a
-            // busy machine may have done before the third take's.
+            let three: Vec<AllocationId> = blocks.iter().map(|block| block.allocation).collect();
+            let units = || {
+                let listed: Vec<_> = (core.pool.allocations(MemoryClass::Shared).iter())
+                    .map(|&(allocation, ..)| allocation)
+                    .collect();
+                sorted(&listed)
+            };
             let all = units();
             assert!(
                 all.len() == 4 && three.iter().all(|unit| all.contains(unit)),
@@ -2404,9 +2410,9 @@ pub(crate) mod on_device {
             assert_eq!(
                 (between, counters.gauges().shared_idle_bytes, units()),
                 (
-                    Some((made_ahead, three.clone())),
+                    Some((made_ahead, sorted(&three))),
                     made_ahead,
-                    three[1..].to_vec()
+                    sorted(&three[1..])
                 ),
                 "{name}: the idle bytes back to the made-ahead amount, the unit made ahead freed \
                  first and the first given back second"
