@@ -70,7 +70,7 @@ serde = ["dep:serde", "metal2vulkan-air/serde"]
 # SPIR-V and (`--emit-meta`) its JSON out, through the new API.
 cli = ["serde"]
 # `From` conversions between the plain-data `vk` values and `ash::vk`, and
-# `DeviceDescription::query` (DESIGN §2.2 `ash_interop`).
+# `DeviceDescription::query` (the `ash_interop` module).
 ash = ["dep:ash"]
 
 [dev-dependencies]
