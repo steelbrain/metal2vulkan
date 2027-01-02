@@ -323,6 +323,14 @@ in its memory.
   never waits for the GPU. `Metrics::block_zero_fills` and `block_zero_fill_bytes` count the
   fills. A range past the block (`Refusal::ZeroRangePastBlock`) and a Shared block, whose bytes
   the consumer zeroes through the mapping (`Refusal::ZeroRangeShared`), are refused.
+- `Device::block_addresses` gives a reader that says which block a GPU address lies in, for a
+  program that binds by address alone, as Metal 4's argument tables do. `BlockAddresses::find`
+  answers the block's number, the offset in it and the bytes left to its end, for every block the
+  consumer holds, imports and exported blocks included, and `None` for any other address. It finds
+  the blocks of every program the device serves, so the consumer checks that the asking program may
+  use the block, and then binds the address through a `Buffer` of its own: the buffer's, where its
+  records hold one, else one over the whole block. A call takes no lock but the first after a block
+  was taken or given back.
 - Dropping a block's last handle gives the block back; `Device::release_block` consumes a handle,
   that drop made explicit. Clones of a handle share one claim, so dropping one of two gives nothing
   back. It takes effect once no buffer, command buffer or upload using the block remains: its

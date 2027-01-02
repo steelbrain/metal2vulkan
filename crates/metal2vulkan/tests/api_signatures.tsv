@@ -1391,6 +1391,9 @@ field	metal2vulkan-runtime::AllocationInfo.len	pub len: u64
 field	metal2vulkan-runtime::AllocationInfo.make_cause	pub make_cause: MakeCause
 field	metal2vulkan-runtime::AllocationInfo.make_nanos	pub make_nanos: u64
 field	metal2vulkan-runtime::AllocationInfo.make_start	pub make_start: u64
+field	metal2vulkan-runtime::BlockAddress.block	pub block: BlockId
+field	metal2vulkan-runtime::BlockAddress.offset	pub offset: u64
+field	metal2vulkan-runtime::BlockAddress.rest	pub rest: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.alloc_len	pub alloc_len: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.buffers_only	pub buffers_only: bool
 field	metal2vulkan-runtime::BlockCaptureInfo.class	pub class: MemoryClass
@@ -6386,6 +6389,7 @@ method	metal2vulkan-runtime::BlitCommandEncoder::wait_for_fence	pub fn wait_for_
 method	metal2vulkan-runtime::Block::capture_info	pub fn capture_info(&self) -> Result<memory::BlockCaptureInfo, Error>
 method	metal2vulkan-runtime::Block::external_writes_done	pub fn external_writes_done(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Block::wait_until_ready	pub fn wait_until_ready(&self) -> Result<(), Error>
+method	metal2vulkan-runtime::BlockAddresses::find	pub fn find(&mut self, address: u64) -> Option<BlockAddress>
 method	metal2vulkan-runtime::BlockId::get	pub fn get(self) -> u64
 method	metal2vulkan-runtime::Buffer::block	pub fn block(&self) -> BlockId
 method	metal2vulkan-runtime::Buffer::contents	pub fn contents(&self) -> Option<NonNull<u8>>
@@ -6508,6 +6512,7 @@ method	metal2vulkan-runtime::Counters::variant_makes	pub fn variant_makes(&self,
 method	metal2vulkan-runtime::DepthStencilState::descriptor	pub fn descriptor(&self) -> &DepthStencilDescriptor
 method	metal2vulkan-runtime::DepthStencilState::precision_note	pub fn precision_note(&self) -> Option<PrecisionNote>
 method	metal2vulkan-runtime::Device::argument_buffers_support	pub fn argument_buffers_support(&self) -> ArgumentBuffersTier
+method	metal2vulkan-runtime::Device::block_addresses	pub fn block_addresses(&self) -> BlockAddresses
 method	metal2vulkan-runtime::Device::buffer_alignment	pub fn buffer_alignment(&self) -> u64
 method	metal2vulkan-runtime::Device::buffer_device_address_capture_replay	pub fn buffer_device_address_capture_replay(&self) -> bool
 method	metal2vulkan-runtime::Device::cache_dir_unused	pub fn cache_dir_unused(&self) -> Option<CacheDirUnused>
@@ -7508,6 +7513,8 @@ struct	metal2vulkan-runtime::AllocationId	#[derive(Clone, Copy, Debug, PartialEq
 struct	metal2vulkan-runtime::AllocationInfo	#[derive(Clone, Copy, Debug)] #[non_exhaustive] pub struct AllocationInfo
 struct	metal2vulkan-runtime::BlitCommandEncoder	pub struct BlitCommandEncoder
 struct	metal2vulkan-runtime::Block	#[derive(Clone)] pub struct Block
+struct	metal2vulkan-runtime::BlockAddress	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct BlockAddress
+struct	metal2vulkan-runtime::BlockAddresses	pub struct BlockAddresses
 struct	metal2vulkan-runtime::BlockCaptureInfo	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct BlockCaptureInfo
 struct	metal2vulkan-runtime::BlockId	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub struct BlockId(pub(crate) u64)
 struct	metal2vulkan-runtime::BlockInfo	#[derive(Clone, Copy, Debug)] #[non_exhaustive] pub struct BlockInfo
@@ -7841,6 +7848,7 @@ trait-impl	metal2vulkan-runtime::AllocationInfo impl fe impl Sync	unsafe impl Sy
 trait-impl	metal2vulkan-runtime::BlitCommandEncoder impl Drop	impl Drop for BlitCommandEncoder
 trait-impl	metal2vulkan-runtime::Block impl Deref	impl Deref for Block
 trait-impl	metal2vulkan-runtime::Block impl fmt::Debug	impl fmt::Debug for Block
+trait-impl	metal2vulkan-runtime::BlockAddresses impl std::fmt::Debug	impl std::fmt::Debug for BlockAddresses
 trait-impl	metal2vulkan-runtime::BlockInfo impl fe impl Send	unsafe impl Send for BlockInfo
 trait-impl	metal2vulkan-runtime::BlockInfo impl fe impl Sync	unsafe impl Sync for BlockInfo
 trait-impl	metal2vulkan-runtime::BoundState impl fmt::Display	impl fmt::Display for BoundState

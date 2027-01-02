@@ -412,6 +412,9 @@ pub(crate) struct Core {
     /// The blocks the consumer holds handles of, by number ([`Block`]): each claim goes once its
     /// last handle drops, or at teardown.
     pub(crate) claims: Mutex<HashMap<BlockId, Weak<Claim>, BuildHasherDefault<AddressHasher>>>,
+    /// The same blocks by their device addresses, for the consumer's readers
+    /// ([`Device::block_addresses`]).
+    pub(crate) addresses: Arc<crate::addresses::Table>,
     /// The blocks textures are placed in.
     pub(crate) places: Places,
     /// The zero source, once the block-maker thread made it ([`crate::fill::zeros`]).
@@ -1181,6 +1184,7 @@ impl Device {
             turns: crate::turns::Turns::default(),
             exports,
             claims: Mutex::default(),
+            addresses: Arc::default(),
             places: Places::new(),
             zero_source: Made::default(),
             recorders: Recorders::new(family),
@@ -2987,6 +2991,8 @@ impl Drop for Shared {
             // for, and those a late quiesce left running.
             let (_, left) = halt(core, threads, None, false);
             join(core, left);
+            // A reader that outlives the device finds no block from here on.
+            core.addresses.close();
             // The blocks the consumer still holds handles of go back to the pool once the threads
             // have stopped and the consumer's unmap hook has returned for each allocation
             // (`halt`), for the core to free; a handle dropped later finds its claim empty. No

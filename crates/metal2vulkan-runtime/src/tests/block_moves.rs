@@ -2,7 +2,8 @@
 //! refused, and on every Linux device of the cfg's kind that binds dma-bufs into a sparse buffer:
 //! that blocks over scattered pages, moved into one dma-buf of the same pages with a spare page
 //! named many times between them, keep their addresses and captures and are read and written exact
-//! by blits and by a kernel, before and after, moved once and again; that the imports they leave
+//! by blits and by a kernel, and found by address, before and after, moved once and again; that
+//! the imports they leave
 //! are freed, each block's release runs at its own end, and the common import's after its last
 //! block; that a move is refused with nothing changed while a submission is in flight; that
 //! blocks move between the commits of another thread; and that the device's end frees them moved.
@@ -335,6 +336,13 @@ pub(crate) mod on_device {
             }
             let of = |m: &Moved| {
                 let capture = m.block.capture_info();
+                let found = (device.block_addresses()).find(m.buffer.gpu_address() + 9);
+                let (id, rest) = (m.block.id, m.block.len - 9);
+                assert_eq!(
+                    found.map(|at| (at.block, at.offset, at.rest)),
+                    Some((id, 9, rest)),
+                    "{name}: found by its address"
+                );
                 (
                     m.block.gpu_address,
                     m.block.len,

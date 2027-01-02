@@ -1,3 +1,4 @@
+mod addresses;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod agreed;
 mod ahead;

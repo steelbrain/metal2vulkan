@@ -10,6 +10,7 @@
 #![warn(missing_docs)]
 
 mod additions;
+mod addresses;
 mod agreed;
 mod alias;
 mod arena;
@@ -123,6 +124,7 @@ mod unsubmitted;
 mod visibility;
 
 pub use additions::RenderPipelineFunctionsDescriptor;
+pub use addresses::{BlockAddress, BlockAddresses};
 pub use arrays::{IndexClass, IndexGrant, ResourceId};
 pub use blit::{BlitCommandEncoder, BlitOption, BufferLayout, TexturePlace};
 pub use block::Block;

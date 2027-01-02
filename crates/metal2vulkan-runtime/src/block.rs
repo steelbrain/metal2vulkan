@@ -49,6 +49,7 @@ impl Block {
     /// A handle of a new claim of `block`, whose info is `info`, on `core`'s device; the device
     /// keeps the claim by the block's number ([`Core::claims`]).
     pub(crate) fn claim(core: &Arc<Core>, info: BlockInfo, block: memory::Block) -> Block {
+        let (address, len) = (block.memory.address, block.memory.len);
         let claim = Arc::new(Claim {
             info,
             core: Arc::downgrade(core),
@@ -56,6 +57,8 @@ impl Block {
             ready: OnceLock::new(),
         });
         lock(&core.claims).insert(info.id, Arc::downgrade(&claim));
+        // After the number, which an address found is then good for.
+        core.addresses.claimed(address, len, info.id);
         Block { claim }
     }
 
@@ -142,6 +145,8 @@ impl Drop for Claim {
         let (Some(block), Some(core)) = (slot.take(), self.core.upgrade()) else {
             return;
         };
+        // Ahead of the block's memory, whose addresses another block may have next.
+        core.addresses.released(block.memory.address, self.info.id);
         lock(&core.claims).remove(&self.info.id);
         core.work.release_block(&core, &block);
     }

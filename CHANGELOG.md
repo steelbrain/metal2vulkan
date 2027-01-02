@@ -79,6 +79,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   signed sRGB conversion, sampled by shader variants lowered only where such a texture is bound
   or may be reached through a handle. The shader blends in linear light, decoding the destination
   when needed.
+  `Device::block_addresses` finds the block and the offset of a GPU address, for a program that
+  binds by address.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own. It recognizes the `float3`,
   `half3` and `half4` forms of `air.mad` in iOS OpenGL ES shaders.
