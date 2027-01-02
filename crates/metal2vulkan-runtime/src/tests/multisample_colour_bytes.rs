@@ -4,8 +4,8 @@
 //! is copy unit `(x * n + s)` of row `y`, rows `bytesPerRow` apart, bit for bit (the conformance
 //! rows `buffer-colour-samples-*` hold Metal's own recording). A copy through the device's own copy
 //! between two images may answer another code of the same value (a NaN, a signed normalized -1),
-//! which the runtime's README names: those comparisons are of values, and each row prints how many
-//! bytes took another code.
+//! which docs/runtime/BLIT-ENCODERS.md names: those comparisons are of values, and each row prints
+//! how many bytes took another code.
 //!
 //! - [`every_device_copies_bytes_into_and_out_of_each_sample_of_a_colour_texture`]: [`ROWS`], each
 //!   at 2, 4 and 8 samples where the device makes the texture: a region copied in and out between

@@ -39,8 +39,8 @@
 //! and a probe a write of the pass reaches may also read what the runtime orders there:
 //!
 //! - the first write's texel at the pass's first reading draw, and the clear at a probe no draw
-//!   writes in the clearing row, which the runtime orders ahead of that draw (`docs/API.md`'s
-//!   accepted difference [`DRAWN_WITHOUT_BARRIER`]);
+//!   writes in the clearing row, which the runtime orders ahead of that draw
+//!   (`docs/ACCEPTED-DIFFERENCES.md`'s entry [`DRAWN_WITHOUT_BARRIER`]);
 //! - the second write's texel at the second read, which no side orders ([`DRAWN_WITHOUT_BARRIER`]).
 //!
 //! The same reads behind a barrier over the render targets are no cases: Metal's feature table gives

@@ -17,7 +17,7 @@
 //! Metal documents that `MTLDepthClipModeClamp` clamps such a depth to the viewport's. An M3 Max does so
 //! only for a fragment function that covers every sample: behind one with a discard, one that writes a
 //! sample mask, or under alpha to coverage, it tests and stores the depth as it is, cut to 0 and 1. The
-//! documented answer is taken beside that one (docs/API.md section 10).
+//! documented answer is taken beside that one (docs/ACCEPTED-DIFFERENCES.md).
 //!
 //! Nothing here can fault a GPU: draws of one triangle over 80 pixels, no loop.
 

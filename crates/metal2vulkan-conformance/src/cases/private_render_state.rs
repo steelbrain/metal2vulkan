@@ -1643,7 +1643,7 @@ fn opengl_mode(b: &mut Bench<'_>) {
     };
     // A fragment function that writes a depth, in a pipeline without a depth attachment. Out of the
     // mode the M3 Max's driver refuses the state and the runtime makes it, an accepted difference
-    // (docs/API.md), which this row leaves unasked.
+    // (docs/ACCEPTED-DIFFERENCES.md), which this row leaves unasked.
     b.row("depth-without-an-attachment", |b| {
         let format = PixelFormat::R32Float;
         let colors = [Some(ColorState::new(format))];

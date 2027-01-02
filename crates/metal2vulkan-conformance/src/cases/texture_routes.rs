@@ -19,8 +19,9 @@
 //! accesses are left out. **The points** are 6 by 6, a quarter off a texel's centre, from outside
 //! one edge to outside the other. **The samplers** are the nearest ones that clamp to the edge, to
 //! a transparent border and to a white one; the extended-range textures are read through the first
-//! alone, as the runtime's README names their borders a known gap, and a 4:2:2 texture's reads are
-//! compared inside it alone, as docs/API.md accepts another answer outside.
+//! alone, as docs/runtime/TEXTURE-GAPS.md names their borders a known gap, and a 4:2:2 texture's
+//! reads are compared inside it alone, as docs/ACCEPTED-DIFFERENCES.md accepts another answer
+//! outside.
 //!
 //! `texture-routes-planes-slots` and `texture-routes-planes-handles` ask the same of the two-plane
 //! formats whose texels Metal converts, over surfaces of each `IOSurfaceYCbCrMatrix`: the three
@@ -285,8 +286,9 @@ fn samplers() -> [(&'static str, SamplerSpec); 3] {
 }
 
 /// Those of `samplers`, in the order of [`samplers`], that a texture of `format` is read through. The
-/// border of an extended-range texture is a known gap of the runtime (its README, Known gaps of
-/// textures), so such a one is read through the first alone, which clamps to the edge.
+/// border of an extended-range texture is a known gap of the runtime
+/// (docs/runtime/TEXTURE-GAPS.md), so such a one is read through the first alone, which clamps to
+/// the edge.
 fn sampled<T>(format: PixelFormat, samplers: &[T]) -> &[T] {
     match format {
         PixelFormat::BGR10XR
@@ -299,7 +301,7 @@ fn sampled<T>(format: PixelFormat, samplers: &[T]) -> &[T] {
 
 /// The points along either axis whose results of `access` to a texture of `format` are compared:
 /// all, or those inside the texture for a read of a 4:2:2 one, whose read outside is an accepted
-/// difference (docs/API.md, section 10).
+/// difference (docs/ACCEPTED-DIFFERENCES.md).
 fn steps(format: PixelFormat, access: &str) -> Range<u32> {
     match (format, access) {
         (PixelFormat::GBGR422 | PixelFormat::BGRG422, "read") => 1..N + 1,

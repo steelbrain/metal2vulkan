@@ -9,8 +9,8 @@
 //!   every call, command buffer statuses, the notices our side announced, and explicit facts about
 //!   what did not happen.
 //! - Comparison is **exact by default** ([`compare`]). A loosened field names either a degrade
-//!   notice's code or an entry of `docs/API.md`'s accepted differences, and the comparison fails
-//!   where that entry is gone or the notice did not fire ([`allowance`]).
+//!   notice's code or an entry of `docs/ACCEPTED-DIFFERENCES.md`, and the comparison fails where
+//!   that entry is gone or the notice did not fire ([`allowance`]).
 //! - **Every notice we announce is named by the case**, or the case is divergent. Metal announces
 //!   none, so a notice of ours that no declaration of the case names is a difference reaching a
 //!   consumer with nothing said about it. The declarations are a set and the announced notices

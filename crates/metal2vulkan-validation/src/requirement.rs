@@ -41,9 +41,9 @@ pub enum Limit {
     /// reference: the census counts them apart and never as unresolved.
     Metal,
     /// `metal2vulkan-runtime` answers the structure with a typed refusal, or offers no call for it
-    /// and the consumer refuses it itself (its README's known gaps): the Metal oracle runs it, the
-    /// engine's candidate refuses it, typed, and its rows are classified and closed without a
-    /// candidate run, counted apart and never as unresolved. `candidate::tests::runtime_limits`
+    /// and the consumer refuses it itself (the known gaps in docs/runtime/): the Metal oracle runs
+    /// it, the engine's candidate refuses it, typed, and its rows are classified and closed without
+    /// a candidate run, counted apart and never as unresolved. `candidate::tests::runtime_limits`
     /// holds each such requirement: to the refusal, on the test device, where the runtime has a
     /// call for the shape, and else to the runtime publishing none. The day the runtime builds the
     /// shape that test fails, and the limit becomes [`Limit::Candidate`] until the candidate maps
@@ -190,42 +190,46 @@ requirements! {
     /// buffer, `executor_contract::mesh::mesh_threadgroup_memory_requirement`), its row or case: the
     /// runtime refuses the mesh render pipeline state of such a function at its creation on every
     /// device (`Device::new_mesh_render_pipeline_state`'s `metal2vulkan_runtime::Gap::RenderPipeline`),
-    /// as the known gap its README states: "A mesh function with such an argument is refused at the
-    /// creation (`Gap::RenderPipeline`): no call of Metal's sets its length". That sentence is its
-    /// guard. So the limit is the runtime's ([`Limit::Runtime`]) and the engine's candidate does not
-    /// run the case. An object function's arguments both executors size
-    /// (`setObjectThreadgroupMemoryLength:atIndex:`), and it, as every other object or mesh case,
-    /// the engine's candidate draws through the runtime (`platform::runtime_mesh`).
+    /// as the known gap docs/runtime/RENDER-PIPELINES.md states: "A mesh function with such an
+    /// argument is refused at the creation (`Gap::RenderPipeline`): no call of Metal's sets its
+    /// length". That sentence is its guard. So the limit is the runtime's ([`Limit::Runtime`]) and
+    /// the engine's candidate does not run the case. An object function's arguments both executors
+    /// size (`setObjectThreadgroupMemoryLength:atIndex:`), and it, as every other object or mesh
+    /// case, the engine's candidate draws through the runtime (`platform::runtime_mesh`).
     MeshThreadgroupMemory = "mesh_threadgroup_memory", ENGINE, Runtime;
     /// An indexed draw that reads past its index buffer: a case's out-of-bounds target of a draw's
     /// index buffer (`executor_contract::case_requirements`). The runtime refuses a draw whose
     /// indices run past the buffer, as Metal's validation stops it
-    /// (`metal2vulkan_runtime::Refusal::IndexBufferOffset`, a refusal its README states, which is
-    /// its guard), so the limit is the runtime's ([`Limit::Runtime`]) and the engine's candidate
-    /// does not run the case. The case checker raises it from the case's literals, never a
-    /// source's structure, so no census row carries it. The Metal oracle draws it, so a case of it
-    /// stays Metal-qualified ([`Self::qualifies_on_metal`]).
+    /// (`metal2vulkan_runtime::Refusal::IndexBufferOffset`, a refusal
+    /// docs/runtime/RENDER-ENCODERS.md states, which is its guard), so the limit is the runtime's
+    /// ([`Limit::Runtime`]) and the engine's candidate does not run the case. The case checker
+    /// raises it from the case's literals, never a source's structure, so no census row carries it.
+    /// The Metal oracle draws it, so a case of it stays Metal-qualified
+    /// ([`Self::qualifies_on_metal`]).
     IndexBufferPastEnd = "index_buffer_past_end", ENGINE, Runtime;
     /// A depth/stencil attachment of both aspects (`executor_contract::case_requirements`), which
     /// the Metal oracle makes as Metal's separate `Depth32Float` and `Stencil8` textures, both
     /// attached to one pass: plain Metal on every Mac. The runtime does not build that form yet: it
     /// renders into no separate depth and stencil textures in one pass
     /// (`metal2vulkan_runtime::Gap::RenderPass` of `DepthStencilViews`, and its pipeline state
-    /// `Gap::RenderPipeline` of `DepthStencilFormats`, known gaps its README states, which are its
-    /// guard), so the limit is the runtime's ([`Limit::Runtime`]) and the engine's candidate does
-    /// not run the case. The case checker raises it from the case's literals, never a source's
-    /// structure, so no census row carries it. The Metal oracle draws it, so a case of it stays
-    /// Metal-qualified ([`Self::qualifies_on_metal`]).
+    /// `Gap::RenderPipeline` of `DepthStencilFormats`, known gaps docs/runtime/RENDER-PIPELINES.md
+    /// and RENDER-ENCODER-GAPS.md state, which are its guard), so the limit is the runtime's
+    /// ([`Limit::Runtime`]) and the engine's candidate does not run the case. The case checker
+    /// raises it from the case's literals, never a source's structure, so no census row carries it.
+    /// The Metal oracle draws it, so a case of it stays Metal-qualified
+    /// ([`Self::qualifies_on_metal`]).
     SeparateDepthStencil = "separate_depth_stencil", ENGINE, Runtime;
     /// A compute kernel's implicit imageblock, a tile pass's coverage of it
     /// (`ImageblockResource::implicit_coverage`, `executor_contract::case_requirements`): the
-    /// runtime builds no tile function, a known gap its README states. An explicit imageblock is
-    /// none: the run sets its size (`ComputeCommandEncoder::set_imageblock_size`).
+    /// runtime builds no tile function, a known gap in docs/runtime/RENDER-ENCODER-GAPS.md. An
+    /// explicit imageblock is none: the run sets its size
+    /// (`ComputeCommandEncoder::set_imageblock_size`).
     KernelImageblock = "kernel_imageblock", ENGINE, Runtime;
     /// A fragment function's imageblock, the case's cells of it
     /// (`executor_contract::case_requirements`). The runtime refuses a fragment function with an
     /// `[[imageblock_data]]` input or output at creation on every device (`Error::Translation`
-    /// naming `Imageblocks`, `NotImplemented`), a known gap its README states, which is its guard.
+    /// naming `Imageblocks`, `NotImplemented`), a known gap docs/runtime/RENDER-PIPELINES.md
+    /// states, which is its guard.
     FragmentImageblock = "fragment_imageblock", ENGINE, Runtime;
     /// A sparse texture a case binds (`executor_contract::case_requirements`). The runtime makes
     /// no sparse texture: its texture descriptor has no sparse form, so no call of it makes one.

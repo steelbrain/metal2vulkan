@@ -502,9 +502,9 @@ mod tests {
     /// are each native venue's row; a `float` output stores Metal's word, and has none. Each word
     /// apart is below Metal's as an unsigned integer, as is its largest channel's value; another
     /// channel's value lies above Metal's only in a word whose exponent Metal raised, by one
-    /// mantissa step of the truncated word's exponent (docs/API.md, `device-color-conversion`):
-    /// 5,956 converted words and 103 loaded ones apart in the exponent, a channel above Metal's in
-    /// 2 and none of them.
+    /// mantissa step of the truncated word's exponent (docs/PRECISION-NOTES.md,
+    /// `device-color-conversion`): 5,956 converted words and 103 loaded ones apart in the exponent,
+    /// a channel above Metal's in 2 and none of them.
     #[test]
     fn a_native_targets_rows_are_the_truncated_half_words_difference() {
         use crate::known_gaps::Expects;

@@ -109,8 +109,8 @@ const PAST: usize = 4;
 
 /// How far a linear sample of a surface read converted may lie from Metal's, over noise codes, and
 /// one of an `_sRGB` twin, whose texels the shader mixes by the fractions Metal takes to 256ths.
-/// The first two are measured (docs/API.md, `plane-sample-conversion`: 0.3511 the most on any
-/// device, and 0.3741 over the odd sizes' surfaces, whose noise is their own).
+/// The first two are measured (docs/PRECISION-NOTES.md, `plane-sample-conversion`: 0.3511 the most
+/// on any device, and 0.3741 over the odd sizes' surfaces, whose noise is their own).
 const LINEAR_BOUND: f64 = 0.36;
 const ODD_BOUND: f64 = 0.38;
 const TWIN_BOUND: f64 = 1.0 / 256.0 + 1.0 / 16384.0;

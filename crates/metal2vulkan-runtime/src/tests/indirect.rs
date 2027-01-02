@@ -2362,8 +2362,8 @@ pub(crate) mod on_device {
     /// index buffer, and over 16 from 16. The device is opened without the validation layer, so the
     /// count is the runtime's and the driver's, and once more through the view without generated
     /// commands, whose executions are multi-draws. Printed where the kernel offers the counter
-    /// (Linux), and held to no bound: the runtime README's known gaps carry a release build's
-    /// counts.
+    /// (Linux), and held to no bound: the known gaps in docs/runtime/INDIRECT-COMMAND-BUFFERS.md
+    /// carry a release build's counts.
     #[test]
     fn every_device_counts_an_execution_s_instructions() {
         const CALLS: u32 = 16;
@@ -2498,8 +2498,8 @@ pub(crate) mod on_device {
     /// gave a triangle each, in a buffer no function gives another type, in one a function gives
     /// lines and in one a function may give any, the user-space instructions an
     /// `execute_commands_in_buffer` call over 16 retires, and the GPU time of a command buffer that
-    /// executes them all, the median of 9 by turns. Printed, and held to no bound: the runtime
-    /// README's known gaps carry a release build's figures.
+    /// executes them all, the median of 9 by turns. Printed, and held to no bound:
+    /// the known gaps in docs/runtime/INDIRECT-COMMAND-BUFFERS.md carry a release build's figures.
     #[test]
     fn every_device_measures_commands_of_several_types() {
         const COMMANDS: u32 = 1_024;

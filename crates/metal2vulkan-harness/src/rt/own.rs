@@ -394,7 +394,8 @@ pub(crate) struct Gaps {
 /// last end, is only counted ([`Gaps::crossed`]): the runtime places a command buffer's GPU times
 /// by its pairing of the GPU's clock with the host's as it stands when the command buffer
 /// completes, and a pairing moved earlier or read again between two placements can put the later
-/// start before the earlier end (the runtime's README, Known gaps), so such a gap has no time.
+/// start before the earlier end ("Known gaps" in docs/runtime/QUEUES.md), so such a gap has no
+/// time.
 pub(crate) fn a_gaps(a: &[(u64, u64)], b: &[(u64, u64)]) -> Gaps {
     let mut gaps = Gaps::default();
     for pair in a.windows(2) {

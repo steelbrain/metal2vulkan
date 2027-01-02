@@ -916,7 +916,7 @@ pub(super) fn holds(got: &[u32], want: &[Option<u32>]) -> bool {
 /// in `m[1][0]`, `m[0][19]` in `m[1][3]`, `m[1][20]` in `m[2][4]`), and its load reads the store
 /// back; a store past `a`'s end, which the M3 drops too (`a` ends its 768 bytes), changes nothing.
 /// A store past `m`'s end, which the M3 lands in `b[0]`, is dropped here, every word of `b` intact
-/// (docs/API.md, "Threadgroup memory"). A load past an array's end completes, its value
+/// ("Threadgroup memory" in docs/FORMS.md). A load past an array's end completes, its value
 /// unspecified. Each array is one flat `Workgroup` array of its 64 leaves and the sink leaf, each
 /// access one index under exactly one `UMin`, with no compare, select or division
 /// ([`flat_accesses`]).

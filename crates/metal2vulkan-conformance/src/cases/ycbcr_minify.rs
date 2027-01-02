@@ -113,8 +113,8 @@ const ENDS_SITE: &str = "samples/ends";
 /// The site the middle sample of each group sits at.
 const MIDDLES_SITE: &str = "samples/middles";
 
-/// How far a linear sample may lie from Metal's: the bound `docs/API.md` states for the format in
-/// video range by BT.601, in its entry of the note `plane-sample-conversion`.
+/// How far a linear sample may lie from Metal's: the bound `docs/PRECISION-NOTES.md` states for the
+/// format in video range by BT.601, in its entry of the note `plane-sample-conversion`.
 const BOUND: f64 = 0.4053;
 
 /// One case: a band along one axis, and the hash plain Metal answered for it.

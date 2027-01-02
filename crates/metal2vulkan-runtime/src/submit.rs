@@ -1,8 +1,7 @@
 //! The submit thread: each queue's FIFO of command buffers, the holds at event waits, the groups
 //! held while a queue's earlier submissions run, the upload that goes ahead of later commits, and
-//! the submissions it passes to `vkQueueSubmit2`. The README's "Queues, command buffers and events"
-//! says when a command buffer goes, what a group holds and what sends it, and why; this names what
-//! holds it.
+//! the submissions it passes to `vkQueueSubmit2`. docs/runtime/QUEUES.md says when a command buffer
+//! goes, what a group holds and what sends it, and why; this names what holds it.
 //!
 //! While a queue has room ([`room`]), each of its command buffers goes with the ones already
 //! committed and ready behind it that its group takes, each the next staged in commit order
@@ -113,7 +112,7 @@ pub(crate) const GROUP_RUN: u64 = 16_000_000;
 /// ([`Work::capture`]) that count as [`GROUP_RUN`] in its expected run, fewer in proportion
 /// ([`copied_run`]), as no GPU time tells what such a copy takes; and the most that one submission
 /// copies: a larger capture is cut into pieces of it (`crate::capture`), two of them in flight.
-/// The runtime's README names the measurement.
+/// docs/runtime/QUEUES.md names the measurement.
 pub(crate) const COPY_RUN: u64 = 16 << 20;
 
 /// The GPU run, in nanoseconds, that `bytes` copied ahead of a command buffer add to its expected
@@ -188,9 +187,10 @@ pub(crate) fn room(in_flight: &VecDeque<(u64, u64)>, run: u64) -> bool {
 /// ([`WorkState::overdue`]). A driver may tell a device's loss to a later submission alone, and the
 /// work a fault cut off then never completes: with every queue waiting for room, nothing would
 /// submit again. 15 s, past each time a driver measured or documented takes to end a hang: NVIDIA's
-/// 4.3 s and 10.1 s after a fault on an RTX 3090 (the runtime's README, Known gaps) and amdgpu's job
-/// timeout of 2 s. A submission before that time may succeed and tell nothing. Work that runs
-/// longer than this gets one more submission behind it each time, in its place in the order.
+/// 4.3 s and 10.1 s after a fault on an RTX 3090 ("Known gaps" in docs/runtime/QUEUES.md) and
+/// amdgpu's job timeout of 2 s. A submission before that time may succeed and tell nothing. Work
+/// that runs longer than this gets one more submission behind it each time, in its place in the
+/// order.
 pub(crate) const ROOM_LIMIT: Duration = Duration::from_secs(15);
 
 /// The uploads that completed and wait for a round of the completion side, past which a read's own
@@ -4099,9 +4099,9 @@ impl WorkState {
     /// queue's group that goes now and was committed before it, the part of a command buffer
     /// before its event wait included: Metal submits a command buffer committed to a queue with
     /// nothing ahead of it at its commit, and its hazard tracking orders after that part a command
-    /// buffer of another queue, committed later, that shares a tracked resource with it (the
-    /// runtime README's M3 Max rows, and the conformance case event-signaller-of-a-wait). Both go
-    /// now either way: neither waits for anything more.
+    /// buffer of another queue, committed later, that shares a tracked resource with it
+    /// (docs/runtime/QUEUES.md, and the conformance case event-signaller-of-a-wait). Both go now
+    /// either way: neither waits for anything more.
     fn goes_before(&self, index: usize) -> Option<usize> {
         let before = self.fifos[index].first_committed();
         (0..self.fifos.len())

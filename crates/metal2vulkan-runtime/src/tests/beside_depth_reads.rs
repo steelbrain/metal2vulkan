@@ -10,9 +10,9 @@
 //! level, a draw after a memory barrier. A texture of other levels alone reads them there.
 //!
 //! Each level's depths and its stencil are held texel by texel. One driver writes the stencil of
-//! every level at level 0's place (the runtime's README, Known gaps of textures): the test asks each
-//! device with two passes, says so in its output, and there holds level 0's stencil to what that
-//! leaves and no other level's.
+//! every level at level 0's place (docs/runtime/TEXTURE-GAPS.md): the test asks each device with
+//! two passes, says so in its output, and there holds level 0's stencil to what that leaves and no
+//! other level's.
 //!
 //! The functions are the owned fixture `forms/depth_pyramids`, whose codes tell which texels each
 //! sample read; the conformance cases `depth_pyramids` hold Metal's answers.

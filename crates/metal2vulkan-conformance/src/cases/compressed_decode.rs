@@ -22,8 +22,9 @@
 //! **The device's decode is the answer.** Every device samples its own BC image through its own
 //! decode, the runtime's static note `compressed-texel-decode` of every block-compressed texture.
 //! Each round's texels are loosened by the largest difference that notice's catalogue entry
-//! (docs/API.md) states for the format's family on any driver, justified by the notice alone
-//! (`CompressedDecode::decode_bound`): a texel past it is the note's claim failing, a divergence.
+//! (docs/PRECISION-NOTES.md) states for the format's family on any driver, justified by the notice
+//! alone (`CompressedDecode::decode_bound`): a texel past it is the note's claim failing, a
+//! divergence.
 //!
 //! Nothing here can fault a GPU: one compute pass a round, one read-only texture, one buffer, one
 //! thread a texel inside the texture, no loop and no sampling.
@@ -222,13 +223,13 @@ impl CompressedDecode {
     }
 
     /// The largest difference from Metal's texel that `compressed-texel-decode`'s catalogue entry
-    /// (docs/API.md) states for the format's family, the largest of the drivers it names: a BC1
-    /// or BC2 channel 4/255 and BC3's 6/255 (its alpha), a BC4 or BC5 channel 7.4/255 and a signed
-    /// one 0.065, all on NVIDIA. An sRGB form's colour is the device's sRGB decode of a code within
-    /// 4/255 of Metal's, so its bound is that decode's largest step over 4/255, at the top of the
-    /// curve, which also covers its alpha. Both texels are `float`s, each its decode rounded by
-    /// up to half an ulp of a value below 1, so the bound takes that rounding of both on top: two
-    /// codes 6/255 apart can read 6/255 and a few billionths apart.
+    /// (docs/PRECISION-NOTES.md) states for the format's family, the largest of the drivers it
+    /// names: a BC1 or BC2 channel 4/255 and BC3's 6/255 (its alpha), a BC4 or BC5 channel 7.4/255
+    /// and a signed one 0.065, all on NVIDIA. An sRGB form's colour is the device's sRGB decode of
+    /// a code within 4/255 of Metal's, so its bound is that decode's largest step over 4/255, at
+    /// the top of the curve, which also covers its alpha. Both texels are `float`s, each its decode
+    /// rounded by up to half an ulp of a value below 1, so the bound takes that rounding of both on
+    /// top: two codes 6/255 apart can read 6/255 and a few billionths apart.
     fn decode_bound(&self) -> f64 {
         let format = self.format();
         let rounding = f64::from(f32::EPSILON) / 2.0;

@@ -7,7 +7,7 @@
 //! thread's last write was put back. Lines that hold no byte of the GPU's are swept too, and must
 //! keep every byte, as must every line while the GPU only reads. The bytes put back in the others
 //! are printed, not held: Metal promises them to no program, and the Iris Xe puts them back
-//! (the crate's README, Known gaps of memory blocks).
+//! (docs/runtime/MEMORY-GAPS.md).
 //!
 //! Every sweep notes the host's time, so the test counts those that fell inside the command
 //! buffers' GPU times: a round of writes the thread did not run beside would show nothing.

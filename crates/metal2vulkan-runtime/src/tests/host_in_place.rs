@@ -483,14 +483,13 @@ mod on_device {
 
     /// Off unified memory a texture over host memory's import is the counted copy whatever its
     /// size and usage: measured on discrete cards, in place lost to the copy on repeated reads at
-    /// every size on one card and on writes past a size on others (the crate's README, known gaps
-    /// of memory blocks), so no size or usage is in place there.
-    /// On every device in both forms, a texture of 16 by 4 and 64 by 64 RGBA8Unorm texels (256
-    /// bytes and 16 KiB) and of 1024 by 1024 BGRA8Unorm texels (4 MiB), each over an import of
-    /// its own, with usage read alone, read and shader write, and read and render target, made by
-    /// `Buffer::new_texture`: off unified memory each is the counted copy under
-    /// `OverCause::HostMemory`, and counts no restore pair and no texture in place. On unified
-    /// memory each form is printed, as the device's linear image decides it.
+    /// every size on one card and on writes past a size on others (docs/runtime/MEMORY-GAPS.md), so
+    /// no size or usage is in place there. On every device in both forms, a texture of 16 by 4 and
+    /// 64 by 64 RGBA8Unorm texels (256 bytes and 16 KiB) and of 1024 by 1024 BGRA8Unorm texels (4
+    /// MiB), each over an import of its own, with usage read alone, read and shader write, and read
+    /// and render target, made by `Buffer::new_texture`: off unified memory each is the counted
+    /// copy under `OverCause::HostMemory`, and counts no restore pair and no texture in place. On
+    /// unified memory each form is printed, as the device's linear image decides it.
     #[test]
     fn each_device_copies_a_texture_over_host_memory_off_unified_memory_whatever_its_size_and_usage(
     ) {

@@ -27,9 +27,9 @@
 //!   (6.16.3), and names nowhere which vertices or fragments a threadgroup holds. So both order the
 //!   memory they name among all threads (`Device` scope), a superset of any threadgroup. Vulkan has
 //!   no wait there wider than the subgroup's: the barrier is `OpControlBarrier(Subgroup, …)`, which
-//!   waits for the fragments of its simdgroup and for no other fragment (docs/API.md, Accepted
-//!   differences); a device without subgroups in the fragment stage refuses it. `mem_threadgroup`
-//!   names no memory there: a tile's is refused where the function reaches it
+//!   waits for the fragments of its simdgroup and for no other fragment
+//!   (docs/ACCEPTED-DIFFERENCES.md); a device without subgroups in the fragment stage refuses it.
+//!   `mem_threadgroup` names no memory there: a tile's is refused where the function reaches it
 //!   (`access::local::use_arena`). The specification lists no vertex function: refused.
 //! - **Simdgroup scope in a kernel, object or mesh function** ([`simdgroup_scope`]). Its simdgroup
 //!   is the subgroup, or a 32-lane cluster of it, only in the `Direct` and `Cluster32` tiers, and in

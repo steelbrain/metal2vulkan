@@ -167,7 +167,7 @@ def render(table):
       "gives other programs Metal's own interface answers the call itself, and this page does not "
       "say what it answers.")
     w("- **out of scope**: ray tracing, multi-GPU and macOS-only services, IOSurface, drawables "
-      "and source compiles, which the consumer owns, what the runtime's README gives its "
+      "and source compiles, which the consumer owns, what the runtime's guide gives its "
       "consumer (labels, heaps, binary archives, a resource's options), and items macOS does "
       "not offer.")
     w("")

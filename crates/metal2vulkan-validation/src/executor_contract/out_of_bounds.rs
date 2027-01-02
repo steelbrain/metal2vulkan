@@ -20,17 +20,16 @@
 //!   members, indexed by a number nothing bounds, lies in the private arena with them: the shader
 //!   checks the access against the arena's bounds, so an index past the array that stays in the
 //!   object reaches the member there, as in Metal's memory. Threadgroup memory keeps every access in its
-//!   own memory (the arena's sink, and a typed object's sink leaf past its leaves, docs/API.md,
-//!   "Threadgroup memory"), but no check reads an access past it as this contract's read rule
-//!   states, so the candidate does not run a case reaching past it ([`Check::Unchecked`]). A
-//!   loaded pointer is the address it holds, which nothing checks, so the candidate does not run
-//!   the case ([`Check::Unchecked`]), and a loaded resource id's index is masked onto the
-//!   descriptor arrays, whose elements no live texture owns are null descriptors. An attribute
-//!   buffer is fetched by fixed-function vertex input, which nothing bounds ([`Check::Unchecked`]),
-//!   or pulled in the shader through the slot its fetch names, contained as that slot is
-//!   ([`Fetch`]); a direct indexed draw's index buffer is bounded by `robustBufferAccess2` or the
-//!   binder's clamp; and a top-level texture array's dynamic index is clamped onto its elements in
-//!   the shader.
+//!   own memory (the arena's sink, and a typed object's sink leaf past its leaves, "Threadgroup
+//!   memory" in docs/FORMS.md), but no check reads an access past it as this contract's read rule
+//!   states, so the candidate does not run a case reaching past it ([`Check::Unchecked`]). A loaded
+//!   pointer is the address it holds, which nothing checks, so the candidate does not run the case
+//!   ([`Check::Unchecked`]), and a loaded resource id's index is masked onto the descriptor arrays,
+//!   whose elements no live texture owns are null descriptors. An attribute buffer is fetched by
+//!   fixed-function vertex input, which nothing bounds ([`Check::Unchecked`]), or pulled in the
+//!   shader through the slot its fetch names, contained as that slot is ([`Fetch`]); a direct
+//!   indexed draw's index buffer is bounded by `robustBufferAccess2` or the binder's clamp; and a
+//!   top-level texture array's dynamic index is clamped onto its elements in the shader.
 //! - **The read rule** ([`read_rule`]) says what an out-of-bounds read of the target may return:
 //!   zero under an in-shader check and under `robustBufferAccess2` (Vulkan's "Robust Buffer
 //!   Access 2": "reads ... outside of the checked range will return zero values"), and anything
@@ -447,7 +446,7 @@ pub fn containment(
         // access past the memory in it, a load there reading 0 and a store landing in the sink,
         // and a typed threadgroup object's index past its leaves takes the sink leaf after them,
         // a store there landing in it and a load reading it, a value MSL leaves unspecified
-        // (docs/API.md, "Threadgroup memory").
+        // ("Threadgroup memory" in docs/FORMS.md).
         OutOfBoundsResource::ThreadgroupMemory { .. } => made(
             ContainmentForm::Threadgroup,
             Medium::Arena,

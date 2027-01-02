@@ -156,7 +156,8 @@ const MOMENT_BYTES: u64 = 64 << 20;
 
 /// The pieces of memory given back and not yet freed, owned blocks and [`Loose`] memory together,
 /// past which the block-maker thread waits for no moment ([`MOMENT_NANOS`]): on Mesa's AMD
-/// driver each live import costs every submission host time (the README's Memory imports).
+/// driver each live import costs every submission host time ("Imported blocks" in
+/// docs/runtime/SHARED-WITH-OTHERS.md).
 const MOMENT_PIECES: usize = 32;
 
 /// How soon after a free of its class and length, in nanoseconds of
@@ -307,9 +308,9 @@ pub enum MemoryClass {
     /// discrete GPU it is system memory the GPU reads across its bus, as on a Mac with a discrete
     /// GPU. Where that type is not host-coherent, the runtime flushes what commands reach of it
     /// before each submission, and flushes and invalidates what they may write before the host
-    /// sees their progress (the crate's README, "Shared memory's coherence"): a range the commands
-    /// reach only through an address, with no binding or declaration naming it, is neither, nor
-    /// are the consumer's own host reads and writes outside those points.
+    /// sees their progress ("Shared memory's coherence" in docs/runtime/MEMORY.md): a range the
+    /// commands reach only through an address, with no binding or declaration naming it, is
+    /// neither, nor are the consumer's own host reads and writes outside those points.
     Shared,
 }
 
@@ -453,8 +454,8 @@ impl AllocationId {
 /// Plain data, which the consumer keeps as it likes (across a process's end included) and builds
 /// again field by field. The opaque addresses mean something only to a device of the same
 /// physical device and driver as the one that captured them (Vulkan's
-/// `bufferDeviceAddressCaptureReplay`); the crate's README, "Replaying a block's address", states
-/// what a replay keeps.
+/// `bufferDeviceAddressCaptureReplay`); "Replaying a block's address" in docs/runtime/MEMORY.md,
+/// states what a replay keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BlockCaptureInfo {
     /// The block's storage mode.
@@ -3783,9 +3784,9 @@ impl State {
     /// in use was not freed unused ([`enough`](Self::enough)). Without the last, a program that
     /// gives a unit back and takes one again, seconds apart, has a unit made at each take and one
     /// freed after each give-back, and none of those made is ever used: on Mesa's AMD driver a
-    /// make of Shared memory may hold every submission for hundreds of milliseconds (the README's
-    /// known gaps). The trade: a program that grows past that many units waits for one make on
-    /// its own thread, the take that finds no room.
+    /// make of Shared memory may hold every submission for hundreds of milliseconds
+    /// (docs/runtime/MEMORY-GAPS.md). The trade: a program that grows past that many units waits
+    /// for one make on its own thread, the take that finds no room.
     fn owes(&self, store: Store, charge: u64) -> bool {
         // The device tests' hold of the makes ahead of need, where they hold it.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

@@ -4,10 +4,10 @@
 //! one; a rasterizing state whose vertex function returns `void` runs the vertex function and
 //! rasterizes nothing. The runtime draws the first as Metal does, and makes it without the mode
 //! too, where only the M3 Max's driver refuses it ("depthAttachmentPixelFormat is not valid and
-//! shader writes to depth"; docs/API.md, accepted differences). It draws the second as Metal does,
-//! the translator compiling it as the descriptor with rasterization disabled and no fragment
-//! function, and refuses it without the mode as Metal does ("RasterizationEnabled is true but the
-//! vertex shader's return type is void"; `DescriptorError::RasterizedVoidVertex`).
+//! shader writes to depth"; docs/ACCEPTED-DIFFERENCES.md). It draws the second as Metal does, the
+//! translator compiling it as the descriptor with rasterization disabled and no fragment function,
+//! and refuses it without the mode as Metal does ("RasterizationEnabled is true but the vertex
+//! shader's return type is void"; `DescriptorError::RasterizedVoidVertex`).
 //!
 //! A render pass in the mode (`RenderPassDescriptor::open_gl_mode_enabled`) clips clip space's z at
 //! `-w`, whatever its pipeline states' own flag, which says which `VkPipeline` a state's creation

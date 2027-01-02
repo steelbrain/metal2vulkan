@@ -767,8 +767,8 @@ pub(crate) mod on_device {
     /// each of three dispatches, over ranges of those alone and over ranges that hold a fourth
     /// command with none, of commands that bind their own buffers and of ones that inherit the
     /// encoder's, the user-space instructions from its making to its commit and its GPU
-    /// time, the medians of 9 by turns. Printed, and held to no bound: the runtime README's known
-    /// gaps carry a release build's figures.
+    /// time, the medians of 9 by turns. Printed, and held to no bound:
+    /// the known gaps in docs/runtime/INDIRECT-COMMAND-BUFFERS.md carry a release build's figures.
     #[test]
     fn every_device_measures_an_execution_left_for_the_commit() {
         const EXECUTIONS: u32 = 64;

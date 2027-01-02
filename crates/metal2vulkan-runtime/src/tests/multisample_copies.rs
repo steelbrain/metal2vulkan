@@ -226,8 +226,8 @@ fn every_device_refuses_a_multisample_stencil_s_copy_under_the_driver_bug_row() 
 /// that format is refused each way at 4 bytes a texel, as their images are of two formats; one
 /// between two textures of the view's image's format is not. At 2 bytes a texel both ways are made,
 /// each sample's bytes its own, but on KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max), told by its
-/// driver-bug row, which lays such a copy out for one sample (the runtime's README). No copy between
-/// two formats of 4 bytes runs here.
+/// driver-bug row, which lays such a copy out for one sample (docs/runtime/TEXTURE-GAPS.md). No
+/// copy between two formats of 4 bytes runs here.
 #[test]
 fn every_device_refuses_a_copy_between_two_multisample_formats_under_the_driver_bug_row() {
     each_device(|name, _, device| {

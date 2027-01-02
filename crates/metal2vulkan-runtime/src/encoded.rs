@@ -471,8 +471,9 @@ impl IndirectRenderCommand {
     /// the command is given another or the CPU resets it, and a command buffer that executes the
     /// command keeps it until it completes. Metal draws with the state a command has when the GPU
     /// reaches it, so the state of a command that a command buffer that may run after the call
-    /// executes or copies does not change (the runtime README's known gaps). A reset or a draw a
-    /// function or a blit encodes leaves the command its state.
+    /// executes or copies does not change
+    /// (the known gaps in docs/runtime/INDIRECT-COMMAND-BUFFERS.md). A reset or a draw a function
+    /// or a blit encodes leaves the command its state.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's state;
     /// [`Refusal::InheritedPipelineState`] for a buffer whose commands inherit the encoder's;

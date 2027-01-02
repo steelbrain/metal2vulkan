@@ -1,7 +1,7 @@
 //! The device's caches: a kernel lowered and a `VkPipeline` compiled in one run cost little in the
-//! next. Compute and render pipelines. The README's "The cache directory" says what the directory
-//! holds, when each file is read, written and removed, and the bounds; this is what the code keeps
-//! to under it.
+//! next. Compute and render pipelines. "The cache directory" in docs/runtime/COMPUTE-PIPELINES.md
+//! says what the directory holds, when each file is read, written and removed, and the bounds; this
+//! is what the code keeps to under it.
 //!
 //! **The pipeline cache** is in parts, each one `VkPipelineCache`, internally synchronized, and one
 //! file: the open part, which new pipelines are made through and which alone grows and is written,

@@ -649,8 +649,8 @@ pub(crate) mod on_device {
     /// - `Counting` over a `Depth32Float_Stencil8` attachment, one draw of the triangle twice under
     ///   depth `Less` that writes: the second at the depth the first wrote, which it does not
     ///   pass, so 64; 128 would be each tested against the clear;
-    /// - `Boolean`, the front triangle: nonzero, read here as 1 (`docs/API.md`'s accepted
-    ///   difference: Metal writes 1).
+    /// - `Boolean`, the front triangle: nonzero, read here as 1
+    ///   (`docs/ACCEPTED-DIFFERENCES.md`'s entry: Metal writes 1).
     ///
     /// Without the extension, the 8 draws of a store each, and in the first shape, whose second
     /// draw replaces no bit, the query that counted the first ended with the rendering

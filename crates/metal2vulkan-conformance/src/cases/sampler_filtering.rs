@@ -5,7 +5,7 @@
 //! tree: `mipFilter`, `lodMinClamp`, `rAddressMode`, `borderColor` and `compareFunction`. `lodBias` and
 //! `reductionMode` are not here: Metal's feature table starts both at Apple10, so what the device this
 //! suite records on, an Apple9, reads with one set is undefined. Nor is `MTLSamplerMinMagFilter`'s raw
-//! value 2, which no header or document of Metal's declares (`docs/API.md`'s accepted differences).
+//! value 2, which no header or document of Metal's declares (`docs/ACCEPTED-DIFFERENCES.md`).
 //!
 //! Every row's observable is **a texel Metal filtered**, never a field read back. A sampler state
 //! is not observable; what it makes a sample return is.

@@ -6,8 +6,9 @@
 //! (`tests::command::on_device::cached_types_incoherent`). Every other entry point is the
 //! driver's own, and every object the driver's, so a device made through it is the driver's
 //! device with no type both cached and coherent: the runtime's Shared memory takes a cached type
-//! that is not coherent and makes its flushes and invalidates (the runtime README, "Shared
-//! memory's coherence"), in any build's device tests, a consumer's among them.
+//! that is not coherent and makes its flushes and invalidates
+//! ("Shared memory's coherence" in docs/runtime/MEMORY.md), in any build's device tests, a
+//! consumer's among them.
 //!
 //! It changes only what the device answers: the memory under those types stays coherent, and
 //! Vulkan allows both calls on coherent memory. So a run through it shows which flush and

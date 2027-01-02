@@ -8,9 +8,9 @@
 //! them through a view of the format itself: `B8G8R8A8_UNORM` and `A2R10G10B10_UNORM_PACK32`
 //! without the storage write without a format, no `A8_UNORM` image, `BGR10_XR` and `BGRA10_XR`
 //! held as the UNORM codes of their bits, the RGBX formats in their RGBA twin. The runtime writes
-//! such a texture through a view of another format at the slot, converting there (its README,
-//! known gaps of textures), so what lands in the texture's bytes is what this case compares: the
-//! channel order, the field a channel lands in, the X field, the alpha byte, and the
+//! such a texture through a view of another format at the slot, converting there
+//! (docs/runtime/TEXTURE-GAPS.md), so what lands in the texture's bytes is what this case compares:
+//! the channel order, the field a channel lands in, the X field, the alpha byte, and the
 //! extended-range codes. `RGB9E5Float`'s word is the `shared-exponent-*` cases' subject.
 //!
 //! The functions are the owned fixtures' `fpv_srgb_write` and `fpv_srgb_write_half` (kernels, one

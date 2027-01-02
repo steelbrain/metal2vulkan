@@ -128,8 +128,8 @@ impl Row {
 
 /// The one element of its row that holds a `half` product's rounding error: the row, the element's
 /// byte offset, and its two answers. The kernel's `fma(1025.0h, 0x1.ff8p-1h, -1024.0h)` rounds once
-/// on Metal, to `-0x1p-10h` (`0x9400`); a device whose `Fma` rounds the product first (docs/API.md,
-/// `NativeFma` and `DeviceArithmetic`) has 1024 there, and answers 0.
+/// on Metal, to `-0x1p-10h` (`0x9400`); a device whose `Fma` rounds the product first
+/// (docs/PRECISION-NOTES.md, `NativeFma` and `DeviceArithmetic`) has 1024 there, and answers 0.
 const PRODUCT_ERROR: (&str, usize, [u64; 2]) = (
     "truncating-zero-extending-fusing-and-clamping-at-once",
     36,

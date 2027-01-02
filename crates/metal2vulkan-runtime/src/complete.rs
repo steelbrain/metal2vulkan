@@ -43,8 +43,9 @@
 //! of the runtime's for what another thread does, a standby leads at once ([`waits_inside`]). The
 //! thread the handler was on ends that queue's line as it returns, and stands by. A thread that goes
 //! into a handler with no standby left starts one, so there is always one while handlers run, up to
-//! [`COMPLETION_THREADS`]; past that a handler that stays holds back what is behind it (the
-//! runtime's README, Known gaps). A standby ends once another has slept beside it for [`SPARE`].
+//! [`COMPLETION_THREADS`]; past that a handler that stays holds back what is behind it
+//! ("Known gaps" in docs/runtime/QUEUES.md). A standby ends once another has slept beside it for
+//! [`SPARE`].
 //!
 //! **What a value seen on the host means.** A retirement, a host read of bytes the GPU wrote, a
 //! value the guest sees that a GPU signal raised, and a free are gated by a host wait on the
@@ -106,8 +107,8 @@ pub(crate) const LOSS_POLL: Duration = Duration::from_millis(100);
 /// How long the device completes nothing, with work in flight, before the runtime makes a
 /// submission of its own (`Settle::ask`), and each time again until something completes: a driver
 /// may tell a loss to a later submission alone, and never end the wait for the work the loss cut
-/// off (NVIDIA's; the runtime's README, Known gaps). Work that runs longer than this takes one
-/// command buffer that does no work behind it for each.
+/// off (NVIDIA's; "Known gaps" in docs/runtime/QUEUES.md). Work that runs longer than this takes
+/// one command buffer that does no work behind it for each.
 const LOSS_ASK: Duration = Duration::from_secs(5);
 
 /// How long a handler runs on the thread that leads before a standby leads in its place, at most
@@ -933,10 +934,10 @@ impl Done {
 
     /// Waits until the progress semaphore reaches `value`, or the device is lost by a call of
     /// another thread's, which ends the wait within [`LOSS_POLL`]: the driver may never end one
-    /// for work a fault cut off (the runtime's README, Known gaps). At a loss the driver may still
-    /// run what it was given, so the caller gives nothing back by this wait's end; [`Done::wait`]
-    /// is for one that does, on any thread but the submit thread, whose end it waits for. `each`
-    /// runs every [`LOSS_POLL`] of the wait, with no lock held.
+    /// for work a fault cut off ("Known gaps" in docs/runtime/QUEUES.md). At a loss the driver may
+    /// still run what it was given, so the caller gives nothing back by this wait's end;
+    /// [`Done::wait`] is for one that does, on any thread but the submit thread, whose end it waits
+    /// for. `each` runs every [`LOSS_POLL`] of the wait, with no lock held.
     ///
     /// Ok says whether the driver answered the value reached; false where the loss ended the wait.
     /// It confirms nothing: a lost device's driver may answer so for work that never ran (the module

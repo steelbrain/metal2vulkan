@@ -625,7 +625,8 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                 // (lavapipe's clipper draws the full-screen triangle as a fan whose seam crosses
                 // the one pixel, each piece reading 2 of the 4 bits:
                 // `PrecisionNote::ClippedCoverageSplit`; Intel's Windows driver for the UHD
-                // Graphics 630 runs the function once a sample: the runtime README's known gap).
+                // Graphics 630 runs the function once a sample:
+                // the known gaps in docs/runtime/RENDER-PIPELINES.md).
                 let whole_mask = close(got, [n, n, n, 1.0]);
                 if !whole_mask {
                     println!(

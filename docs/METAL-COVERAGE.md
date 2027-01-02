@@ -4,7 +4,7 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 - **implemented**: the counterpart answers it. A call can still refuse some inputs, which [`REFUSALS.md`](REFUSALS.md) lists with the device conditions; the counterpart's Rustdoc says what differs.
 - **missing**: no counterpart yet; the size is the work to build it (S: a day or less, M: days, L: a week or more, XL: a new subsystem). Through these crates alone a missing call cannot answer wrongly: a Rust program that needs it does not build. A consumer that gives other programs Metal's own interface answers the call itself, and this page does not say what it answers.
-- **out of scope**: ray tracing, multi-GPU and macOS-only services, IOSurface, drawables and source compiles, which the consumer owns, what the runtime's README gives its consumer (labels, heaps, binary archives, a resource's options), and items macOS does not offer.
+- **out of scope**: ray tracing, multi-GPU and macOS-only services, IOSurface, drawables and source compiles, which the consumer owns, what the runtime's guide gives its consumer (labels, heaps, binary archives, a resource's options), and items macOS does not offer.
 
 ## Totals
 
@@ -985,7 +985,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 |---|---|---|---|
 | `MTLArgumentEncoder` | protocol | missing | M: argument encoders |
 | `MTLArgumentEncoder.device` | property | missing | M: argument encoders |
-| `MTLArgumentEncoder.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLArgumentEncoder.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLArgumentEncoder.encodedLength` | property | missing | M: argument encoders |
 | `MTLArgumentEncoder.alignment` | property | missing | M: argument encoders |
 | `MTLArgumentEncoder.setArgumentBuffer:offset:` | method | missing | M: argument encoders |
@@ -1016,17 +1016,17 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
-| `MTLBinaryArchiveDescriptor` | class | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLBinaryArchiveDescriptor.url` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLBinaryArchive` | protocol | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLBinaryArchive.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLBinaryArchive.device` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLBinaryArchive.addComputePipelineFunctionsWithDescriptor:error:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLBinaryArchive.addRenderPipelineFunctionsWithDescriptor:error:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLBinaryArchive.addTileRenderPipelineFunctionsWithDescriptor:error:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLBinaryArchive.addMeshRenderPipelineFunctionsWithDescriptor:error:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLBinaryArchiveDescriptor` | class | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLBinaryArchiveDescriptor.url` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLBinaryArchive` | protocol | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLBinaryArchive.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLBinaryArchive.device` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLBinaryArchive.addComputePipelineFunctionsWithDescriptor:error:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLBinaryArchive.addRenderPipelineFunctionsWithDescriptor:error:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLBinaryArchive.addTileRenderPipelineFunctionsWithDescriptor:error:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLBinaryArchive.addMeshRenderPipelineFunctionsWithDescriptor:error:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLBinaryArchive.addLibraryWithDescriptor:error:` | method | missing | S: a library's functions in a binary archive (macOS 15) |
-| `MTLBinaryArchive.serializeToURL:error:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLBinaryArchive.serializeToURL:error:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLBinaryArchive.addFunctionWithDescriptor:library:error:` | method | missing | S: one function in a binary archive |
 
 ### MTLBlitCommandEncoder.h
@@ -1146,7 +1146,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLCommandBuffer.commandQueue` | property | missing | S: a query metal2vulkan-runtime does not answer |
 | `MTLCommandBuffer.retainedReferences` | property | missing | S: YES for every runtime command buffer (it retains what it uses) |
 | `MTLCommandBuffer.errorOptions` | property | missing | M: encoder execution status (`MTLCommandBufferErrorOptionEncoderExecutionStatus`): which encoder faulted, in the error's `encoderInfos` |
-| `MTLCommandBuffer.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLCommandBuffer.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLCommandBuffer.kernelStartTime` | property | implemented | `CommandBuffer::kernel_start_time` (runtime) |
 | `MTLCommandBuffer.kernelEndTime` | property | implemented | `CommandBuffer::kernel_end_time` (runtime) |
 | `MTLCommandBuffer.logs` | property | missing | M: shader logging |
@@ -1187,7 +1187,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 |---|---|---|---|
 | `MTLCommandEncoder` | protocol | implemented | `ComputeCommandEncoder` (runtime) |
 | `MTLCommandEncoder.device` | property | missing | S: every encoder's device |
-| `MTLCommandEncoder.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLCommandEncoder.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLCommandEncoder.endEncoding` | method | implemented | `ComputeCommandEncoder::end_encoding` (runtime): each encoder's `end_encoding(self)` |
 | `MTLCommandEncoder.barrierAfterQueueStages:beforeStages:` | method | implemented | `ComputeCommandEncoder::barrier_after_queue_stages` (runtime): each encoder's `barrier_after_queue_stages`, taking no stages: it records nothing, as every encoder is ordered after the queue's earlier work already |
 | `MTLCommandEncoder.insertDebugSignpost:` | method | missing | S: debug signposts: no effect on results |
@@ -1199,7 +1199,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
 | `MTLCommandQueue` | protocol | implemented | `CommandQueue` (runtime) |
-| `MTLCommandQueue.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLCommandQueue.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLCommandQueue.device` | property | implemented | `CommandQueue::device` (runtime) |
 | `MTLCommandQueue.commandBuffer` | method | implemented | `CommandQueue::command_buffer` (runtime) |
 | `MTLCommandQueue.commandBufferWithDescriptor:` | method | missing | S: the descriptor's retained references and error options (log state is shader logging's) |
@@ -1218,7 +1218,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
 | `MTLComputeCommandEncoder` | protocol | implemented | `ComputeCommandEncoder` (runtime) |
-| `MTLComputeCommandEncoder.dispatchType` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLComputeCommandEncoder.dispatchType` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLComputeCommandEncoder.setComputePipelineState:` | method | implemented | `ComputeCommandEncoder::set_compute_pipeline_state` (runtime) |
 | `MTLComputeCommandEncoder.setBytes:length:atIndex:` | method | implemented | `ComputeCommandEncoder::set_bytes` (runtime): copied at the call; more than 4096 bytes refused |
 | `MTLComputeCommandEncoder.setBuffer:offset:atIndex:` | method | implemented | `ComputeCommandEncoder::set_buffer` (runtime) |
@@ -1282,7 +1282,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputePipelineReflection.bindings` | property | implemented | `ComputePipelineReflection::bindings` (translator) |
 | `MTLComputePipelineReflection.arguments` (deprecated) | property | implemented | `ComputePipelineReflection::bindings` (translator): deprecated for `bindings` |
 | `MTLComputePipelineDescriptor` | class | implemented | `ComputePipelineDescriptor` (translator) |
-| `MTLComputePipelineDescriptor.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLComputePipelineDescriptor.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLComputePipelineDescriptor.computeFunction` | property | implemented | `ComputePipelineDescriptor.kernel` (translator) |
 | `MTLComputePipelineDescriptor.threadGroupSizeIsMultipleOfThreadExecutionWidth` | property | implemented | `ComputePipelineDescriptor.threadgroup_size_is_multiple_of_execution_width` (translator) |
 | `MTLComputePipelineDescriptor.maxTotalThreadsPerThreadgroup` | property | implemented | `ComputePipelineDescriptor.max_total_threads_per_threadgroup` (translator) |
@@ -1291,7 +1291,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputePipelineDescriptor.supportIndirectCommandBuffers` | property | implemented | `ComputePipelineDescriptor.support_indirect_command_buffers` (translator) |
 | `MTLComputePipelineDescriptor.insertLibraries` (deprecated) | property | implemented | `FunctionDescriptor.libraries` (translator): the deprecated name of `preloadedLibraries` |
 | `MTLComputePipelineDescriptor.preloadedLibraries` | property | implemented | `FunctionDescriptor.libraries` (translator) |
-| `MTLComputePipelineDescriptor.binaryArchives` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLComputePipelineDescriptor.binaryArchives` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLComputePipelineDescriptor.reset` | method | implemented | `ComputePipelineDescriptor::new` (translator): a plain value: assign a new one |
 | `MTLComputePipelineDescriptor.linkedFunctions` | property | implemented | `FunctionDescriptor.linked` (translator) |
 | `MTLComputePipelineDescriptor.supportAddingBinaryFunctions` | property | implemented | `ComputePipelineDescriptor.support_adding_binary_functions` (translator) |
@@ -1302,7 +1302,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputePipelineDescriptor.contentionRelief` | property | missing | L: persistent kernels (macOS 27): forward progress and contention hints, unmeasured |
 | `MTLComputePipelineDescriptor.optimizeForPersistentKernel` | property | missing | L: persistent kernels (macOS 27): forward progress and contention hints, unmeasured |
 | `MTLComputePipelineState` | protocol | implemented | `ComputePipelineState` (runtime) |
-| `MTLComputePipelineState.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLComputePipelineState.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLComputePipelineState.reflection` | property | missing | S: the state's reflection after creation (macOS 26), nil for a state a device made, set only by Metal 4's compiler |
 | `MTLComputePipelineState.functionHandleWithName:` | method | missing | S: a handle by function name |
 | `MTLComputePipelineState.functionHandleWithBinaryFunction:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
@@ -1410,7 +1410,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.newCommandQueueWithDescriptor:` | method | implemented | `Device::new_command_queue` (runtime): the descriptor's `maxCommandBufferCount` is its argument |
 | `MTLDevice.heapTextureSizeAndAlignWithDescriptor:` | method | implemented | `Device::heap_texture_size_and_align` (runtime) |
 | `MTLDevice.heapBufferSizeAndAlignWithLength:options:` | method | implemented | `Device::heap_buffer_size_and_align` (runtime) |
-| `MTLDevice.newHeapWithDescriptor:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLDevice.newHeapWithDescriptor:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLDevice.newBufferWithLength:options:` | method | implemented | `Device::new_buffer` (runtime) |
 | `MTLDevice.newBufferWithBytes:length:options:` | method | missing | S: a buffer made with bytes; Managed: `Device::new_managed_buffer` |
 | `MTLDevice.newBufferWithBytesNoCopy:length:options:deallocator:` | method | implemented | `Device::import_host_memory, Device::new_buffer` (runtime): a block over the bytes, and a buffer in it; Managed: Device::new_managed_buffer |
@@ -1474,7 +1474,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:` | method | missing | S: sparse tiles |
 | `MTLDevice.sparseTileSizeInBytesForSparsePageSize:` | method | missing | S: sparse tiles |
 | `MTLDevice.sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:` | method | missing | S: sparse tiles |
-| `MTLDevice.maxBufferLength` | property | out of scope | the consumer's: it states one no larger than `MAX_BUFFER_LENGTH` (metal2vulkan-runtime's README, Memory blocks and buffers) |
+| `MTLDevice.maxBufferLength` | property | out of scope | the consumer's: it states one no larger than `MAX_BUFFER_LENGTH` (docs/runtime/MEMORY.md) |
 | `MTLDevice.counterSets` | property | missing | S: counter sets; the runtime samples none, so an empty list would be its answer |
 | `MTLDevice.newCounterSampleBufferWithDescriptor:error:` | method | missing | M: counter sample buffers |
 | `MTLDevice.sampleTimestamps:gpuTimestamp:` | method | missing | S: a CPU and GPU timestamp pair in the time base of `CommandBuffer::gpu_start_time` |
@@ -1485,7 +1485,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.supportsRenderDynamicLibraries` | property | missing | S: capability query |
 | `MTLDevice.newDynamicLibrary:error:` | method | implemented | `DynamicLibrary::new` (translator) |
 | `MTLDevice.newDynamicLibraryWithURL:error:` | method | missing | S: the bytes read from a file URL; `DynamicLibrary::new` takes their library |
-| `MTLDevice.newBinaryArchiveWithDescriptor:error:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLDevice.newBinaryArchiveWithDescriptor:error:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLDevice.supportsPlacementSparse` | property | missing | S: capability query; the runtime makes no placement-sparse buffers, so NO |
 | `MTLDevice.supportsRaytracing` | property | missing | S: capability query: the runtime builds no ray tracing, so NO is its answer (the query, not ray tracing) |
 | `MTLDevice.accelerationStructureSizesWithDescriptor:` | method | out of scope | ray tracing |
@@ -1549,7 +1549,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
 | `MTLDynamicLibrary` | protocol | implemented | `DynamicLibrary` (translator) |
-| `MTLDynamicLibrary.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLDynamicLibrary.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLDynamicLibrary.device` | property | missing | S: the device it was made on, which the translator's value has none of |
 | `MTLDynamicLibrary.installName` | property | implemented | `DynamicLibrary::install_name` (translator) |
 | `MTLDynamicLibrary.serializeToURL:error:` | method | missing | S: the bytes of `DynamicLibrary::library` written to a file URL |
@@ -1560,7 +1560,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 |---|---|---|---|
 | `MTLEvent` | protocol | implemented | `Event` (runtime) |
 | `MTLEvent.device` | property | implemented | `Event::device` (runtime) |
-| `MTLEvent.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLEvent.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLSharedEventListener` | class | missing | S: the shared event listener |
 | `MTLSharedEventListener.init` | method | missing | S: the shared event listener |
 | `MTLSharedEventListener.initWithDispatchQueue:` | method | out of scope | a GCD dispatch queue is macOS's: the listener runs its own thread |
@@ -1572,7 +1572,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLSharedEvent.waitUntilSignaledValue:timeoutMS:` | method | implemented | `SharedEvent::wait_until_signaled_value` (runtime) |
 | `MTLSharedEvent.signaledValue` | property | implemented | `SharedEvent::signaled_value` (runtime) |
 | `MTLSharedEventHandle` | class | implemented | `SharedEventHandle` (runtime) |
-| `MTLSharedEventHandle.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLSharedEventHandle.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 
 ### MTLFence.h
 
@@ -1580,7 +1580,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 |---|---|---|---|
 | `MTLFence` | protocol | implemented | `Fence` (runtime) |
 | `MTLFence.device` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
-| `MTLFence.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLFence.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 
 ### MTLFunctionConstantValues.h
 
@@ -1662,30 +1662,30 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
-| `MTLHeapDescriptor` | class | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeapDescriptor.size` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeapDescriptor.storageMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeapDescriptor.cpuCacheMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeapDescriptor.sparsePageSize` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeapDescriptor.hazardTrackingMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeapDescriptor.resourceOptions` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeapDescriptor.type` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLHeapDescriptor` | class | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeapDescriptor.size` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeapDescriptor.storageMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeapDescriptor.cpuCacheMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeapDescriptor.sparsePageSize` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeapDescriptor.hazardTrackingMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeapDescriptor.resourceOptions` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeapDescriptor.type` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLHeapDescriptor.maxCompatiblePlacementSparsePageSize` | property | missing | S: placement sparse heaps' largest page size |
-| `MTLHeap` | protocol | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.device` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.storageMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.cpuCacheMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.hazardTrackingMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.resourceOptions` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.size` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.usedSize` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.currentAllocatedSize` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.maxAvailableSizeWithAlignment:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.newBufferWithLength:options:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.newTextureWithDescriptor:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.setPurgeableState:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLHeap.type` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLHeap` | protocol | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.device` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.storageMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.cpuCacheMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.hazardTrackingMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.resourceOptions` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.size` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.usedSize` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.currentAllocatedSize` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.maxAvailableSizeWithAlignment:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.newBufferWithLength:options:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.newTextureWithDescriptor:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.setPurgeableState:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLHeap.type` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLHeap.newBufferWithLength:options:offset:` | method | implemented | `Device::new_heap_buffer` (runtime): a heap is a range of a block the consumer took (HeapRange) |
 | `MTLHeap.newTextureWithDescriptor:offset:` | method | implemented | `Device::new_heap_texture` (runtime): a heap is a range of a block the consumer took (HeapRange) |
 | `MTLHeap.newAccelerationStructureWithSize:` | method | out of scope | ray tracing |
@@ -1864,7 +1864,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLFunctionConstant.required` | property | implemented | `FunctionConstant::is_required` (translator) |
 | `MTLFunction` | protocol | implemented | `Function` (translator) |
 | `MTLFunction.label` | property | missing | S: labels of samplers, depth/stencil states, functions, libraries and texture handles |
-| `MTLFunction.device` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLFunction.device` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLFunction.functionType` | property | implemented | `Function::properties, FunctionProperties::function_type` (translator) |
 | `MTLFunction.patchType` | property | implemented | `Function::properties, FunctionProperties::patch_type` (translator) |
 | `MTLFunction.patchControlPointCount` | property | implemented | `Function::properties, FunctionProperties::patch_control_point_count` (translator) |
@@ -1897,7 +1897,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLFunctionReflection.userAnnotation` | property | implemented | `FunctionReflection::user_annotation` (translator) |
 | `MTLLibrary` | protocol | implemented | `Library` (translator) |
 | `MTLLibrary.label` | property | missing | S: labels of samplers, depth/stencil states, functions, libraries and texture handles |
-| `MTLLibrary.device` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLLibrary.device` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLLibrary.newFunctionWithName:` | method | implemented | `Library::function` (translator) |
 | `MTLLibrary.newFunctionWithName:constantValues:error:` | method | implemented | `Library::function, FunctionDescriptor.constants` (translator): the function with its constant values, in its stage's descriptor |
 | `MTLLibrary.newFunctionWithName:constantValues:completionHandler:` | method | implemented | `Library::function, FunctionDescriptor.constants` (translator): the function with its constant values, in its stage's descriptor |
@@ -1987,7 +1987,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRasterizationRateMapDescriptor.layerCount` | property | implemented | `RateMapDescriptor.layers` (translator) |
 | `MTLRasterizationRateMap` | protocol | implemented | `RasterizationRateMap` (translator): its values; no render pass draws through one |
 | `MTLRasterizationRateMap.device` | property | missing | S: the device it was made on, which the translator's value has none of |
-| `MTLRasterizationRateMap.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLRasterizationRateMap.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLRasterizationRateMap.screenSize` | property | implemented | `RasterizationRateMap::screen_size` (translator) |
 | `MTLRasterizationRateMap.physicalGranularity` | property | implemented | `RasterizationRateMap::physical_granularity` (translator) |
 | `MTLRasterizationRateMap.layerCount` | property | implemented | `RasterizationRateMap::layer_count` (translator) |
@@ -2132,7 +2132,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.memoryBarrierWithScope:afterStages:beforeStages:` | method | implemented | `RenderCommandEncoder::memory_barrier_with_scope` (runtime): one global memory barrier |
 | `MTLRenderCommandEncoder.memoryBarrierWithResources:count:afterStages:beforeStages:` | method | implemented | `RenderCommandEncoder::memory_barrier_with_resources` (runtime): one global memory barrier |
 | `MTLRenderCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:` | method | missing | M: counter sample buffers |
-| `MTLRenderCommandEncoder.setColorAttachmentMap:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLRenderCommandEncoder.setColorAttachmentMap:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
 
 ### MTLRenderPass.h
 
@@ -2189,7 +2189,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPassDescriptor.rasterizationRateMap` | property | missing | L: rasterization rate maps |
 | `MTLRenderPassDescriptor.sampleBufferAttachments` | property | missing | M: counter sample buffers |
 | `MTLRenderPassDescriptor.visibilityResultType` | property | implemented | `RenderPassDescriptor.visibility_result_type` (runtime) |
-| `MTLRenderPassDescriptor.supportColorAttachmentMapping` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLRenderPassDescriptor.supportColorAttachmentMapping` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
 | `MTLClearColorMake` | function | implemented | `ClearColor::new` (runtime) |
 
 ### MTLRenderPipeline.h
@@ -2206,10 +2206,10 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineColorAttachmentDescriptor.destinationAlphaBlendFactor` | property | implemented | `ColorAttachmentDescriptor.destination_alpha_blend_factor` (translator) |
 | `MTLRenderPipelineColorAttachmentDescriptor.alphaBlendOperation` | property | implemented | `ColorAttachmentDescriptor.alpha_blend_operation` (translator) |
 | `MTLRenderPipelineColorAttachmentDescriptor.writeMask` | property | implemented | `ColorAttachmentDescriptor.write_mask` (translator) |
-| `MTLLogicalToPhysicalColorAttachmentMap` | class | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
-| `MTLLogicalToPhysicalColorAttachmentMap.setPhysicalIndex:forLogicalIndex:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
-| `MTLLogicalToPhysicalColorAttachmentMap.getPhysicalIndexForLogicalIndex:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
-| `MTLLogicalToPhysicalColorAttachmentMap.reset` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLLogicalToPhysicalColorAttachmentMap` | class | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLLogicalToPhysicalColorAttachmentMap.setPhysicalIndex:forLogicalIndex:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLLogicalToPhysicalColorAttachmentMap.getPhysicalIndexForLogicalIndex:` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLLogicalToPhysicalColorAttachmentMap.reset` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
 | `MTLRenderPipelineReflection` | class | implemented | `RenderPipelineReflection` (translator) |
 | `MTLRenderPipelineReflection.vertexBindings` | property | implemented | `RenderPipelineReflection::vertex_bindings` (translator) |
 | `MTLRenderPipelineReflection.fragmentBindings` | property | implemented | `RenderPipelineReflection::fragment_bindings` (translator) |
@@ -2220,7 +2220,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineReflection.fragmentArguments` (deprecated) | property | implemented | `RenderPipelineReflection::fragment_bindings` (translator): deprecated for `fragmentBindings` |
 | `MTLRenderPipelineReflection.tileArguments` (deprecated) | property | implemented | `RenderPipelineReflection::tile_bindings` (translator): deprecated for `tileBindings` |
 | `MTLRenderPipelineDescriptor` | class | implemented | `RenderPipelineDescriptor` (translator) |
-| `MTLRenderPipelineDescriptor.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLRenderPipelineDescriptor.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLRenderPipelineDescriptor.vertexFunction` | property | implemented | `RenderPipelineDescriptor.vertex` (translator) |
 | `MTLRenderPipelineDescriptor.fragmentFunction` | property | implemented | `RenderPipelineDescriptor.fragment` (translator) |
 | `MTLRenderPipelineDescriptor.vertexDescriptor` | property | implemented | `RenderPipelineDescriptor.vertex_descriptor` (translator) |
@@ -2244,7 +2244,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineDescriptor.vertexBuffers` | property | implemented | `RenderPipelineDescriptor.vertex_buffers` (translator) |
 | `MTLRenderPipelineDescriptor.fragmentBuffers` | property | implemented | `RenderPipelineDescriptor.fragment_buffers` (translator) |
 | `MTLRenderPipelineDescriptor.supportIndirectCommandBuffers` | property | implemented | `RenderPipelineDescriptor.support_indirect_command_buffers` (translator) |
-| `MTLRenderPipelineDescriptor.binaryArchives` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLRenderPipelineDescriptor.binaryArchives` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLRenderPipelineDescriptor.vertexPreloadedLibraries` | property | implemented | `FunctionDescriptor.libraries` (translator): the vertex stage's `StageSource::Function` |
 | `MTLRenderPipelineDescriptor.fragmentPreloadedLibraries` | property | implemented | `FunctionDescriptor.libraries` (translator): the fragment stage's `StageSource::Function` |
 | `MTLRenderPipelineDescriptor.vertexLinkedFunctions` | property | implemented | `FunctionDescriptor.linked` (translator): the vertex stage's `StageSource::Function` |
@@ -2260,7 +2260,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineFunctionsDescriptor.fragmentAdditionalBinaryFunctions` | property | implemented | `RenderPipelineFunctionsDescriptor.fragment_additional_binary_functions` (runtime) |
 | `MTLRenderPipelineFunctionsDescriptor.tileAdditionalBinaryFunctions` | property | implemented | `RenderPipelineFunctionsDescriptor.tile_additional_binary_functions` (runtime) |
 | `MTLRenderPipelineState` | protocol | implemented | `RenderPipelineState` (runtime) |
-| `MTLRenderPipelineState.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLRenderPipelineState.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLRenderPipelineState.device` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
 | `MTLRenderPipelineState.reflection` | property | missing | S: the state's reflection after creation (macOS 26), nil for a state a device made, set only by Metal 4's compiler |
 | `MTLRenderPipelineState.functionHandleWithName:stage:` | method | missing | S: a handle by function name |
@@ -2295,14 +2295,14 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLTileRenderPipelineColorAttachmentDescriptorArray.objectAtIndexedSubscript:` | method | implemented | `TileRenderPipelineDescriptor.color_attachment_formats` (translator) |
 | `MTLTileRenderPipelineColorAttachmentDescriptorArray.setObject:atIndexedSubscript:` | method | implemented | `TileRenderPipelineDescriptor.color_attachment_formats` (translator) |
 | `MTLTileRenderPipelineDescriptor` | class | implemented | `TileRenderPipelineDescriptor` (translator) |
-| `MTLTileRenderPipelineDescriptor.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLTileRenderPipelineDescriptor.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLTileRenderPipelineDescriptor.tileFunction` | property | implemented | `TileRenderPipelineDescriptor.tile` (translator) |
 | `MTLTileRenderPipelineDescriptor.rasterSampleCount` | property | implemented | `TileRenderPipelineDescriptor.raster_sample_count` (translator) |
 | `MTLTileRenderPipelineDescriptor.colorAttachments` | property | implemented | `TileRenderPipelineDescriptor.color_attachment_formats` (translator) |
 | `MTLTileRenderPipelineDescriptor.threadgroupSizeMatchesTileSize` | property | implemented | `TileRenderPipelineDescriptor.threadgroup_size_matches_tile_size` (translator) |
 | `MTLTileRenderPipelineDescriptor.tileBuffers` | property | implemented | `TileRenderPipelineDescriptor.buffers` (translator) |
 | `MTLTileRenderPipelineDescriptor.maxTotalThreadsPerThreadgroup` | property | implemented | `TileRenderPipelineDescriptor.max_total_threads_per_threadgroup` (translator) |
-| `MTLTileRenderPipelineDescriptor.binaryArchives` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLTileRenderPipelineDescriptor.binaryArchives` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLTileRenderPipelineDescriptor.preloadedLibraries` | property | implemented | `FunctionDescriptor.libraries` (translator) |
 | `MTLTileRenderPipelineDescriptor.linkedFunctions` | property | implemented | `FunctionDescriptor.linked` (translator) |
 | `MTLTileRenderPipelineDescriptor.supportAddingBinaryFunctions` | property | implemented | `TileRenderPipelineDescriptor.support_adding_binary_functions` (translator) |
@@ -2311,7 +2311,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLTileRenderPipelineDescriptor.shaderValidation` | property | missing | L: shader validation (not scheduled) |
 | `MTLTileRenderPipelineDescriptor.requiredThreadsPerThreadgroup` | property | implemented | `TileRenderPipelineDescriptor.required_threads_per_threadgroup` (translator) |
 | `MTLMeshRenderPipelineDescriptor` | class | implemented | `MeshPipelineDescriptor` (translator) |
-| `MTLMeshRenderPipelineDescriptor.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLMeshRenderPipelineDescriptor.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLMeshRenderPipelineDescriptor.objectFunction` | property | implemented | `MeshPipelineDescriptor.object` (translator) |
 | `MTLMeshRenderPipelineDescriptor.meshFunction` | property | implemented | `MeshPipelineDescriptor.mesh` (translator) |
 | `MTLMeshRenderPipelineDescriptor.fragmentFunction` | property | implemented | `MeshPipelineDescriptor.fragment` (translator) |
@@ -2333,7 +2333,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLMeshRenderPipelineDescriptor.depthAttachmentPixelFormat` | property | implemented | `MeshPipelineDescriptor.depth_format` (translator) |
 | `MTLMeshRenderPipelineDescriptor.stencilAttachmentPixelFormat` | property | implemented | `MeshPipelineDescriptor.stencil_format` (translator) |
 | `MTLMeshRenderPipelineDescriptor.supportIndirectCommandBuffers` | property | implemented | `MeshPipelineDescriptor.support_indirect_command_buffers` (translator) |
-| `MTLMeshRenderPipelineDescriptor.binaryArchives` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLMeshRenderPipelineDescriptor.binaryArchives` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLMeshRenderPipelineDescriptor.objectLinkedFunctions` | property | implemented | `FunctionDescriptor.linked` (translator): the object stage's `StageSource::Function` |
 | `MTLMeshRenderPipelineDescriptor.meshLinkedFunctions` | property | implemented | `FunctionDescriptor.linked` (translator): the mesh stage's `StageSource::Function` |
 | `MTLMeshRenderPipelineDescriptor.fragmentLinkedFunctions` | property | implemented | `FunctionDescriptor.linked` (translator): the fragment stage's `StageSource::Function` |
@@ -2370,18 +2370,18 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
 | `MTLResource` | protocol | implemented | `Buffer` (runtime) |
-| `MTLResource.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLResource.device` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLResource.cpuCacheMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLResource.label` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLResource.device` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLResource.cpuCacheMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLResource.storageMode` | property | implemented | `Texture::descriptor, TextureDescriptor.storage_mode` (runtime): a texture's, through its descriptor; a buffer's is its block's class, which the consumer chose |
-| `MTLResource.hazardTrackingMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLResource.resourceOptions` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLResource.hazardTrackingMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLResource.resourceOptions` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLResource.setPurgeableState:` | method | missing | S: a query or call metal2vulkan-runtime does not answer |
-| `MTLResource.heap` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLResource.heapOffset` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLResource.heap` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLResource.heapOffset` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLResource.allocatedSize` | property | missing | S: as `MTLAllocation`'s |
 | `MTLResource.makeAliasable` | method | missing | S: a query or call metal2vulkan-runtime does not answer |
-| `MTLResource.isAliasable` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLResource.isAliasable` | method | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLResource.setOwnerWithIdentity:` | method | out of scope | memory accounting to another task: an OS service |
 
 ### MTLResourceStateCommandEncoder.h
@@ -2547,12 +2547,12 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLTextureDescriptor.mipmapLevelCount` | property | implemented | `TextureDescriptor.mipmap_level_count` (runtime) |
 | `MTLTextureDescriptor.sampleCount` | property | implemented | `TextureDescriptor.sample_count` (runtime) |
 | `MTLTextureDescriptor.arrayLength` | property | implemented | `TextureDescriptor.array_length` (runtime) |
-| `MTLTextureDescriptor.resourceOptions` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLTextureDescriptor.cpuCacheMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLTextureDescriptor.resourceOptions` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLTextureDescriptor.cpuCacheMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLTextureDescriptor.storageMode` | property | implemented | `TextureDescriptor.storage_mode` (runtime) |
-| `MTLTextureDescriptor.hazardTrackingMode` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLTextureDescriptor.hazardTrackingMode` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLTextureDescriptor.usage` | property | implemented | `TextureDescriptor.usage` (runtime) |
-| `MTLTextureDescriptor.allowGPUOptimizedContents` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLTextureDescriptor.allowGPUOptimizedContents` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLTextureDescriptor.compressionType` | property | missing | M: lossy compression (not scheduled) |
 | `MTLTextureDescriptor.swizzle` | property | implemented | `TextureDescriptor.swizzle` (runtime) |
 | `MTLTextureDescriptor.placementSparsePageSize` | property | missing | S: placement sparse textures' page size |
@@ -2565,9 +2565,9 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLTextureViewDescriptor.minLOD` | property | missing | M: a view's minimum LOD (macOS 27), unmeasured |
 | `MTLTexture` | protocol | implemented | `Texture` (runtime) |
 | `MTLTexture.rootResource` (deprecated) | property | missing | S: a view's root resource (deprecated: `parentTexture` and `buffer` answer it) |
-| `MTLTexture.parentTexture` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLTexture.parentRelativeLevel` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLTexture.parentRelativeSlice` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLTexture.parentTexture` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLTexture.parentRelativeLevel` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
+| `MTLTexture.parentRelativeSlice` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLTexture.buffer` | property | missing | S: the buffer a texture over a buffer was made from |
 | `MTLTexture.bufferOffset` | property | missing | S: the offset of a texture over a buffer in its buffer |
 | `MTLTexture.bufferBytesPerRow` | property | missing | S: the row pitch of a texture over a buffer |
@@ -2582,12 +2582,12 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLTexture.sampleCount` | property | implemented | `Texture::descriptor, TextureDescriptor.sample_count` (runtime): through the texture's descriptor |
 | `MTLTexture.arrayLength` | property | implemented | `Texture::descriptor, TextureDescriptor.array_length` (runtime): through the texture's descriptor |
 | `MTLTexture.usage` | property | implemented | `Texture::descriptor, TextureDescriptor.usage` (runtime): through the texture's descriptor |
-| `MTLTexture.shareable` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLTexture.shareable` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLTexture.framebufferOnly` | property | missing | S: NO for every texture but a drawable's, which the runtime has none of |
 | `MTLTexture.firstMipmapInTail` | property | missing | S: sparse tiles |
 | `MTLTexture.tailSizeInBytes` | property | missing | S: sparse tiles |
 | `MTLTexture.isSparse` | property | missing | S: sparse tiles |
-| `MTLTexture.allowGPUOptimizedContents` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
+| `MTLTexture.allowGPUOptimizedContents` | property | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) |
 | `MTLTexture.compressionType` | property | missing | M: lossy compression (not scheduled) |
 | `MTLTexture.gpuResourceID` | property | implemented | `Texture::gpu_resource_id` (runtime) |
 | `MTLTexture.getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:` | method | implemented | `Texture::get_bytes` (runtime) |

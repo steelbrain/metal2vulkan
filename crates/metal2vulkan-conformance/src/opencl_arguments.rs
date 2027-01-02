@@ -2,8 +2,8 @@
 //! by the kernel's own list: a side binds each as its own reflection says.
 //!
 //! Metal's reflection and the runtime's part here, which is an accepted difference
-//! (`docs/API.md` section 10): of a kernel of 26 or more buffer-indexed arguments Metal's pipeline
-//! takes one argument buffer of every pointer and one structure of every value, where the
+//! (`docs/ACCEPTED-DIFFERENCES.md`): of a kernel of 26 or more buffer-indexed arguments Metal's
+//! pipeline takes one argument buffer of every pointer and one structure of every value, where the
 //! runtime's takes each at its own index. No program can tell but by the reflection, so what a case
 //! compares is what the kernel read and wrote, never where a side bound it. A kernel of fewer is
 //! reflected alike.

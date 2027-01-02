@@ -598,8 +598,8 @@ pub(crate) mod on_device {
             }
             // Without `shaderStorageImageReadWithoutFormat` the device answers the read per
             // format where the slot declares none, and Intel's Windows driver for the UHD Graphics 630 answers it for
-            // `BGRA8Unorm`, whose reads give zero (the runtime README's known gap): no case is of
-            // a format in Metal's read-write tiers, so documented Metal defines no value there.
+            // `BGRA8Unorm`, whose reads give zero (docs/runtime/TEXTURE-GAPS.md): no case is of a
+            // format in Metal's read-write tiers, so documented Metal defines no value there.
             let enabled = &device.translator().profile().enabled().features;
             let asserted = !direct
                 || updated.read_form().is_some()

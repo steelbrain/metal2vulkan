@@ -37,7 +37,7 @@
 //! Not expanded (lowering refuses each call left, typed): a block whose size is not a literal
 //! `(2, 1)` or `(1, 2)`, and one of a 1D, buffer, depth array or cube texture through another
 //! sampler than the read one, whose texels past the texture or level Metal answers by rules of
-//! their own (docs/API.md, Block reads).
+//! their own ("Block reads" in docs/FORMS.md).
 
 use crate::budget::Meter;
 use crate::error::Error;

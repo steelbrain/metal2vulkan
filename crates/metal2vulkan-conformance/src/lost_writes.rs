@@ -2,11 +2,11 @@
 //! a case differs from Metal on a venue one names.
 //!
 //! RADV on RDNA3 loses a few of a pass's writes into a colour target it compresses, in about one
-//! replay of a hundred of a case that draws targets of a screen's size (the runtime's README, Known
-//! gaps of textures). No row of a site and an answer can hold that: the texels move, and most replays
-//! answer as Metal does. A row of the word `loses` names the case, the device and the driver's version
-//! instead, and the replay judges each difference there. A loss moves and a fault of ours repeats, so
-//! a [`Suspect`] is a loss where all of this holds:
+//! replay of a hundred of a case that draws targets of a screen's size
+//! (docs/runtime/TEXTURE-GAPS.md). No row of a site and an answer can hold that: the texels move,
+//! and most replays answer as Metal does. A row of the word `loses` names the case, the device and
+//! the driver's version instead, and the replay judges each difference there. A loss moves and a
+//! fault of ours repeats, so a [`Suspect`] is a loss where all of this holds:
 //!
 //! - the case holds no refusal, and at each site that differs it is at most [`MOST_WORDS`] elements of
 //!   a byte region that do. The sites are not counted: a lost write stays in its target, so each later

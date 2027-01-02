@@ -15,9 +15,9 @@
 //! Max orders a depth test by the bits without the sign, and so tests -1 as 1 and a NaN as greater
 //! than any number, and a pass that writes depth stores them so; an AMD GPU of an Intel Mac has -0.0
 //! below 0 and a NaN past the infinity of its sign; an Intel GPU of an Intel Mac compares as IEEE 754
-//! does, where a NaN passes `NotEqual` and `Always` alone (docs/API.md section 9,
-//! `metal2vulkan-degrade-restricted-depth-upload`). A copy keeps their bits, and the first case holds
-//! that.
+//! does, where a NaN passes `NotEqual` and `Always` alone (docs/PRECISION-NOTES.md,
+//! `metal2vulkan-degrade-restricted-depth-upload`). A copy keeps their bits, and the first case
+//! holds that.
 //!
 //! The copy into the depth is where a device may differ: RADV's and ANV's hold the nearest value of 0
 //! to 1, or 0 for a NaN, and NVIDIA's driver holds what Metal does. So each element of a column whose

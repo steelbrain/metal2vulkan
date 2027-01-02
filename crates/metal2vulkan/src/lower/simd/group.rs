@@ -80,9 +80,9 @@ pub(super) fn half_tree(g: &GroupPlan) -> bool {
 /// compute as a tree of shuffles over the lanes that take part ([`tree_fold`], [`tree_scan`]), with
 /// ordinary arithmetic, and never by the device's subgroup arithmetic: that is slower than the
 /// tree on every NVIDIA card measured and faster on the AMD and Intel cards measured, no Vulkan
-/// query tells them apart, and no form is taken at a loss on one card for a gain on another (the
-/// runtime README's known gaps hold the figures). A product and a prefix form take the same form
-/// as a sum.
+/// query tells them apart, and no form is taken at a loss on one card for a gain on another
+/// (docs/runtime/COMPUTE-PIPELINE-GAPS.md holds the figures). A product and a prefix form take the
+/// same form as a sum.
 pub(super) fn shuffle_tree(g: &GroupPlan) -> bool {
     g.scope == GroupScope::Simdgroup
         && (matches!(g.op, GroupOp::Sum | GroupOp::Product) || scan(g.op))

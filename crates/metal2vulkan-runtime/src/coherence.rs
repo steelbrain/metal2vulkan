@@ -1,6 +1,6 @@
 //! Shared memory's host coherence: the flushes and invalidates Vulkan asks of mapped memory of a
-//! Shared type that is not host-coherent. The README's "Shared memory's coherence" states at which
-//! points they are made, over what, and what counts them; this names what holds it.
+//! Shared type that is not host-coherent. "Shared memory's coherence" in docs/runtime/MEMORY.md
+//! states at which points they are made, over what, and what counts them; this names what holds it.
 //!
 //! The device's make reads the chosen type's `HOST_COHERENT` flag once ([`Coherence::of`]): where
 //! the type is host-coherent, the device holds no [`Coherence`], keeps no ranges and makes neither

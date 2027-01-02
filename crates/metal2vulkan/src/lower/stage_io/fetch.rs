@@ -254,7 +254,7 @@ pub enum ClassMatch {
     /// MTLVertexFormat to a float or half is valid", `MTLVertexAttributeDescriptor.format`) without
     /// saying what it reads: the value is our reading of a cast, and what the narrower formats read.
     /// Metal on an Apple M3 Max (macOS 27.0.1) makes no state of it: an accepted difference
-    /// (docs/API.md section 10, Conversions).
+    /// (docs/ACCEPTED-DIFFERENCES.md, Conversions).
     IntToFloat,
 }
 

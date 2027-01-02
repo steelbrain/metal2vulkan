@@ -34,13 +34,14 @@
 //!
 //! **One site of one kind of row is loosened, and only on one kind of venue.** The runtime
 //! presents a Mac keeping no texture compressed ([`crate::case::Venue::lossless_compression`]
-//! false), and a texture it places reads zero until written (its README, Textures), so the `fresh`
-//! site of every `Private` texture row and every pattern row reads zero where Metal reads its
-//! pattern; that site alone is declared, by [`crate::replay::without_compression`], which
-//! justifies nothing on a venue that presents the compression. The `written` site, the statuses
-//! and every `Shared` and `Managed` row still compare exactly. The depth row's bytes on a device
-//! that cannot hold Metal's denormal depths (`depth-denormals`, lavapipe's) are the device's own
-//! answer, which the suite declares for every case ([`crate::replay::NATIVE_NOTES`]).
+//! false), and a texture it places reads zero until written
+//! ("Textures" in docs/runtime/TEXTURES.md), so the `fresh` site of every `Private` texture row and
+//! every pattern row reads zero where Metal reads its pattern; that site alone is declared, by
+//! [`crate::replay::without_compression`], which justifies nothing on a venue that presents the
+//! compression. The `written` site, the statuses and every `Shared` and `Managed` row still compare
+//! exactly. The depth row's bytes on a device that cannot hold Metal's denormal depths
+//! (`depth-denormals`, lavapipe's) are the device's own answer, which the suite declares for every
+//! case ([`crate::replay::NATIVE_NOTES`]).
 //!
 
 //! # Why one process is the right place for this

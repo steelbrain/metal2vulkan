@@ -18,10 +18,10 @@
 //!   format's missing green and blue 0, its missing alpha 1), `Zero` 0 and `One` 1.
 //!
 //! A write-only image's write is stored as written, channel `c` from lane `c`: the runtime's rule
-//! (its README's known gaps of textures, "A swizzle reaches a texture's sampled element alone";
-//! docs/API.md's accepted differences). The M3 Max stores channel `c` from the first lane whose
-//! source is `c`, and lane `c` where no lane names it, the swizzle undone: on `rgba8/BGRA` texel 0
-//! it stores `[0x91, 0x51, 0x11, 0xd1]` where the runtime stores `[0x11, 0x51, 0x91, 0xd1]`, and on
+//! (docs/runtime/TEXTURE-GAPS.md, "A swizzle reaches a texture's sampled element alone";
+//! docs/ACCEPTED-DIFFERENCES.md). The M3 Max stores channel `c` from the first lane whose source is
+//! `c`, and lane `c` where no lane names it, the swizzle undone: on `rgba8/BGRA` texel 0 it stores
+//! `[0x91, 0x51, 0x11, 0xd1]` where the runtime stores `[0x11, 0x51, 0x91, 0xd1]`, and on
 //! `rgba8/ARGB`, `rgba8/A` and `r8/A` it differs too. A plain-Metal kernel's write through an
 //! `RGBA8Unorm` view of `(B, G, R, A)` is stored the same way there (probe
 //! `swizzled_view_stores.m`), and Metal's validation refuses such a write: the view reports no

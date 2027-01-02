@@ -967,10 +967,10 @@ fn a_bound_kernel_s_storage_view_is_contained_by_robust_buffer_access_2() {
     }
 }
 
-/// No check bounds a threadgroup access as the read rule states (docs/API.md, "Threadgroup
-/// memory": the arena's sink keeps an access past the memory in it), so a threadgroup target is
-/// the arena unchecked on every committed profile, under either domains, and a case reaching past
-/// it is refused before it runs, naming the form.
+/// No check bounds a threadgroup access as the read rule states ("Threadgroup memory" in
+/// docs/FORMS.md: the arena's sink keeps an access past the memory in it), so a threadgroup target
+/// is the arena unchecked on every committed profile, under either domains, and a case reaching
+/// past it is refused before it runs, naming the form.
 #[test]
 fn threadgroup_memory_is_checked_nowhere_and_its_case_is_refused() {
     use crate::candidate::engine::out_of_bounds_run;

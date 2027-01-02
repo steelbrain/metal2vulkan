@@ -15,8 +15,8 @@
 //! (8 texels) in, and rows 249 to 255 lie past it.
 //!
 //! The runtime makes no such texture: texels past the buffer are refused
-//! (`Refusal::BufferTextureLayout`, its README, Textures), as they would lie in memory the buffer
-//! does not hold, so each case's run of it ends at that refusal.
+//! (`Refusal::BufferTextureLayout`, "Textures" in docs/runtime/TEXTURES.md), as they would lie in
+//! memory the buffer does not hold, so each case's run of it ends at that refusal.
 //!
 //! - `buffer-tails-kernels` reads the texture through the format scout's `scout_read_u` and
 //!   `getBytes:` as made, after `scout_write_u` wrote every texel, and after `replaceRegion:`

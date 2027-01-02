@@ -72,12 +72,13 @@
 //! a pointer and 0 for a leaf. A component's stack has `N = ceil(k L / s)` frames ([`frames`]), `s`
 //! the smallest of its members' reserved frames: a lone function's `k`, and at least `k` always, so
 //! at `k` 1 a lone function's root runs and calls nothing. Past `N` a call is not made and yields
-//! zero, where Metal's answer is not a defined one (a recorded near-equivalent, API.md §10). `k` 0
-//! is taken as 1. Plain Metal and its API validation answer a lone function's depths below `k`,
-//! which the lowering does, and depth `k` too where the deepest call answers zero, which a call
-//! past the stack yields; Metal's shader validation reaches depth `k` and refuses past 908 for the
-//! 16-byte frame. Metal's backend keeps less in some frames than AIR keeps across the call, so a
-//! component of unequal frames reaches further than Metal's, never less, on the shapes measured.
+//! zero, where Metal's answer is not a defined one (a recorded near-equivalent,
+//! docs/ACCEPTED-DIFFERENCES.md). `k` 0 is taken as 1. Plain Metal and its API validation answer a
+//! lone function's depths below `k`, which the lowering does, and depth `k` too where the deepest
+//! call answers zero, which a call past the stack yields; Metal's shader validation reaches depth
+//! `k` and refuses past 908 for the 16-byte frame. Metal's backend keeps less in some frames than
+//! AIR keeps across the call, so a component of unequal frames reaches further than Metal's, never
+//! less, on the shapes measured.
 //!
 //! **A stack for each member.** The frames of one stack hold any member's slots, so members of unequal
 //! frames make it many times Metal's: a word beside 64 of them at `k` 4 is 72 frames of 268 bytes,

@@ -32,8 +32,7 @@
 //! one after another that write no byte another of them reads or writes run between one pair of
 //! barriers ([`CopyRun`]): the first that meets one of them, or any other command, waits for them
 //! all. Two ranges meet where they share a byte of one `VkBuffer`. Two blocks imported from one
-//! memory are two memories here, as they are in a dispatch's hazards (the README's known gaps of
-//! memory blocks).
+//! memory are two memories here, as they are in a dispatch's hazards (docs/runtime/MEMORY-GAPS.md).
 //!
 //! A fill is the commands [`crate::fill::record`] records. Ascending, disjoint fills of one buffer
 //! can share their pair of barriers when no alias or texture copies intervene. Adjacent whole-word
@@ -1026,10 +1025,10 @@ impl BlitCommandEncoder {
     /// samples, rows `bytesPerRow` apart, the layout Metal's copy was measured to take (Apple's
     /// documentation says nothing of it); samples outside the region keep theirs. A colour is moved
     /// as its bytes, through a texture of the runtime's own where the image has no view as unsigned
-    /// integers of them (the README's known gaps of blit encoders name what that costs, and what a
-    /// device's own copy may change). Into a 16-bit depth it carries
-    /// [`Texture::SAMPLE_DEPTH_COPY_NOTE`]. On a device without `VK_EXT_shader_stencil_export`
-    /// the stencil is drawn 9 times, counted in
+    /// integers of them ("Known gaps of blit encoders" in docs/runtime/BLIT-ENCODERS.md name what
+    /// that costs, and what a device's own copy may change). Into a 16-bit depth it carries
+    /// [`Texture::SAMPLE_DEPTH_COPY_NOTE`]. On a device without `VK_EXT_shader_stencil_export` the
+    /// stencil is drawn 9 times, counted in
     /// [`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws); each such copy counts in
     /// [`Metrics::sample_copies`](crate::Metrics::sample_copies).
     ///

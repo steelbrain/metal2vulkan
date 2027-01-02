@@ -115,20 +115,21 @@ pub enum StorageMode {
     /// `MTLStorageModePrivate`.
     Private,
     /// `MTLStorageModeMemoryless`: a transient lazily allocated attachment where the device offers
-    /// a `LAZILY_ALLOCATED` memory type and the descriptor qualifies (the crate's README, textures
-    /// and known gaps of textures), and otherwise a device image as a Private texture's. As an
-    /// attachment it loads as its pass's load action says and is stored at every end of a
-    /// rendering, as a `DontCare` store is, so its contents last the whole render encoder across
-    /// the renderings the encoder ends and begins again inside it, as Metal keeps a memoryless
-    /// attachment's contents for its encoder; a `Load` on a non-transient image reads what it last
-    /// held, while a `Load` across encoders that switch from a transient image to its lazy
-    /// non-transient fallback reads undefined contents as in Metal. A heap's is an image of its
-    /// own as well ([`Device::new_heap_texture`]). Metal fails a command buffer that blits it,
-    /// that draws or dispatches a function using a texture slot it is bound at, whose encoder uses
-    /// it as a resource, or whose pass resolves into it
+    /// a `LAZILY_ALLOCATED` memory type and the descriptor qualifies
+    /// ("Textures" in docs/runtime/TEXTURES.md and known gaps of textures), and otherwise a device
+    /// image as a Private texture's. As an attachment it loads as its pass's load action says and
+    /// is stored at every end of a rendering, as a `DontCare` store is, so its contents last the
+    /// whole render encoder across the renderings the encoder ends and begins again inside it, as
+    /// Metal keeps a memoryless attachment's contents for its encoder; a `Load` on a non-transient
+    /// image reads what it last held, while a `Load` across encoders that switch from a transient
+    /// image to its lazy non-transient fallback reads undefined contents as in Metal. A heap's is
+    /// an image of its own as well ([`Device::new_heap_texture`]). Metal fails a command buffer
+    /// that blits it, that draws or dispatches a function using a texture slot it is bound at,
+    /// whose encoder uses it as a resource, or whose pass resolves into it
     /// ([`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource): the
-    /// command records nothing, but for the pass, which runs), makes no view of it ([`Refusal::MemorylessView`]), and the
-    /// CPU reaches it no more than a Private texture ([`Refusal::TextureBytesPrivate`]).
+    /// command records nothing, but for the pass, which runs), makes no view of it
+    /// ([`Refusal::MemorylessView`]), and the CPU reaches it no more than a Private texture
+    /// ([`Refusal::TextureBytesPrivate`]).
     Memoryless,
 }
 
@@ -3055,14 +3056,13 @@ impl Device {
     /// rounded up to, and the alignment raised to, the device's buffer-image granularity, so that
     /// a buffer placed by the same answers never shares a granularity page with the texture. The
     /// size is a multiple of 256 too: a device may keep data of its own after an image's texels and
-    /// write it by whole lines of memory, past the size it answers (the crate's README, a new
-    /// texture's place).
+    /// write it by whole lines of memory, past the size it answers (docs/runtime/TEXTURES.md).
     ///
     /// Every answer's alignment is at least the device's `nonCoherentAtomSize`, "the size and
     /// alignment in bytes that bounds concurrent access to host-mapped device memory": two
     /// resources placed by these answers and [`Device::heap_buffer_size_and_align`]'s never lie in
-    /// one line of it, so what the CPU writes into one stays while the GPU writes the other (the
-    /// crate's README, the known gaps of memory blocks).
+    /// one line of it, so what the CPU writes into one stays while the GPU writes the other
+    /// (docs/runtime/MEMORY-GAPS.md).
     ///
     /// The answer is the same for every storage mode. On a device with unified memory
     /// ([`Device::has_unified_memory`]), a texture whose image does not take the Shared memory type
@@ -3421,11 +3421,11 @@ impl Device {
     /// [`Device::new_texture`] makes one, and its range in the heap is left unused: it allocates,
     /// it aliases nothing in the heap, and its bytes are its own, not zeroed, as Metal's heap
     /// textures are not; its place in the heap is checked as one in the heap's memory is, and its
-    /// uses take the heap's id as one there does (the crate's README, the known gaps of textures).
-    /// So is a `Stencil8` texture, in a heap of either class on every device: no stencil image lies
-    /// on bytes that held anything else. The host reaches a Shared heap's texture as any texture's,
-    /// through [`Texture::replace_region`] and [`Texture::get_bytes`], whose copies go through the
-    /// GPU; where it lies in the block, the block's mapping over the image holds the device's own
+    /// uses take the heap's id as one there does (docs/runtime/TEXTURE-GAPS.md). So is a `Stencil8`
+    /// texture, in a heap of either class on every device: no stencil image lies on bytes that held
+    /// anything else. The host reaches a Shared heap's texture as any texture's, through
+    /// [`Texture::replace_region`] and [`Texture::get_bytes`], whose copies go through the GPU;
+    /// where it lies in the block, the block's mapping over the image holds the device's own
     /// layout, which Metal's texture states nothing of. A descriptor of `Memoryless` storage, which
     /// Metal's heap takes whatever the heap's own mode, is an image of its own in a heap of either
     /// class, as that Shared heap's texture is, at any `offset`, past the heap's end too: plain
@@ -3504,11 +3504,11 @@ impl Device {
     /// heap's texture is an image of its own, its place in the heap checked against the size
     /// query's answers ([`Device::heap_texture_size_and_align`]) as an image in the heap's memory
     /// is against its own. So is a `Stencil8` one in any heap, on every device: one driver leaves
-    /// in a stencil image, through a clear, values that come of what its bytes held before (the
-    /// crate's README, the known gaps of textures), and the pool keeps those bytes the stencils'
-    /// own (`crate::places::Sides`), which a heap's are not. A `Memoryless` descriptor's is an
-    /// image of its own in any heap, at any offset, its place unchecked, as plain Metal's takes
-    /// none of its heap.
+    /// in a stencil image, through a clear, values that come of what its bytes held before
+    /// (docs/runtime/TEXTURE-GAPS.md), and the pool keeps those bytes the stencils' own
+    /// (`crate::places::Sides`), which a heap's are not. A `Memoryless` descriptor's is an image of
+    /// its own in any heap, at any offset, its place unchecked, as plain Metal's takes none of its
+    /// heap.
     ///
     /// Err: [`Error::NoSuchBlock`]; for an image of its own, [`Device::heap_texture_size_and_align`]'s
     /// errors and [`Refusal::HeapTexturePlace`]; else [`Gap::HeapTexture`] for an exported block,
@@ -5477,9 +5477,9 @@ pub(crate) fn over_imported(texture: &Texture) -> bool {
 /// that an acquire could match, so the move home comes between a save of the bytes and their
 /// write-back, one counted pair in the texture's life, run inside the make ([`Image::homing`],
 /// [`Device::texture`]). On a discrete or virtual device, the copy at each use: its shaders would
-/// read the host's memory across the device's link at each use, slower than the copy (the
-/// crate's README, known gaps of memory blocks). Over several dma-bufs, the copy: the block's
-/// buffer is sparse, bound to many imports.
+/// read the host's memory across the device's link at each use, slower than the copy
+/// (docs/runtime/MEMORY-GAPS.md). Over several dma-bufs, the copy: the block's buffer is sparse,
+/// bound to many imports.
 fn import_laid(core: &Core, handle: ImportHandle) -> Result<Laid, OverCause> {
     match handle {
         ImportHandle::HostMemory if core.unified_memory() => Ok(Laid::HostMemory),
@@ -11478,7 +11478,7 @@ impl Texture {
     /// alone (`VUID-vkCmdCopyBufferToImage-pRegions-07931`), where Metal keeps every `float`. The
     /// runtime enables no `VK_EXT_depth_range_unrestricted` and reads no uploaded value, so on
     /// every device a texel uploaded outside `[0, 1]` is the device's, and a denormal or `-0.0`
-    /// may be stored as `+0.0` (docs/API.md's catalogue names what the devices measured keep). A
+    /// may be stored as `+0.0` (docs/PRECISION-NOTES.md names what the devices measured keep). A
     /// copy or an import into a multisample texture writes a fragment's depth in the copy's place,
     /// with the same bounds.
     pub const FLOAT_DEPTH_UPLOAD_NOTE: PrecisionNote = PrecisionNote::RestrictedDepthUpload;
@@ -11490,7 +11490,7 @@ impl Texture {
     /// (1 for 65535): the device converts it to a code, which Vulkan lets be either of the two
     /// codes nearest it. A device that rounds to nearest, as Vulkan says implementations should,
     /// or toward zero stores `c`, Metal's code; one that rounds up would store `c + 1`
-    /// (docs/API.md's catalogue names the devices measured). It is the note of a multisample 16-bit
+    /// (docs/PRECISION-NOTES.md names the devices measured). It is the note of a multisample 16-bit
     /// or 24-bit depth's contents saved and restored too ([`Texture::import_contents`]).
     pub const SAMPLE_DEPTH_COPY_NOTE: PrecisionNote = PrecisionNote::RoundedSampleDepthCopy;
 
@@ -13913,14 +13913,13 @@ pub(crate) trait TextureObject {
     /// storage element holds ([`TextureInner::storage_view`]), as a function may reach its first
     /// level through both, and an RTX 2080 reads through one view what a texel held before another
     /// thread of the threadgroup wrote it through another, whatever barrier of the threadgroup
-    /// stands between (the README's Known gaps of textures). Made at the first dispatch or draw
-    /// that binds it to a slot written or read at a level other than the constant 0, or through its
-    /// alias, and given back as it goes; a later bind makes nothing. Of a slot read as storage
-    /// (`read`), the run of its `read_form`'s views where those are of another format, whatever its
-    /// count of levels. For `views` of 64 bits, the run that holds those
-    /// ([`word_run`](Self::word_run)), which texture slot `slot` asks of the texture it holds. A 4:4:4
-    /// texture held as its planes has one level, and its run is its planes'
-    /// ([`TextureInner::planes_run`]).
+    /// stands between (docs/runtime/TEXTURE-GAPS.md). Made at the first dispatch or draw that binds
+    /// it to a slot written or read at a level other than the constant 0, or through its alias, and
+    /// given back as it goes; a later bind makes nothing. Of a slot read as storage (`read`), the
+    /// run of its `read_form`'s views where those are of another format, whatever its count of
+    /// levels. For `views` of 64 bits, the run that holds those ([`word_run`](Self::word_run)),
+    /// which texture slot `slot` asks of the texture it holds. A 4:4:4 texture held as its planes
+    /// has one level, and its run is its planes' ([`TextureInner::planes_run`]).
     ///
     /// Err: [`Gap::StorageElement`] of `StorageElementCase::WholeWords` where it has no such views,
     /// and of `StorageElementCase::LowerLevelWords` where the driver updates another level through them;
@@ -14522,7 +14521,7 @@ impl Buffer {
     /// around that span; where that call refuses the texture as not in place, this one makes the
     /// counted copy, which needs no fence. A texture in place over either import counts in
     /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
-    /// The crate's README ("Imported blocks") has what each asks of the device.
+    /// "Imported blocks" in docs/runtime/SHARED-WITH-OTHERS.md has what each asks of the device.
     ///
     /// Where the device's linear image does not take the texture ([`OverCause`] and
     /// [`PlaneLayoutCause`] name why: another pitch, a place off its memory alignment, a format or
@@ -14534,8 +14533,8 @@ impl Buffer {
     /// into and back: over a Shared buffer once a submission; over a Private buffer, or one in an
     /// exported block, whose bytes no host write reaches, once after each event that changes them;
     /// over a Managed buffer's device copy only at Metal's Managed events. Each copy counts in
-    /// [`Metrics::over_copies`](crate::Metrics::over_copies). The crate's README ("Textures") has
-    /// every cause and when each copy is made.
+    /// [`Metrics::over_copies`](crate::Metrics::over_copies).
+    /// "Textures" in docs/runtime/TEXTURES.md has every cause and when each copy is made.
     ///
     /// A 4:2:2 texture (`GBGR422`, `BGRG422`) is made over the buffer as any other 2D texture,
     /// its image `R8G8_UNORM` of the bytes at the buffer's pitch, which the functions lowered for

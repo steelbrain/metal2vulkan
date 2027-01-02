@@ -82,7 +82,7 @@ pub(crate) struct Deferred {
 }
 
 /// The most pipeline states a kernel may have given an execution's commands, however many those
-/// are, for [`in_place`]. Fixed: the README names the measurement.
+/// are, for [`in_place`]. Fixed: docs/runtime/INDIRECT-COMMAND-BUFFERS.md names the measurement.
 pub(crate) const STATES_IN_PLACE: usize = 16;
 
 /// The most dispatches an execution's commands may take under all of more states, for [`in_place`].

@@ -8,7 +8,7 @@
 //! also sample, and the four textures of an argument buffer whose IDs are 0, an index of the
 //! consumer's grant that no texture ever took, the index of a texture a draw read and that then
 //! went, and a live texture (not sampled: the runtime refuses a sample of an argument buffer's
-//! texture, a known gap of its README).
+//! texture, a known gap in docs/runtime/COMPUTE-PIPELINE-GAPS.md).
 //!
 //! The test holds what Metal defines: every command buffer completes without an error, and the
 //! live work beside the nil forms answers exactly, in every stage of both draws: the live

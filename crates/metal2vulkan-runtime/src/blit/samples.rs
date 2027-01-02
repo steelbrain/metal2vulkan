@@ -39,7 +39,7 @@
 //!   same on every device. The copy is between two images of one format, as Intel's driver for
 //!   Windows loses the device at one between two (`floor::DriverBug::MultisampleFormatCopy`). A
 //!   device whose copy between two images goes by value may write another code of the same value
-//!   there (the README's known gaps of blit encoders).
+//!   there ("Known gaps of blit encoders" in docs/runtime/BLIT-ENCODERS.md).
 //! - So do a depth's or a stencil's, through a texture of the same format, where the texture's
 //!   image takes no attachment usage for the draw or has no element for the kernel: one made without
 //!   `RenderTarget` or without `ShaderRead` usage.

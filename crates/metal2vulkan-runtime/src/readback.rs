@@ -2,7 +2,7 @@
 //! addresses, so any value read here may be forged. Each function bounds what its value can
 //! decide to the reading command buffer's own guest-visible results: it never fails, stalls or
 //! ends anything else, and never indexes host memory with the value. A rule test holds every such
-//! read to this module, and the runtime's README lists the sites.
+//! read to this module, and docs/runtime/QUEUES.md lists the sites.
 
 use std::ptr::NonNull;
 

@@ -4,7 +4,7 @@
 //! the runtime states the word at every binding: a texture of three levels; a view of its level
 //! 1, whose level 0 is that level; a texture of another size at the slot the last draw read, which
 //! changes the slot's binding alone; and nil, of which Metal defines no answer and the runtime
-//! states a width and a height of 0 (docs/API.md).
+//! states a width and a height of 0 (docs/FORMS.md).
 //!
 //! - `examples/size_queries`' `size_vertex` and `size_fragment` write texture 0's width, height
 //!   and level count as a colour, in steps of 1/255: the four in one encoder, a band of the target

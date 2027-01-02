@@ -289,8 +289,8 @@ pub(crate) struct Core {
     /// synchronization of a queue needs: the runtime's submissions and binds hold it for their
     /// calls, and the consumer's presents for theirs ([`Device::with_present_queue`]). One queue
     /// on every device, as presenting on a second queue of the family lost the device within
-    /// seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582 (the crate's
-    /// README, "Presenting"); the device tests
+    /// seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582
+    /// (docs/runtime/PRESENTING.md); the device tests
     /// `every_device_is_made_with_one_queue_however_many_its_family_offers` and
     /// `every_device_gets_one_queue_and_presents_and_submits_on_it` hold it.
     pub(crate) queue: Mutex<vk::Queue>,
@@ -1318,7 +1318,7 @@ impl Device {
     /// answer: every dispatch is still checked against the device's own limit
     /// ([`Limit::ThreadgroupMemory`](crate::Limit::ThreadgroupMemory)), so one past this answer
     /// and within that limit runs as before. An emulated SIMD group's scratch, which varies by
-    /// kernel, is not counted (the crate's README, known gaps).
+    /// kernel, is not counted (docs/runtime/COMPUTE-PIPELINE-GAPS.md).
     pub fn max_threadgroup_memory_length(&self) -> u32 {
         let max = self.shared.core.limits.max_shared_memory;
         (max.saturating_sub(VOTE_BYTES) / 16 * 16).min(METAL_THREADGROUP_MEMORY)
@@ -1522,8 +1522,8 @@ impl Device {
     /// waits for the device's idle, lavapipe being the one read (Mesa's `lvp_query.c`).
     ///
     /// One queue on every device, as presenting on a second queue of the family lost the device
-    /// within seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582 (the
-    /// crate's README, "Presenting"); the device tests
+    /// within seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582
+    /// (docs/runtime/PRESENTING.md); the device tests
     /// `every_device_is_made_with_one_queue_however_many_its_family_offers` and
     /// `every_device_gets_one_queue_and_presents_and_submits_on_it` hold it.
     pub fn with_present_queue<R>(&self, f: impl FnOnce(vk::Queue) -> R) -> R {
@@ -1864,13 +1864,13 @@ impl Device {
     ///
     /// The consumer then ends the process with `_exit`, whatever it answered: `exit()` with a live
     /// device is supported on no device (a driver's own exit teardown can fault after work ran;
-    /// the crate's README, "Quiesce and exit"). It joins a thread only once that thread has ended
-    /// and takes no lock a consumer's thread can hold. A second call returns at once, with the
-    /// first call's answer, or false while the first is still running. After a true answer, the
+    /// "Quiesce and exit" in docs/runtime/QUEUES.md). It joins a thread only once that thread has
+    /// ended and takes no lock a consumer's thread can hold. A second call returns at once, with
+    /// the first call's answer, or false while the first is still running. After a true answer, the
     /// last handle dropped on the consumer's thread tears the device down in that drop. After a
-    /// false answer, the consumer keeps the device and ends with `_exit`, or drops its last
-    /// handle on its own thread, which joins with no deadline; a handle a handler still holds is
-    /// then freed only by the process's end.
+    /// false answer, the consumer keeps the device and ends with `_exit`, or drops its last handle
+    /// on its own thread, which joins with no deadline; a handle a handler still holds is then
+    /// freed only by the process's end.
     pub fn quiesce(&self, timeout: Duration) -> bool {
         let threads = self.shared.take_threads();
         let deadline = Instant::now().checked_add(timeout);

@@ -100,8 +100,8 @@ impl Device {
     /// ([`Metrics::d3d11_plane_submissions`](crate::Metrics::d3d11_plane_submissions),
     /// [`Metrics::d3d11_plane_parts`](crate::Metrics::d3d11_plane_parts)). So
     /// [`Surface::external_writes_done`] changes nothing for such a surface, and no keyed mutex is
-    /// used, by rt or on the textures. The crate's README ("Exported surfaces") has the usage, the
-    /// views, the layouts and the hand-over, with Vulkan's words for them.
+    /// used, by rt or on the textures. "Exported surfaces" in docs/runtime/SHARED-WITH-OTHERS.md
+    /// has the usage, the views, the layouts and the hand-over, with Vulkan's words for them.
     ///
     /// **The consumer's precondition.** Direct3D 11's work that accesses a plane has completed
     /// before the consumer commits the command buffers that use it, and rt's command buffers that

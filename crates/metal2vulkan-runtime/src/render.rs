@@ -1,7 +1,7 @@
 //! Render pipeline states: the translator's render pipeline of a descriptor's content, its shader
-//! modules, and its `VkPipeline`s, one for each topology class drawn. The README's "Render pipeline
-//! states" says what a state compiles, what its pipelines bake and what waits for a make; this
-//! names what holds it.
+//! modules, and its `VkPipeline`s, one for each topology class drawn.
+//! docs/runtime/RENDER-PIPELINES.md says what a state compiles, what its pipelines bake and what
+//! waits for a make; this names what holds it.
 //!
 //! Every state of one content, the translator's key of its descriptor
 //! (`Device::queried_render_descriptor_key`), shares one [`RenderCompiled`]: the translation, its
@@ -5980,7 +5980,7 @@ impl RenderPipelineState {
     /// Metal's headers state no default), capped by the device's `maxTaskWorkGroupInvocations`
     /// and `maxTaskWorkGroupSize[0]` where those are below it, so a device of 128 task
     /// invocations answers 128 where Metal answers 1024. 0 for a mesh state without an object
-    /// function, where an M3 Max answers 3 (docs/API.md, accepted differences), and for a vertex
+    /// function, where an M3 Max answers 3 (docs/ACCEPTED-DIFFERENCES.md), and for a vertex
     /// function's state.
     pub fn max_total_threads_per_object_threadgroup(&self) -> u32 {
         (self.inner.compiled.mesh).map_or(0, |mesh| mesh.object.unwrap_or(0))
@@ -5998,8 +5998,8 @@ impl RenderPipelineState {
     /// object function, as a compute state's
     /// [`thread_execution_width`](crate::ComputePipelineState::thread_execution_width) is: an
     /// object function that observes its SIMD group runs it 32 wide. 0 for a mesh state without
-    /// an object function, where an M3 Max answers 32 (docs/API.md, accepted differences), and
-    /// for a vertex function's state.
+    /// an object function, where an M3 Max answers 32 (docs/ACCEPTED-DIFFERENCES.md), and for a
+    /// vertex function's state.
     pub fn object_thread_execution_width(&self) -> u32 {
         match self.inner.compiled.mesh {
             Some(MeshThreads {

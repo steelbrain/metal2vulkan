@@ -292,7 +292,7 @@ fn refused(result: Result<(), Error>) -> bool {
 
 /// Where KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) runs, told by its driver-bug row, a strip of
 /// 32-bit indices restarts at all ones under no restart too, as every strip of the Metal below it
-/// does: held to that, as the runtime's README says of it.
+/// does: held to that, as docs/runtime/RENDER-ENCODER-GAPS.md says of it.
 #[test]
 fn every_device_restarts_a_strip_at_the_index_set() {
     /// What is set, a draw's kind and indices, and the index its strip restarts at.

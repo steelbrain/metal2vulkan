@@ -2064,43 +2064,43 @@ pub enum Gap {
     /// read, without a format. No storage element: the device does not store the texture's format
     /// through a storage image without a format, or holds it through a view of another, and its
     /// format has no storage alias the device's image format query makes the texture's image for
-    /// (the crate's README, known gaps of textures: an 8-bit sRGB format where that query refuses
-    /// the extended image, `RGB10A8_2P_XR10`), or the function is one the consumer
-    /// compiled, which has no variant that writes a texture through its alias; a view of a format
-    /// the device stores, of such a texture, has one where the device makes the texture's image
-    /// extended for it (`StorageElementCase::Unextended` where it does not). Metal writes and
-    /// reads such a texture; the runtime would drop the writes and read zeros. A texture written
-    /// through its alias at a slot of a function the runtime lowers is written by the state's
-    /// variant, and is not refused there. Not read without a format: the
-    /// storage element's format lacks `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which
-    /// a device without `shaderStorageImageReadWithoutFormat` answers per format (`BGRA8Unorm`,
-    /// `BGR10A2Unorm` and `RG11B10Float` among others on ANV before Gfx12.5), and the state has no
-    /// variant that declares a format there: its function is one the consumer compiled, SPIR-V
-    /// names no format for the texture's and it has no storage alias (`B5G6R5Unorm`), or it is a
-    /// view of an image that does not list the alias. Such a read is outside Vulkan's valid usage
+    /// (docs/runtime/TEXTURE-GAPS.md: an 8-bit sRGB format where that query refuses the extended
+    /// image, `RGB10A8_2P_XR10`), or the function is one the consumer compiled, which has no
+    /// variant that writes a texture through its alias; a view of a format the device stores, of
+    /// such a texture, has one where the device makes the texture's image extended for it
+    /// (`StorageElementCase::Unextended` where it does not). Metal writes and reads such a texture;
+    /// the runtime would drop the writes and read zeros. A texture written through its alias at a
+    /// slot of a function the runtime lowers is written by the state's variant, and is not refused
+    /// there. Not read without a format: the storage element's format lacks
+    /// `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which a device without
+    /// `shaderStorageImageReadWithoutFormat` answers per format (`BGRA8Unorm`, `BGR10A2Unorm` and
+    /// `RG11B10Float` among others on ANV before Gfx12.5), and the state has no variant that
+    /// declares a format there: its function is one the consumer compiled, SPIR-V names no format
+    /// for the texture's and it has no storage alias (`B5G6R5Unorm`), or it is a view of an image
+    /// that does not list the alias. Such a read is outside Vulkan's valid usage
     /// (`VUID-vkCmdDispatch-OpTypeImage-07028`), and those formats are outside Metal's read-write
-    /// tiers, whose reads Metal's documentation defines. A texture
-    /// buffer has a storage element wherever shaders write it, and its answers are its format's
-    /// buffer features, of which Vulkan requires neither bit, whatever the device's features and
-    /// the format: not written without a format where they lack
-    /// `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`
+    /// tiers, whose reads Metal's documentation defines. A texture buffer has a storage element
+    /// wherever shaders write it, and its answers are its format's buffer features, of which Vulkan
+    /// requires neither bit, whatever the device's features and the format: not written without a
+    /// format where they lack `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`
     /// (`VUID-vkCmdDispatch-OpTypeImage-07029`), not read without one where they lack the read bit
     /// (`-07030`). A slot whose `ulong` texels a texture atomic updates asks the 64-bit views of an
-    /// `RG32Uint` texture made for atomics (`StorageElementCase::WholeWords`), and no driver-bug row
-    /// that leaves such a view's level out (`StorageElementCase::LowerLevelWords`). The UHD Graphics 630's
-    /// Windows driver (101.2145) answers neither bit for any format, so there a texture buffer a
-    /// function writes, or reads through `access::read_write`, is refused, `R32Uint` included, but
-    /// at a slot a texture atomic updates. With no slot: a dispatch whose kernel, or a draw whose
-    /// vertex or fragment function, may reach a texture through its storage image beyond its
-    /// slots (an argument buffer's `access::write` or `access::read_write` texture, a resource
-    /// ID), in an encoder where `use_resource` declared a write of a texture with no storage
-    /// element (`StorageElementCase::SlotAlias` for one written through its alias by a function the
-    /// consumer compiled), or with one the device cannot write without a format. A texture reached by its
-    /// resource ID with no such declaration is not found: Metal documents no write to it
-    /// (`useHeap:` declares its heap's resources read only); its writes are dropped, but a texture
-    /// buffer's that the device cannot write without a format, which are outside Vulkan's valid
-    /// usage (`VUID-vkCmdDispatch-OpTypeImage-07029`). A read there of a storage element the device cannot read without a format is not
-    /// found either (the crate's README, known gaps).
+    /// `RG32Uint` texture made for atomics (`StorageElementCase::WholeWords`), and no driver-bug
+    /// row that leaves such a view's level out (`StorageElementCase::LowerLevelWords`). The UHD
+    /// Graphics 630's Windows driver (101.2145) answers neither bit for any format, so there a
+    /// texture buffer a function writes, or reads through `access::read_write`, is refused,
+    /// `R32Uint` included, but at a slot a texture atomic updates. With no slot: a dispatch whose
+    /// kernel, or a draw whose vertex or fragment function, may reach a texture through its storage
+    /// image beyond its slots (an argument buffer's `access::write` or `access::read_write`
+    /// texture, a resource ID), in an encoder where `use_resource` declared a write of a texture
+    /// with no storage element (`StorageElementCase::SlotAlias` for one written through its alias
+    /// by a function the consumer compiled), or with one the device cannot write without a format.
+    /// A texture reached by its resource ID with no such declaration is not found: Metal documents
+    /// no write to it (`useHeap:` declares its heap's resources read only); its writes are dropped,
+    /// but a texture buffer's that the device cannot write without a format, which are outside
+    /// Vulkan's valid usage (`VUID-vkCmdDispatch-OpTypeImage-07029`). A read there of a storage
+    /// element the device cannot read without a format is not found either
+    /// (docs/runtime/TEXTURE-GAPS.md).
     ///
     /// Basis: ours (the storage element through a view of the nearest format whose storage Vulkan
     /// requires of every device, with the translator's conversion, is the form to build).
@@ -3443,17 +3443,17 @@ pub enum Limit {
     },
     /// A dispatch or a draw that binds a texture of more than one level to a slot its function
     /// writes or reads at a level other than the constant 0 (MSL `write(color, coord, lod)` at a
-    /// level the function computes), or a texture written through its storage alias (the crate's
-    /// README, known gaps of textures) to a slot its function writes or reads through
+    /// level the function computes), or a texture written through its storage alias
+    /// (docs/runtime/TEXTURE-GAPS.md) to a slot its function writes or reads through
     /// `access::read_write`; or a dispatch or a draw of a function that writes or reads textures at
     /// such a level through a handle (an argument buffer's texture, a resource ID), whose encoder
     /// declares (`useResource:usage:`) or binds a texture of more than one level made for shader
-    /// writes: where no free run of set 1's level elements holds the texture's
-    /// levels: each such texture holds the shortest run of 1, 2, 4, 8 or 16 elements that holds a
-    /// single-level storage view of each of its levels, from its first such bind until it is
-    /// released and its work retired, so 4,096 textures of 9 to 15 levels fill them, and 32,760 of
-    /// two; or the texture has more than 15 levels, past the 16,384 texels a side every device
-    /// answers (`MetalDeviceProperties::max_texture_dimension_2d`). Nothing is recorded.
+    /// writes: where no free run of set 1's level elements holds the texture's levels: each such
+    /// texture holds the shortest run of 1, 2, 4, 8 or 16 elements that holds a single-level
+    /// storage view of each of its levels, from its first such bind until it is released and its
+    /// work retired, so 4,096 textures of 9 to 15 levels fill them, and 32,760 of two; or the
+    /// texture has more than 15 levels, past the 16,384 texels a side every device answers
+    /// (`MetalDeviceProperties::max_texture_dimension_2d`). Nothing is recorded.
     ///
     /// Basis: ours (the runtime's 65,536 level elements).
     LevelElements {

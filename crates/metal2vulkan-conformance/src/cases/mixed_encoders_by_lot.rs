@@ -44,8 +44,8 @@
 //!   before the first step that takes one. The host writes a table as the encoder is encoded, over
 //!   another's once that one is through. No pass turns back to how its draws read the bytes under a
 //!   texture first, as texels or as words, and none with one table turns at all: a Radeon needs a
-//!   barrier at each turn, and an encoder says once that it uses a resource (the runtime's README,
-//!   Known gaps of textures).
+//!   barrier at each turn, and an encoder says once that it uses a resource
+//!   (docs/runtime/TEXTURE-GAPS.md).
 //! - `words-read-behind-their-texels`: two draws alone, which read the same bytes of a buffer as a
 //!   texture's texels and as words (`behind`).
 //!

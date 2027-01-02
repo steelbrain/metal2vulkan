@@ -3,7 +3,8 @@
 //! live in an optimal image of the runtime's, and the device copies the bytes shaders reach (a
 //! Managed buffer's device copy, where it has one) into it and back, one `vkCmdCopyBufferToImage`
 //! or `vkCmdCopyImageToBuffer` region a texture, with no CPU copy. When each copy is made, by the
-//! buffer's storage, and what counts it are the README's "Textures"; this names what holds it.
+//! buffer's storage, and what counts it are "Textures" in docs/runtime/TEXTURES.md; this names what
+//! holds it.
 //!
 //! A copy in writes the image's whole level and slice, so its move starts from the undefined layout
 //! and discards what the image held first; a copy back's move starts from the image's home layout,

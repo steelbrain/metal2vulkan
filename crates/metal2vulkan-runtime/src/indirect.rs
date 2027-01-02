@@ -170,8 +170,9 @@ pub(crate) const SHAPES: usize = 256;
 /// one of each part of the most commands that stay at or under it ([`Shape::part`]), in order, the
 /// last the rest, each its own preprocess in the execution's region, its sequences counted from the
 /// part's first command (`PushField::IndirectBase`). Half of about 4 MiB, past which a driver was
-/// measured to draw nothing of an execution or to lose the device (README). One rule on every
-/// device; the bytes a command are the device's own answer.
+/// measured to draw nothing of an execution or to lose the device
+/// (docs/runtime/INDIRECT-COMMAND-BUFFERS.md). One rule on every device; the bytes a command are
+/// the device's own answer.
 pub(crate) const PART_BYTES: u64 = 2 << 20;
 /// The most bytes of preprocess regions no execution holds that a device keeps for the next ones:
 /// the regions of one frame of Apple's published rendering sample's 45,024 commands, which a

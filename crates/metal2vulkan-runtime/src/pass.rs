@@ -1,7 +1,7 @@
 //! Render pass descriptors: what a render command encoder renders into ([`RenderPassDescriptor`]),
-//! checked against its textures into the one dynamic rendering the encoder begins ([`Pass`]). The
-//! README's "Render encoders" states the load and store actions, the resolves and the two render
-//! areas; this names what holds them.
+//! checked against its textures into the one dynamic rendering the encoder begins ([`Pass`]).
+//! docs/runtime/RENDER-ENCODERS.md states the load and store actions, the resolves and the two
+//! render areas; this names what holds them.
 //!
 //! Each attachment is one level and slice of its texture, viewed through an image view of that
 //! level and layer with the identity swizzle, which the texture keeps. A `Clear` of a unorm, snorm
@@ -35,8 +35,8 @@
 //! render pass instance have VK_IMAGE_TILING_LINEAR tiling", and an RTX 3090 lost the device
 //! rendering one beside a depth attachment. A pass that mixes one with another attachment
 //! ([`mixes_linear`], decided by the mark alone) renders or resolves into the plane's stand-in
-//! instead ([`StandIn`]), copied from and to the plane at its begin and end as its actions ask (the
-//! README's "Linear attachments").
+//! instead ([`StandIn`]), copied from and to the plane at its begin and end as its actions ask
+//! ("Linear attachments" in docs/runtime/FLOOR.md).
 //!
 //! A device without the attachment feedback loop begins a render pass object in place of the
 //! dynamic rendering ([`Pass::objects`], `crate::render_pass`), of the same attachments, loads,
@@ -95,7 +95,7 @@ pub enum VisibilityResultType {
     /// bytes. The runtime's sum kernel writes them after the pass's rendering
     /// ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
     /// Metal on a Radeon Pro 5300M and a UHD Graphics 630 (macOS 26.7.1) writes each result in
-    /// place of its word, as `Reset` does (docs/API.md, accepted differences).
+    /// place of its word, as `Reset` does (docs/ACCEPTED-DIFFERENCES.md).
     Accumulate,
 }
 
@@ -481,7 +481,7 @@ pub struct RenderPassDescriptor {
     ///
     /// Where `2n - f` lies outside `[0, 1]` and the draw's depth shows, in a depth attachment or a
     /// fragment function that may read `[[position]]`'s z or w, the draw goes as in a pass without
-    /// the mode, clipped at `z = 0` (Known gaps of render encoders in the README). Refused
+    /// the mode, clipped at `z = 0` (docs/runtime/RENDER-ENCODER-GAPS.md). Refused
     /// ([`RenderPassKind::OpenGlMode`]) on a device that does not answer
     /// [`Device::supports_open_gl_depth_mode`](crate::Device::supports_open_gl_depth_mode).
     pub open_gl_mode_enabled: bool,
@@ -500,33 +500,31 @@ impl RenderPassDescriptor {
     /// sRGB channel its own encoding, and for a half-float or small-float channel its own
     /// rounding, where Metal stores its own clear's code (an sRGB channel's through its twelve-bit
     /// table); and a target rendered through its 8-bit sRGB word stores the codes of the sRGB
-    /// transfer in `f64`. An Apple M3 Max's codes stand in docs/API.md (section 9). Also where a color attachment's texture
-    /// is `RGB8_444_2P` or `RGB8_420_2P` and its store action is not `DontCare`, whatever its
-    /// load: the pass holds the texture's values in its image of floats as `half`s, as Metal's
-    /// tile holds them, each the nearest-even `half` of the `float` written there (a converted
-    /// 10-bit format's drawn `float` the `half` toward zero; the clear
-    /// colour's, the function's output and a loaded texel), but a blend's result, which the
-    /// device's fixed-function blending rounds into the `half` by its own rounding, which Vulkan
-    /// leaves to the device, where Metal rounds to nearest even; and its end
-    /// stores the image into the planes, the device converting each channel's `half`, clamped to
-    /// `[0, 1]`, to its 8-bit code, which Vulkan lets be either code nearest the value, where
-    /// Metal rounds to nearest (`metal::format::ycbcr_renders`), 0.5, its one tie, to 128; an
-    /// `RGB8_420_2P` chroma code the store's draw works out as Metal does, from the codes of its
-    /// 2 x 2 group's clamped channels, their sum rounded half up. Also where it is a converted
-    /// texture (`YCBCR8_420_2P`, `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`,
-    /// `YCBCR10_422_2P`, `YCBCR10_444_2P`) and its store
-    /// action is not `DontCare`: the store's kernel works Metal's codes in integers
+    /// transfer in `f64`. An Apple M3 Max's codes stand in docs/PRECISION-NOTES.md. Also where a
+    /// color attachment's texture is `RGB8_444_2P` or `RGB8_420_2P` and its store action is not
+    /// `DontCare`, whatever its load: the pass holds the texture's values in its image of floats as
+    /// `half`s, as Metal's tile holds them, each the nearest-even `half` of the `float` written
+    /// there (a converted 10-bit format's drawn `float` the `half` toward zero; the clear colour's,
+    /// the function's output and a loaded texel), but a blend's result, which the device's
+    /// fixed-function blending rounds into the `half` by its own rounding, which Vulkan leaves to
+    /// the device, where Metal rounds to nearest even; and its end stores the image into the
+    /// planes, the device converting each channel's `half`, clamped to `[0, 1]`, to its 8-bit code,
+    /// which Vulkan lets be either code nearest the value, where Metal rounds to nearest
+    /// (`metal::format::ycbcr_renders`), 0.5, its one tie, to 128; an `RGB8_420_2P` chroma code the
+    /// store's draw works out as Metal does, from the codes of its 2 x 2 group's clamped channels,
+    /// their sum rounded half up. Also where it is a converted texture (`YCBCR8_420_2P`,
+    /// `YCBCR8_422_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P`, `YCBCR10_444_2P`) and
+    /// its store action is not `DontCare`: the store's kernel works Metal's codes in integers
     /// (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`) and writes each to its plane's normalized
-    /// storage view as the `float` of the code over `2^8 - 1` (a 10-bit code's word over
-    /// `2^16 - 1`), which the device rounds to the plane's code, either code nearest the value
-    /// times the format's largest code; a blend into its image of floats carries the note at its
-    /// pipeline.
-    /// [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store action resolves
-    /// (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's
-    /// rounding, and an sRGB format's conversion, to the device. Empty where neither holds: an
-    /// integer clear's code is the runtime's own (truncated and saturated), a 32-bit float clear
-    /// or 32-bit depth stores the `float`, and a depth or stencil resolve keeps one sample's value,
-    /// or the least or greatest.
+    /// storage view as the `float` of the code over `2^8 - 1` (a 10-bit code's word over `2^16 -
+    /// 1`), which the device rounds to the plane's code, either code nearest the value times the
+    /// format's largest code; a blend into its image of floats carries the note at its pipeline.
+    /// [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store action resolves (or
+    /// is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's rounding,
+    /// and an sRGB format's conversion, to the device. Empty where neither holds: an integer
+    /// clear's code is the runtime's own (truncated and saturated), a 32-bit float clear or 32-bit
+    /// depth stores the `float`, and a depth or stencil resolve keeps one sample's value, or the
+    /// least or greatest.
     pub fn precision_notes(&self) -> PassNotes {
         let mut notes = PassNotes::default();
         let depth = &self.depth_attachment;
@@ -2523,8 +2521,8 @@ fn resolve(
             && (texture.object()).can_transfer_resolve(attachment, from, false)
             && (into.texture.object()).can_transfer_resolve(&view, to, false)
     });
-    // Left to the rendering, a driver can drop it without a word (the runtime's README, Known gaps
-    // of textures): what the command does not take resolves beside the planes and is copied.
+    // Left to the rendering, a driver can drop it without a word (docs/runtime/TEXTURE-GAPS.md):
+    // what the command does not take resolves beside the planes and is copied.
     let made = drawn.is_some() || commanded.is_some();
     if let Some(plane) = into.plane.filter(|_| view.volume && !made) {
         (view, copy) = between(plane)?;

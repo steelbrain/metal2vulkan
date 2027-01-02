@@ -31,7 +31,7 @@ const RESULT: &str = "result";
 /// The site of what the function stored through its private pointer.
 const STORED: &str = "stored";
 
-/// The slug of `docs/API.md`'s accepted difference the maths functions' answers name.
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry the maths functions' answers name.
 const OPENCL_BOUND: &str =
     "opencl-c-s-maths-functions-answer-within-opencl-c-s-bound-not-metal-s-bits";
 

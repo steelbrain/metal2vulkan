@@ -141,8 +141,9 @@ const SRGB: [Surface; 3] = [
 ];
 
 /// The most a channel of a linear sample of an `_sRGB` twin may be off Metal's, as the
-/// `plane-sample-conversion` catalogue entry states it (docs/API.md): the runtime mixes the four
-/// texels Metal mixes by the coordinate's fractions, and Metal by those fractions to 256ths.
+/// `plane-sample-conversion` catalogue entry states it (docs/PRECISION-NOTES.md): the runtime mixes
+/// the four texels Metal mixes by the coordinate's fractions, and Metal by those fractions to
+/// 256ths.
 ///
 /// The texels lie in `[0, 1]` after the curve, so the mix moves by at most what each fraction does:
 /// `1 / 512` for the nearest 256th, on each of two axes, and `1 / 16384` for Metal's rounding of the

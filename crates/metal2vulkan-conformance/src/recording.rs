@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 /// The macOS release the committed answers are of, as macOS names it: the release every
 /// recording's answer is of (its `metal_level`), and the one a run looks a case's answer up at.
 ///
-/// The runtime answers as macOS 27.3 (26C62) (its README's section on the macOS release); the
-/// committed answers are not yet re-taken there.
+/// The runtime answers as macOS 27.3 (26C62) (docs/runtime/DEVICE.md); the committed answers are
+/// not yet re-taken there.
 pub const MACOS_RELEASE: &str = "27.0.1";
 
 /// The recording file's format. Bump it when a stored field changes meaning; a recording of another

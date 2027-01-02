@@ -1357,7 +1357,7 @@ pub(crate) mod on_device {
         });
     }
 
-    /// The edge of the handle route (the runtime's README, known gaps): a dispatch encoded while no
+    /// The edge of the handle route (docs/runtime/TEXTURE-GAPS.md): a dispatch encoded while no
     /// texture with a second plane lives on the device runs its kernel's content lowered without
     /// the planes (`LoweringInputs::two_plane_handles` off), and an `RGB10A8_2P_XR10` texture made
     /// in the heap the encoder uses after that dispatch, whose resource ID the argument buffer then

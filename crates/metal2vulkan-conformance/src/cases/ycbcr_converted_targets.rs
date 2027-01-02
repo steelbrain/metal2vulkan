@@ -42,8 +42,8 @@
 //! does not load holds `PAD` in every byte before it; a loaded one holds random codes
 //! (`Surface::bytes`), a 10-bit code's low six bits `100101`. A loaded case that draws part of
 //! the target lets the codes of the 32 x 32 tiles its draw touches outside the box its scissor
-//! covers, which Metal rewrites and the runtime keeps, be the loaded ones (`docs/API.md`'s accepted
-//! difference `LOADED_BOX`); every other code compares exactly.
+//! covers, which Metal rewrites and the runtime keeps, be the loaded ones
+//! (`docs/ACCEPTED-DIFFERENCES.md`'s entry `LOADED_BOX`); every other code compares exactly.
 //!
 //! **The sweep's colours.** A sweep texture is 64 x 98 groups of 2 x 2 texels, filled in order:
 //! four ramps, each value `k / 1024` for `k` from 0 to 1024, of red alone, green alone, blue alone
@@ -179,7 +179,7 @@ const DRAWN_COLUMNS: u64 = 33;
 /// touch (an Apple M3 Max, macOS 27.0.1: the partial cases).
 const TILE: u64 = 32;
 
-/// `docs/API.md`'s accepted difference of a loaded pass's store: the runtime stores the box its
+/// `docs/ACCEPTED-DIFFERENCES.md`'s entry of a loaded pass's store: the runtime stores the box its
 /// draws cover, Metal the tiles they touch.
 const LOADED_BOX: &str =
     "a-loaded-pass-into-a-converted-two-plane-ycbcr-texture-stores-the-box-its-draws-cover";

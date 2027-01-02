@@ -15,7 +15,7 @@
 //!   from that start is the slot's pushed word (`FieldValue::BindOffset`). A read past the
 //!   buffer's last byte reads zero and a write there is dropped, as the pipeline's robustness
 //!   gives; one before its first byte, by fewer bytes than the alignment, reaches the bytes there
-//!   in the same `VkBuffer` (`docs/API.md`'s accepted differences);
+//!   in the same `VkBuffer` (`docs/ACCEPTED-DIFFERENCES.md`);
 //! - a `set_bytes` copy: its bytes in the ring, from its own first byte, which the ring keeps at
 //!   that alignment, through its bound, its length rounded up to a multiple of the larger of the
 //!   device's `robustStorageBufferAccessSizeAlignment` and 4 (`crate::ring::copy_unit`), the bytes

@@ -480,8 +480,8 @@ fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_
 /// while a later command buffer of another queue, submitted behind it, has not: Metal reports a
 /// command buffer at its own end, whatever the device does after it. The completion side reads a
 /// command buffer's timestamps before its handlers, so a driver whose read of query results waits
-/// for the device to idle would hold the handler for the later work (lavapipe's does, a known gap of
-/// the runtime's README, so this runs on GPUs alone).
+/// for the device to idle would hold the handler for the later work (lavapipe's does, a known gap
+/// of the runtime's, so this runs on GPUs alone).
 ///
 /// The two go behind a batch that waits for the host ([`Busy`]), so both are submitted before either
 /// runs, and the later one waits on the GPU until the earlier one's handler has run ([`Latch`]): a

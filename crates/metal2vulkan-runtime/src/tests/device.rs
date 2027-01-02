@@ -350,7 +350,7 @@ fn sixteen_queues_a_family() -> DeviceOptions {
 /// through a view in which its family offers 16 ([`sixteen_queues_a_family`]), the create info it
 /// was made with names one queue create info, of the device's family, with a queue count of 1 and
 /// no flags (`crate::tests::layouts::queues_asked`). Presenting on a second queue of the family
-/// lost the device on GTX 10-series cards (the crate's README, "Presenting").
+/// lost the device on GTX 10-series cards (docs/runtime/PRESENTING.md).
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_is_made_with_one_queue_however_many_its_family_offers() {

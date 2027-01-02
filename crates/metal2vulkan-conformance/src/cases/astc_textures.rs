@@ -55,13 +55,13 @@
 //! covering texels past its edge.
 //!
 //! **Tolerances.** A linear (`_LDR`) channel may lie **1/510** from Metal's, the bound the
-//! `compressed-texel-decode` catalogue entry (docs/API.md) states: half a step of the eight bits an
-//! unpacked texel keeps, where a device's own decode is within 1/2048. An sRGB form's colour is a
-//! code the device decodes, and the code has to be Metal's. Its alpha is linear: Metal's is the top
-//! eight of the sixteen bits a channel decodes to, all of which a device may keep, so it may lie up
-//! to 255/65535 from Metal's, on either side, which is less than one step of eight bits. The `_HDR`
-//! forms name none, and a value a device's decode moves there is a `known-gaps-rt.tsv` row of its
-//! venue.
+//! `compressed-texel-decode` catalogue entry (docs/PRECISION-NOTES.md) states: half a step of the
+//! eight bits an unpacked texel keeps, where a device's own decode is within 1/2048. An sRGB form's
+//! colour is a code the device decodes, and the code has to be Metal's. Its alpha is linear:
+//! Metal's is the top eight of the sixteen bits a channel decodes to, all of which a device may
+//! keep, so it may lie up to 255/65535 from Metal's, on either side, which is less than one step of
+//! eight bits. The `_HDR` forms name none, and a value a device's decode moves there is a
+//! `known-gaps-rt.tsv` row of its venue.
 //!
 //! Nothing here can fault a GPU: one compute pass a read, one read-only texture, one buffer, one
 //! thread a texel inside the texture, no loop and no sampling.
@@ -96,9 +96,9 @@ const TEXEL_BYTES: usize = 16;
 const ROUNDS: [&str; 2] = ["zero-blocks", "seeded-blocks"];
 
 /// The most a linear channel of an ASTC LDR block may be off Metal's value, as the
-/// `compressed-texel-decode` catalogue entry states it (docs/API.md): 1/510, half a step of the eight
-/// bits an unpacked texel keeps, plus the `float` rounding of both values. It is the entry's number,
-/// so a run past it is the note's claim failing.
+/// `compressed-texel-decode` catalogue entry states it (docs/PRECISION-NOTES.md): 1/510, half a
+/// step of the eight bits an unpacked texel keeps, plus the `float` rounding of both values. It is
+/// the entry's number, so a run past it is the note's claim failing.
 pub(super) const LINEAR_BOUND: f64 = 1.0 / 510.0 + f32::EPSILON as f64 / 2.0;
 
 /// The same of an sRGB format's alpha, 255/65535: Metal keeps the top eight of the sixteen bits a

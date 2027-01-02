@@ -41,14 +41,15 @@ mod on_device {
     /// through an argument buffer: after a draw that read it through a slot, which moves it to the
     /// feedback layout on a device with the loop, and in a pass of its own, where it is in the
     /// attachment layout. Each counts one in `Metrics::unslotted_attachment_reads`, the known gap
-    /// in the runtime's README, and each pass's loop reads (`Metrics::attachment_loop_reads`) are
-    /// one in the first pass through the loop, none in the second. A control pass first draws the
-    /// same way through an entry naming a green texture, which is no attachment: it counts none,
-    /// and the target's first pixel is green, so the entry's triangle covers it and the fragment
-    /// function runs and reads its texture. On a device with the loop, the slot's read sets the
-    /// loop's enable to the colour aspect, and the argument-buffer draw, which reads nothing
-    /// through a slot, sets none. The layer's messages, where it has any, fail the test as any
-    /// other does; it does not check a run-time-indexed element's layout.
+    /// in docs/runtime/RENDER-ENCODER-GAPS.md, and each pass's loop reads
+    /// (`Metrics::attachment_loop_reads`) are one in the first pass through the loop, none in the
+    /// second. A control pass first draws the same way through an entry naming a green texture,
+    /// which is no attachment: it counts none, and the target's first pixel is green, so the
+    /// entry's triangle covers it and the fragment function runs and reads its texture. On a device
+    /// with the loop, the slot's read sets the loop's enable to the colour aspect, and the
+    /// argument-buffer draw, which reads nothing through a slot, sets none. The layer's messages,
+    /// where it has any, fail the test as any other does; it does not check a run-time-indexed
+    /// element's layout.
     #[test]
     fn every_device_reads_its_attachment_through_an_argument_buffer_in_its_own_pass() {
         let (examples, engine) = (examples(), library(&engine_dir().join("resident_draws.ll")));

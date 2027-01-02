@@ -785,8 +785,8 @@ fn behind_another_part(b: &mut Bench<'_>) {
                 for (from_name, from) in COPIES {
                     let both = format == PixelFormat::Depth32FloatStencil8;
                     // A buffer's rows hold one aspect, and a driver keeps the stencil a pass wrote
-                    // past the first level of such a format from every copy (the runtime README's
-                    // known gaps).
+                    // past the first level of such a format from every copy
+                    // (docs/runtime/TEXTURE-GAPS.md).
                     if both
                         && (from == Copied::Buffer || from == Copied::ThatPart && place.level > 0)
                     {

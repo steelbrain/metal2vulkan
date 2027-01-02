@@ -2145,8 +2145,8 @@ counted! {
     /// command buffers or copy-ins reach Shared memory, one before each invalidate
     /// ([`shared_invalidates`](Self::shared_invalidates)), and one after each `replace_region`
     /// through a staging span. Only a device whose Shared type is not host-coherent makes them; on
-    /// one whose type is, this and the ten after it stay 0 (the runtime README, "Shared memory's
-    /// coherence").
+    /// one whose type is, this and the ten after it stay 0
+    /// ("Shared memory's coherence" in docs/runtime/MEMORY.md).
     shared_flushes: u64 = SharedFlushes,
     /// The bytes those calls named, each range widened to whole multiples of the device's
     /// `nonCoherentAtomSize`.
@@ -2323,9 +2323,9 @@ counted! {
     /// ends unstaged counts none.
     event_holds: [u64; STAGE_BUCKETS],
     /// Submissions of a group that a queue held, without room for it on the device's `VkQueue` as
-    /// the submit thread finished a pass (the README's "Queues, command buffers and events"), and
-    /// that went once a completion left room: counted as each goes, before its `vkQueueSubmit2`
-    /// calls. A group that goes without room (at an event's signal, a host wait or
+    /// the submit thread finished a pass (docs/runtime/QUEUES.md), and that went once a completion
+    /// left room: counted as each goes, before its `vkQueueSubmit2` calls. A group that goes
+    /// without room (at an event's signal, a host wait or
     /// [`CommandQueue::send_now`](crate::CommandQueue::send_now)) counts none, and so does a
     /// command buffer sent at once.
     held_starts: u64 = HeldStarts,
@@ -2453,26 +2453,25 @@ counted! {
     /// Of [`barriers`](Self::barriers), the rest: those inside a render pass (a memory barrier
     /// after a draw that wrote memory, a move to the feedback layout, the two around an attachment
     /// read's shadow copies or the clear of its shadow, an execution count's, heap textures'
-    /// moves), the one after a depth clear in a rendering of its own (the runtime's README, Render
-    /// encoders), the two around each side of the copies between a texture over a buffer and its
-    /// image of its own in a command buffer, heap textures' moves before a command or ahead of a
-    /// segment, the one before a pass's visibility results are copied where its fragment stages alone
-    /// waited for the passes before it, a drawable's move home recorded by
-    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable), each release
-    /// of a block or a surface to another API, the move of a pass's
-    /// plane stand-ins to the attachment layout after their copies in
-    /// ([`plane_copies_in`](Self::plane_copies_in)), the in-pass barriers of in-place reads and
-    /// of reads through the feedback loop at the fragments' own pixels
-    /// ([`in_pass_barriers`](Self::in_pass_barriers)), and a two-plane RGB or converted
+    /// moves), the one after a depth clear in a rendering of its own
+    /// (docs/runtime/RENDER-ENCODERS.md), the two around each side of the copies between a texture
+    /// over a buffer and its image of its own in a command buffer, heap textures' moves before a
+    /// command or ahead of a segment, the one before a pass's visibility results are copied where
+    /// its fragment stages alone waited for the passes before it, a drawable's move home recorded
+    /// by [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable), each release
+    /// of a block or a surface to another API, the move of a pass's plane stand-ins to the
+    /// attachment layout after their copies in ([`plane_copies_in`](Self::plane_copies_in)), the
+    /// in-pass barriers of in-place reads and of reads through the feedback loop at the fragments'
+    /// own pixels ([`in_pass_barriers`](Self::in_pass_barriers)), and a two-plane RGB or converted
     /// attachment's (`RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_422_2P`,
     /// `YCBCR8_444_2P`, `YCBCR10_420_2P`, `YCBCR10_422_2P` or `YCBCR10_444_2P` held as its planes):
     /// the one after its load's draw into its image of floats
-    /// ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the
-    /// band past a smaller attachment of the pass, each before the pass's rendering, the two that
-    /// move a two-plane RGB attachment's planes to the attachment layout and back around its
-    /// store's draws ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
-    /// shader-read-only. A converted attachment's planes are at home in the general layout, where
-    /// its store's dispatch writes them, and take none.
+    /// ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the band past a smaller
+    /// attachment of the pass, each before the pass's rendering, the two that move a two-plane RGB
+    /// attachment's planes to the attachment layout and back around its store's draws
+    /// ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is shader-read-only.
+    /// A converted attachment's planes are at home in the general layout, where its store's
+    /// dispatch writes them, and take none.
     other_barriers: u64 = OtherBarriers,
     /// Of [`upload_barriers`](Self::upload_barriers), those the submit thread records as it
     /// sends a submission: the moves home of the textures its uploads keep (with the saves and

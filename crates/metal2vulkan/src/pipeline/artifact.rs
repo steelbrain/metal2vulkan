@@ -394,10 +394,10 @@ pub struct ComputePipelineMetalInfo {
 }
 
 /// A documented difference from exact Metal semantics that the output accepts. Each variant says
-/// what differs. docs/API.md, section 9, has its conditions, measurements and bounds under its code
-/// ([`PrecisionNote::code`]). Validation derives each observation's comparison class from these,
-/// never by hand; where it derives no tolerance from a note, a difference stays a mismatch for
-/// review.
+/// what differs. docs/PRECISION-NOTES.md, has its conditions, measurements and bounds under its
+/// code ([`PrecisionNote::code`]). Validation derives each observation's comparison class from
+/// these, never by hand; where it derives no tolerance from a note, a difference stays a mismatch
+/// for review.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PrecisionNote {
@@ -533,9 +533,9 @@ pub enum PrecisionNote {
     /// output or blend, a storage texture's write, and the runtime's clears, fills and stores of
     /// planes. Near a tie between two codes the device may store the other one, where Metal rounds
     /// a unorm channel's exact product to nearest, a tie up, and an sRGB one by its twelve-bit
-    /// table. A blend is bounded per device alone (docs/API.md has the figures). An integer past a
-    /// channel's range too, which Metal stores as the channel's nearest value and Vulkan leaves
-    /// undefined.
+    /// table. A blend is bounded per device alone (docs/PRECISION-NOTES.md has the figures). An
+    /// integer past a channel's range too, which Metal stores as the channel's nearest value and
+    /// Vulkan leaves undefined.
     DeviceColorConversion,
     /// A fragment function reads a varying the device interpolates. Vulkan states no precision for
     /// interpolation, and every device measured but MoltenVK rounds most lanes otherwise than
@@ -656,11 +656,11 @@ pub enum PrecisionNote {
     NativeMinMax,
     /// Metal's `dot` on `float` and `half` by the device's `OpDot` rather than Metal's fused chain
     /// of its products. A `float` one of `n` lanes lies within `(3n - 1) * 2^-24 * sum |a_i * b_i|`
-    /// of Metal's; docs/API.md states the `half` bounds.
+    /// of Metal's; docs/PRECISION-NOTES.md states the `half` bounds.
     NativeDot,
     /// Metal's `mix(x, y, t)` on `float` and `half` by the device's `FMix` rather than `fma(t, y,
     /// fma(-t, x, x))`. A `float` one lies within `2^-21 * (|x * (1 - t)| + |y * t|)` of Metal's;
-    /// docs/API.md states the `half` bounds.
+    /// docs/PRECISION-NOTES.md states the `half` bounds.
     NativeMix,
     /// `air.pack` and `air.unpack` of a normalized format, and the module's own conversions of
     /// formats Vulkan lacks (extended-range, padded 10-bit, bfloat, an sRGB format through its
@@ -824,8 +824,8 @@ pub enum PrecisionNote {
     ExtendedRangeBlendWindow,
     /// A linearly filtered sample of a texture held as its planes: the device filters each plane
     /// and the module converts the filtered codes, where Metal filters its own converted texels. A
-    /// nearest sample and a read are Metal's. The bounds, by format and surface, are docs/API.md's:
-    /// up to 0.33 of the range over noise, 0.03 over a smooth gradient.
+    /// nearest sample and a read are Metal's. The bounds, by format and surface, are
+    /// docs/PRECISION-NOTES.md's: up to 0.33 of the range over noise, 0.03 over a smooth gradient.
     PlaneSampleConversion,
     /// A fragment function reads an extended-range attachment: it decodes the stored code and
     /// rounds it to `half`, where Metal's tile holds the `half` each draw wrote until the store.
@@ -855,7 +855,7 @@ pub enum PrecisionNote {
 
 impl PrecisionNote {
     /// The note's stable code, `metal2vulkan-degrade-` and the note's name in kebab case
-    /// (`NativeFma` is `metal2vulkan-degrade-native-fma`): the name `docs/API.md`'s catalogue of
+    /// (`NativeFma` is `metal2vulkan-degrade-native-fma`): the name `docs/PRECISION-NOTES.md` of
     /// degrade notices gives it, and the one a caller announces it by. `metal2vulkan-runtime`
     /// records each state's notes at the state's creation and announces none itself.
     pub const fn code(self) -> &'static str {

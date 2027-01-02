@@ -1421,8 +1421,8 @@ impl Device {
     /// the free of such an import can fault the kernel and stop the whole machine, where the kernel
     /// moves one of its pages meanwhile. Vulkan does not report the kernel's version, so this call
     /// neither refuses nor warns: a consumer there keeps the memory in a memfd and hands a dma-buf of
-    /// its pages to `Device::import_dma_buf` (Unix) instead. The runtime's README has the kernels, in
-    /// its known gaps of memory blocks.
+    /// its pages to `Device::import_dma_buf` (Unix) instead. docs/runtime/MEMORY-GAPS.md has the
+    /// kernels.
     ///
     /// The block lives, and `release` runs, as for `Device::import_dma_buf` (Unix): `release`,
     /// Metal's deallocator, runs once the memory is freed, and from then the pages are the

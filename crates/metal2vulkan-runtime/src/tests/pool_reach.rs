@@ -6,9 +6,9 @@
 //!
 //! Five buffers of 256 bytes are consecutive in one block ([`Arena`]): the neighbour before, the
 //! target, the neighbour after, then `seen` and `at`. Every place the indices reach outside the
-//! target lies past the slack the runtime README's contract states for a bound buffer (a start
-//! off 16 bytes and a length off 4; the target has neither), so on every device each such read
-//! is zero and each such write lands nowhere:
+//! target lies past the slack "Memory blocks and buffers" in docs/runtime/MEMORY.md states for a
+//! bound buffer (a start off 16 bytes and a length off 4; the target has neither), so on every
+//! device each such read is zero and each such write lands nowhere:
 //!
 //! - bound at offset 0: words 0 and 63 are the target's own (read, then marked); words -1, -4 and
 //!   -64 lie in the neighbour before, 64, 68 and 127 in the neighbour after, and -2^20 and 2^20

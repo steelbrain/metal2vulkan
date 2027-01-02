@@ -13,7 +13,7 @@
 //! Neither pipeline tests which of the two should run, for a test costs: a kernel whose accesses
 //! each test their texture's word, or whose entry chooses once between a copy with the tests and
 //! one without, took 130% and 38% more GPU time than its plain pipeline on an RTX 2080, where this
-//! takes the plain pipeline's (the README's known gaps of textures).
+//! takes the plain pipeline's (docs/runtime/TEXTURE-GAPS.md).
 
 use crate::counters::{Counters, Gauge, Metric};
 use crate::ring::{Placed, Reserved};

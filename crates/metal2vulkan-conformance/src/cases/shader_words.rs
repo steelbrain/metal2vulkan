@@ -870,7 +870,7 @@ fn pointers() -> Vec<Row> {
 
 /// An imageblock's slices of 16-bit integers, written to textures of 8-bit ones, which take the
 /// nearest value each holds. The last row of texels is written without a slice: the runtime refuses
-/// an integer slice to a texture no other operation types (its README's known gaps).
+/// an integer slice to a texture no other operation types (docs/runtime/TEXTURE-GAPS.md).
 fn imageblocks() -> Vec<Row> {
     vec![Row::new(
         "ii_slices",

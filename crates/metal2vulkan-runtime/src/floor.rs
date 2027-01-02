@@ -1248,7 +1248,7 @@ pub(crate) const ATTACHMENT_READS: &[Feature] = &[
 /// no second form of a function or a state: the translator or the runtime refuses what needs one on
 /// a device without it. A feature of an extension is reported only where the device lists the
 /// extension, one of [`OPTIONAL_EXTENSIONS`], since the floor reads its structure from no other
-/// device. The README's Floor has a section for each.
+/// device. docs/runtime/FLOOR.md has a section for each.
 pub(crate) const REPORTED: &[Feature] = &[
     // Metal's per-instance step at a rate above 1, a binding's divisor (`Feature::VertexStepRate`).
     feature!(
@@ -1301,7 +1301,7 @@ pub(crate) const REPORTED: &[Feature] = &[
     // translator writes each point's; and every call after a lost device's error answers it too.
     // The translator is told of neither the feature nor the extension: told, it would hold
     // `A8Unorm` in `A8_UNORM` on a device with them and in `R8_UNORM` on one without, a second form
-    // chosen by a query. The README's `Enabled, not stated` table records both.
+    // chosen by a query. The `Enabled, not stated` table of docs/runtime/FLOOR.md records both.
     feature!(maintenance5.maintenance5),
 ];
 
@@ -1729,9 +1729,9 @@ pub enum DriverBug {
     /// affected driver.
     OpaqueSurfaceCompression,
     /// ARM's own driver for its Mali GPUs (`VK_DRIVER_ID_ARM_PROPRIETARY`), every version: a colour
-    /// read of `VK_EXT_shader_tile_image` gives wrong colours without an error (the crate's README
-    /// holds the measurement). There [`Capabilities::tile_image_color_read`] is false, and
-    /// attachments are read through the feedback loop.
+    /// read of `VK_EXT_shader_tile_image` gives wrong colours without an error
+    /// (docs/runtime/FLOOR.md holds the measurement). There [`Capabilities::tile_image_color_read`]
+    /// is false, and attachments are read through the feedback loop.
     ShaderTileImageColorRead,
     /// NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`), from 580: over a large buffer (48 MiB
     /// where it was reported, and none at 16), a buffer and a linear image of the same device-local

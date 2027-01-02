@@ -966,7 +966,7 @@ impl Gpu {
 /// indirect dispatches of a command buffer in a block of 64 KiB, and writes past its end without
 /// asking whether there is room, which ends the process: on a UHD Graphics 630 at 101.2140 the
 /// 2,724th did, and the 1,361st in a command buffer that holds a direct dispatch too. The bound is
-/// the same on every device (the runtime's README, Queues, command buffers and events).
+/// the same on every device (docs/runtime/QUEUES.md).
 pub(crate) const INDIRECT_DISPATCHES: u32 = 1_024;
 
 /// The most multi-draws whose counts a buffer holds (`vkCmdDrawIndirectCount`) in one Vulkan command
@@ -1649,8 +1649,7 @@ impl CommandBuffer {
     /// answers at once. The runtime cannot see a lock or a semaphore of the program's own: a handler
     /// that waits there for a later handler of its own queue, or for the completion of a command
     /// buffer of it, never returns, as on Metal, and holds back that queue alone. Every other
-    /// queue's handlers run on, up to 63 queues held so at once (the runtime's README, Queues,
-    /// command buffers and events).
+    /// queue's handlers run on, up to 63 queues held so at once (docs/runtime/QUEUES.md).
     ///
     /// Err: [`Refusal::Committed`].
     pub fn add_completed_handler(
@@ -1743,11 +1742,11 @@ impl CommandBuffer {
     /// buffer keeps the block until it retires, as `use_heap` keeps a heap's. On a device whose
     /// Shared memory is not host-coherent, each submission that carries the command buffer flushes
     /// the whole block first, where it is Shared memory of the device's own (not an import), and
-    /// its completion flushes and invalidates none of it (the crate's README, Shared memory's
-    /// coherence); on any other device it only keeps the block. Unlike `use_heap`, which counts
-    /// its block as written, it orders no hazard and moves no heap texture an alias's write left
-    /// stale, and it is the command buffer's, made outside any encoder; unlike `use_resource` with
-    /// a read, it names a block, not a resource.
+    /// its completion flushes and invalidates none of it
+    /// ("Shared memory's coherence" in docs/runtime/MEMORY.md); on any other device it only keeps
+    /// the block. Unlike `use_heap`, which counts its block as written, it orders no hazard and
+    /// moves no heap texture an alias's write left stale, and it is the command buffer's, made
+    /// outside any encoder; unlike `use_resource` with a read, it names a block, not a resource.
     ///
     /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`]; [`Error::NoSuchBlock`].
     pub fn declare_read_block(&self, heap: BlockId) -> Result<(), Error> {

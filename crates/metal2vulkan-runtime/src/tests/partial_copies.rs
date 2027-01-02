@@ -2,10 +2,10 @@
 //! kind.
 //!
 //! RADV of Mesa 26.2.6 and 26.3.2 leaves a 4 x 2 cell of the texels that were there before in a few
-//! of a thousand such copies into an optimal image on a Radeon 780M (README, "Known gaps of blit
-//! encoders"): a driver fault no form of the runtime's avoids.
-//! [`on_device::a_copy_into_part_of_a_level_leaves_no_texel_stale`] fails on such a driver and
-//! passes on every other; it is run by name, on each new Mesa.
+//! of a thousand such copies into an optimal image on a Radeon 780M
+//! ("Known gaps of blit encoders" in docs/runtime/BLIT-ENCODERS.md): a driver fault no form of the
+//! runtime's avoids. [`on_device::a_copy_into_part_of_a_level_leaves_no_texel_stale`] fails on such
+//! a driver and passes on every other; it is run by name, on each new Mesa.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {

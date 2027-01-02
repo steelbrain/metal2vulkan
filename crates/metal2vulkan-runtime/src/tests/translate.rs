@@ -2542,9 +2542,9 @@ attributes #1 = { convergent nounwind willreturn }
         });
     }
 
-    /// Each call into the translator has a budget of its own (README, "within its 20-second budget
-    /// per lowering"): a kernel that observes its partition, whose make is four calls, and a render
-    /// pipeline, whose make is four, take four budgets each.
+    /// Each call into the translator has a budget of its own (docs/runtime/COMPUTE-PIPELINES.md,
+    /// "within its 20-second budget per lowering"): a kernel that observes its partition, whose
+    /// make is four calls, and a render pipeline, whose make is four, take four budgets each.
     #[test]
     fn every_device_gives_each_call_into_the_translator_a_budget_of_its_own() {
         use crate::pipeline::{Host, HOST};

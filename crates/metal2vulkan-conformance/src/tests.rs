@@ -3981,7 +3981,7 @@ fn a_wait_met_by_a_running_signal_may_read_committed() {
         "{found:?}"
     );
 
-    // A slug `docs/API.md` does not hold fails the case.
+    // A slug `docs/ACCEPTED-DIFFERENCES.md` does not hold fails the case.
     let unknown = vec![Allowance::new(
         "case/order/event/*",
         Loosening::Unchecked,

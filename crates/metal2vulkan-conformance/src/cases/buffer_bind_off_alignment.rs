@@ -10,9 +10,9 @@
 //! The case compares the outcome and reads no bytes back. Where plain Metal places each element of
 //! a bind off its alignment is a question of its own (`probes/misaligned_buffer_binds.m`, and the
 //! entry "A dispatch that reaches a buffer bound off its argument's alignment is refused" of
-//! `docs/API.md` section 10), and this case is about the refusal. Nothing here can fault a GPU:
-//! one dispatch of 64 threads, every access within 8 KiB buffers, which an Apple M3 Max runs at
-//! addresses rounded down to a multiple of 4.
+//! `docs/ACCEPTED-DIFFERENCES.md`), and this case is about the refusal. Nothing here can fault a
+//! GPU: one dispatch of 64 threads, every access within 8 KiB buffers, which an Apple M3 Max runs
+//! at addresses rounded down to a multiple of 4.
 
 use crate::case::{made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};

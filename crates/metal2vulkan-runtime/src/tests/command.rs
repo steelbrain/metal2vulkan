@@ -1890,7 +1890,8 @@ pub(crate) mod on_device {
     /// been resolved and the command buffer has been scheduled for execution", and
     /// `encodeWaitForEvent:value:` as a command that "pauses execution of this command buffer until
     /// the specified event reaches a given value": execution pauses after scheduling. The M3 Max
-    /// holds the shared event's waiter at `Committed` instead, an accepted difference (docs/API.md).
+    /// holds the shared event's waiter at `Committed` instead, an accepted difference
+    /// (docs/ACCEPTED-DIFFERENCES.md).
     #[test]
     fn every_device_schedules_a_wait_for_an_event_s_value_as_it_is_submitted() {
         each_device(|name, _, device| {
@@ -3004,10 +3005,10 @@ pub(crate) mod on_device {
     /// device's last pairing of the two clocks (`times::Calibration`), to within the calibration's
     /// deviation plus the GPU tick's drift since that pairing, taken at most
     /// `times::CALIBRATION_PERIOD` (100 ms) before; with no gap a GPU time can sit before a host
-    /// time read just before its work began or ended (the README's "Queues, command buffers and
-    /// events"). 1 ms is over 13 times the largest median deviation the README records (72.6 us, an
-    /// Iris Xe with its GPU idle), and the two clocks would have to drift 1% over the 100 ms
-    /// between pairings to use it up.
+    /// time read just before its work began or ended (docs/runtime/QUEUES.md). 1 ms is over 13
+    /// times the largest median deviation that page records (72.6 us, an Iris Xe with its GPU
+    /// idle), and the two clocks would have to drift 1% over the 100 ms between pairings to use it
+    /// up.
     pub(crate) const HOST_MARGIN: Duration = Duration::from_millis(1);
 
     /// Runs `body` with as many busy command buffers committed on `queue` as a queue keeps in
@@ -3054,8 +3055,8 @@ pub(crate) mod on_device {
     /// runs before both are submitted, and puts as many submissions in flight across the device
     /// as a queue keeps before it groups: the writer's queue groups on its own count alone.
     /// Metal's hazard tracking orders the same pair of tracked buffers where the writer's queue
-    /// has nothing ahead of it, and not where its queue's own work is ahead of it (the README's
-    /// "Queues, command buffers and events").
+    /// has nothing ahead of it, and not where its queue's own work is ahead of it
+    /// (docs/runtime/QUEUES.md).
     #[test]
     fn every_device_submits_a_write_on_an_idle_queue_before_another_queues_later_read() {
         each_device(|name, _, device| {

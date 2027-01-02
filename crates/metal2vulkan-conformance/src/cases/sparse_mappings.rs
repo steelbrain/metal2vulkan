@@ -697,8 +697,8 @@ fn tiles_of(rect: &TileRect) -> Vec<[u64; 2]> {
 /// reads its own texels in only 128 of its 4,096 words and 0 in the rest, where every descriptor
 /// that turns compression off reads all 4,096 (`probes/sparse_move_compression.m`). A move is
 /// documented to move the tile's mapping, and the rows read which tiles it moved, so they read
-/// them where compression's own state cannot hide one; docs/API.md's accepted differences say
-/// what a compressed texture reads.
+/// them where compression's own state cannot hide one; docs/ACCEPTED-DIFFERENCES.md say what a
+/// compressed texture reads.
 fn moved(
     held: &[(usize, TileRect)],
     moves: MappingStep,
@@ -1079,7 +1079,7 @@ pub fn slices_of_an_array() -> SparseMappings {
 
 /// The case of a slice past the texture's own, which plain Metal and our side both take a page
 /// for, with the texels four mapped tiles hold either side of it (plain Metal's page lands in one
-/// of them, ours nowhere: an accepted difference, `docs/API.md`).
+/// of them, ours nowhere: `docs/ACCEPTED-DIFFERENCES.md`).
 pub fn a_slice_past_the_textures() -> SparseMappings {
     SparseMappings {
         row: &A_SLICE_PAST_THE_TEXTURES,

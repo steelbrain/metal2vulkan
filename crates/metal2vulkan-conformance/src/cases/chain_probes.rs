@@ -12,10 +12,10 @@
 //! | [`ALIASABLE`] | a heap with room for one buffer: a second is nil until the first is made aliasable, and what the GPU then writes into the second is read back |
 //! | [`ON_THREADS`] | eight threads at once each make a specialised function, its pipeline, buffers and a command buffer of the one queue, and commit it: each reads its own words |
 //!
-//! The runtime has no parallel render encoder (its README, Known gaps of render encoders). So the
-//! replay of the first two cases makes no such call: it joins the children itself, each one's draws
-//! behind the last one's in one render encoder, from an encoder's default state. What they compare
-//! with Metal is that join, and no call of the runtime's.
+//! The runtime has no parallel render encoder (docs/runtime/RENDER-ENCODER-GAPS.md). So the replay
+//! of the first two cases makes no such call: it joins the children itself, each one's draws behind
+//! the last one's in one render encoder, from an encoder's default state. What they compare with
+//! Metal is that join, and no call of the runtime's.
 //!
 //! Nothing here can fault a GPU: every access lies inside its resource, no function loops, and the
 //! one error is Metal's answer to a blit its header disallows (`command_buffer_errors`).

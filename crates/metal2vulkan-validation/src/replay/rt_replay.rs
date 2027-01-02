@@ -1620,8 +1620,8 @@ fn a_visibility_result_mode_the_runtime_refuses_is_counted_by_its_kind() {
 
 /// In an `Accumulate` pass, `Counting` (call 18) adds its draw's 16 samples into its word's low
 /// 32 bits and `Boolean` (call 20) ORs its count into its word, as the runtime accumulates
-/// (`docs/API.md`, accepted differences): the words the buffer was made with, `0xaa` bytes, take
-/// the 16, nothing skipped.
+/// (`docs/ACCEPTED-DIFFERENCES.md`): the words the buffer was made with, `0xaa` bytes, take the 16,
+/// nothing skipped.
 #[test]
 fn an_accumulate_pass_s_visibility_results_add_into_their_words() {
     let dir = ScratchDir::new("rt-replay-visibility-accumulate").unwrap();
@@ -2349,7 +2349,7 @@ fn texture_buffer_stream(dir: &ScratchDir, case: &TexelBufferCase) -> PathBuf {
 /// Whether `got` is within `PrecisionNote::DeviceTexelConversion`'s recorded bound of the CPU's
 /// `want`, for a format whose narrowest channel has `bits` bits: an 8- or 16-bit normalized code
 /// within one `f32` ulp, and a 4-, 5- or 6-bit channel within one ulp or, where the device widens
-/// it by replicating its bits, within 0.18 of a code (docs/API.md, the precision-note catalogue).
+/// it by replicating its bits, within 0.18 of a code (docs/PRECISION-NOTES.md).
 fn within_texel_conversion(got: f32, want: f32, bits: u32) -> bool {
     let ulp = (i64::from(got.to_bits()) - i64::from(want.to_bits())).abs() <= 1;
     let code = 1.0 / ((1u32 << bits) - 1) as f32;

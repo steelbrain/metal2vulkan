@@ -35,8 +35,8 @@
 //! usage and the formats its views take.
 //!
 //! The short tests draw what RADV draws right on an RDNA3 card, and the long ones what it does not
-//! (the README's known gaps of textures), which is no fault of the runtime's; so the long tests fail
-//! on such a card. There a depth target of 4 samples can hold a block that a read finds in another
+//! (docs/runtime/TEXTURE-GAPS.md), which is no fault of the runtime's; so the long tests fail on
+//! such a card. There a depth target of 4 samples can hold a block that a read finds in another
 //! state than its compression says: the depth scene has 2 samples in the short test and 4 in the
 //! long one, both of 1024 by 1024. And a one-sample colour target that RADV compresses can lose
 //! writes of a draw of many small triangles: the other two frames' targets are 512 by 512 in the
@@ -535,19 +535,19 @@ mod on_device {
     }
 
     #[test]
-    #[ignore = "6,000 frames, which a 4-sample depth read fails on RDNA3 under RADV (the README's known gaps of textures); run it by name with --run-ignored only"]
+    #[ignore = "6,000 frames, which a 4-sample depth read fails on RDNA3 under RADV (docs/runtime/TEXTURE-GAPS.md); run it by name with --run-ignored only"]
     fn every_card_draws_a_depth_scene_the_same_six_thousand_times() {
         depth_scene(LONG, 4);
     }
 
     #[test]
-    #[ignore = "6,000 frames, which RADV's lost colour writes fail on RDNA3 (the README's known gaps of textures); run it by name with --run-ignored only"]
+    #[ignore = "6,000 frames, which RADV's lost colour writes fail on RDNA3 (docs/runtime/TEXTURE-GAPS.md); run it by name with --run-ignored only"]
     fn every_card_draws_through_one_memory_the_same_six_thousand_times() {
         one_memory(LONG, SIDE);
     }
 
     #[test]
-    #[ignore = "6,000 frames, which RADV's lost colour writes fail on RDNA3 (the README's known gaps of textures); run it by name with --run-ignored only"]
+    #[ignore = "6,000 frames, which RADV's lost colour writes fail on RDNA3 (docs/runtime/TEXTURE-GAPS.md); run it by name with --run-ignored only"]
     fn every_card_draws_what_its_kernels_made_the_same_six_thousand_times() {
         made_draws(LONG, SIDE);
     }

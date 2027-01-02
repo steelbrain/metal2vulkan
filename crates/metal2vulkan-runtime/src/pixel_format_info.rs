@@ -7,11 +7,11 @@
 //!
 //! The answers are our own measurements on an Apple M3 Max under macOS 27.0.1 (every raw value
 //! from 0 to 2047, plain Metal): 264 values described. They are 27.0.1's answers, not yet re-taken
-//! on 27.3, the release the runtime answers as (the README's known gaps of the macOS release). An
-//! Apple M4 under 27.0.1 answers the M3 Max's every one of those, and also describes the 16 values
-//! from 630 to 645, which the runtime does not (the README's known gaps of textures). A value the table does not describe
-//! answers [`PixelFormatInfo::INVALID`], as Metal answers it: `MTLPixelFormatInvalid`, every word
-//! 0.
+//! on 27.3, the release the runtime answers as
+//! ("Known gaps of the macOS release" in docs/runtime/DEVICE.md). An Apple M4 under 27.0.1 answers
+//! the M3 Max's every one of those, and also describes the 16 values from 630 to 645, which the
+//! runtime does not (docs/runtime/TEXTURE-GAPS.md). A value the table does not describe answers
+//! [`PixelFormatInfo::INVALID`], as Metal answers it: `MTLPixelFormatInvalid`, every word 0.
 //!
 //! The answer is Metal's description of the format on an Apple GPU, the same on every device. Its
 //! flags are Apple's, whose bits no document names: they state what Metal does with the format on
@@ -96,7 +96,7 @@ impl Device {
     /// device: a write to a texture of the format that has no storage element here is
     /// [`Gap::StorageElement`](crate::Gap::StorageElement), whatever the M3's flags say. An Apple
     /// M4 also describes the values from 630 to 645, which this answers
-    /// [`PixelFormatInfo::INVALID`] (the README's known gaps of textures). No Vulkan call is made.
+    /// [`PixelFormatInfo::INVALID`] (docs/runtime/TEXTURE-GAPS.md). No Vulkan call is made.
     ///
     /// ```
     /// use metal2vulkan_runtime::{Device, PixelFormatInfo};

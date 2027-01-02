@@ -1,8 +1,8 @@
 //! Set 1: the descriptor arrays every pipeline takes its textures and samplers from, each element
 //! at the index a `gpuResourceID` holds (`docs/RESOURCE-ID.md`), and the index grants the consumer
-//! chooses those indices from. The README's "Set 1 and index grants" states each binding's
-//! elements, what an element no object owns answers, who owns an index and when it goes back; this
-//! names what holds it.
+//! chooses those indices from. docs/runtime/SET-1.md states each binding's elements, what an
+//! element no object owns answers, who owns an index and when it goes back; this names what holds
+//! it.
 //!
 //! The set is made at device creation ([`Arrays::new`]), which writes every element once, and is
 //! never rewritten for layouts. Each element has one owner, which writes it alone. Writes still
@@ -845,7 +845,7 @@ impl Arrays {
     /// view, a null descriptor at the array's own null element ([`SAMPLED_NULL`],
     /// [`STORAGE_NULL`], [`PLANE_NULL`]). So no call leaves a view an image array's last write:
     /// after one that does, a driver's precise occlusion queries count their last draw alone, in
-    /// bursts (the runtime's README, Known gaps of textures).
+    /// bursts (docs/runtime/TEXTURE-GAPS.md).
     ///
     /// # Safety
     ///

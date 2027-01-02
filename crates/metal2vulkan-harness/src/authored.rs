@@ -2596,10 +2596,10 @@ fn texel_buffer_read(name: &str, pixel_format: PixelFormat, reach: Reach) -> Pla
 const TEXEL_BUFFER_TOLERANCE: f32 = 1.0 / 1024.0;
 
 /// How far a texel of `pixel_format` read through its own view may be from the CPU's in all its
-/// channels together: `PrecisionNote::DeviceTexelConversion`'s recorded bound (docs/API.md), 0.18
-/// of a code for each 5- or 6-bit channel, which a device that widens it by replicating its bits
-/// reaches (ANV, NVIDIA); an 8- or 16-bit code's one `f32` ulp is inside
-/// [`TEXEL_BUFFER_TOLERANCE`]. A sum reads 16 texels.
+/// channels together: `PrecisionNote::DeviceTexelConversion`'s recorded bound
+/// (docs/PRECISION-NOTES.md), 0.18 of a code for each 5- or 6-bit channel, which a device that
+/// widens it by replicating its bits reaches (ANV, NVIDIA); an 8- or 16-bit code's one `f32` ulp is
+/// inside [`TEXEL_BUFFER_TOLERANCE`]. A sum reads 16 texels.
 fn narrow_channels(pixel_format: PixelFormat) -> f32 {
     match pixel_format {
         PixelFormat::B5G6R5Unorm => 0.18 * (2.0 / 31.0 + 1.0 / 63.0),

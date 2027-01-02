@@ -1032,13 +1032,13 @@ macro_rules! formats_held_for_copies {
 /// `getBytes:` move each texel's bytes unchanged, 2 or 4 a texel ([`footprint()`]'s element), a
 /// fresh texture's reading zero; where Metal keeps the texture compressed (seven of the padded
 /// formats, 16 by 16 under `ShaderRead`) both host copies leave their destinations as they were,
-/// which the runtime does not follow (`docs/API.md`, accepted differences). What a function
-/// reads from one, which transfer function or chroma reconstruction it applies, is unmeasured:
-/// for `ARGB8Unorm_sRGB`, no Vulkan format applies the sRGB transfer to the three channels Metal's
-/// does (every `_SRGB` format encodes the word's low three and leaves the fourth linear, and
-/// Metal's alpha is the low byte here, which a view's swizzle cannot move: conversion runs before
-/// it), so its reads need a decode of the codes in the shader; the others' reads are not measured
-/// at all. So every use but a copy stays refused `NotImplemented(Format)`.
+/// which the runtime does not follow (`docs/ACCEPTED-DIFFERENCES.md`). What a function reads from
+/// one, which transfer function or chroma reconstruction it applies, is unmeasured: for
+/// `ARGB8Unorm_sRGB`, no Vulkan format applies the sRGB transfer to the three channels Metal's does
+/// (every `_SRGB` format encodes the word's low three and leaves the fourth linear, and Metal's
+/// alpha is the low byte here, which a view's swizzle cannot move: conversion runs before it), so
+/// its reads need a decode of the codes in the shader; the others' reads are not measured at all.
+/// So every use but a copy stays refused `NotImplemented(Format)`.
 pub fn copies_only(pf: PixelFormat) -> bool {
     matches!(pf, formats_held_for_copies!())
 }
@@ -2075,14 +2075,15 @@ pub fn second_plane_attachments(formats: &[Option<PixelFormat>]) -> Vec<(u32, u3
 /// written as its plane's normalized value, which the device rounds to the code
 /// ([`PrecisionNote::DeviceColorConversion`](crate::pipeline::PrecisionNote::DeviceColorConversion)),
 /// over the box a loaded
-/// pass's draws cover where Metal stores the 32 x 32 tiles they touch (`docs/API.md`'s accepted
-/// differences); and their `_sRGB` twins by the same rule on the colours' encoded steps, the
-/// inverse of the curve their reads decode by (`bind::ycbcr_store`). A pipeline takes any write
-/// mask and any blend into such an attachment: a twin's tile holds linear `half`s, which Metal
-/// blends as they are (the conformance case `ycbcr-converted-targets-420f-601-srgb-blend`) and
-/// which a load fills with the planes' decoded colours, each rounded to the nearest `half`, a tie
-/// up. Not the 4:2:2 `_sRGB` twins, whose stores are not measured, nor the packed formats, whose
-/// stores no rule matches yet (a packed one's pass is refused, [`ycbcr_pass_refused`]).
+/// pass's draws cover where Metal stores the 32 x 32 tiles they touch
+/// (`docs/ACCEPTED-DIFFERENCES.md`); and their `_sRGB` twins by the same rule on the colours'
+/// encoded steps, the inverse of the curve their reads decode by (`bind::ycbcr_store`). A pipeline
+/// takes any write mask and any blend into such an attachment: a twin's tile holds linear `half`s,
+/// which Metal blends as they are (the conformance case
+/// `ycbcr-converted-targets-420f-601-srgb-blend`) and which a load fills with the planes' decoded
+/// colours, each rounded to the nearest `half`, a tie up. Not the 4:2:2 `_sRGB` twins, whose stores
+/// are not measured, nor the packed formats, whose stores no rule matches yet (a packed one's pass
+/// is refused, [`ycbcr_pass_refused`]).
 pub fn ycbcr_renders(pf: PixelFormat) -> bool {
     // Every such layout is held ([`ycbcr`]), whose representation asks this.
     ycbcr_format(pf).is_some_and(|f| {

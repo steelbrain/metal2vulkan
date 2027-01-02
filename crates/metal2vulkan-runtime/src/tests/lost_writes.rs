@@ -9,9 +9,9 @@
 //!   without early tests, is the control. Measured in Metal itself on an Apple M3 Max (macOS
 //!   27.0.1): at 2 and 4 samples such a function's every texture write was lost while it ran, and
 //!   the control's landed. A Vulkan driver built on Metal hands Metal the attribute and loses them
-//!   the same way, out of Vulkan's spec (the runtime README's known gaps of render pipeline
-//!   states): the test accepts exactly that outcome as the known gap and prints it, and any other
-//!   loss fails.
+//!   the same way, out of Vulkan's spec
+//!   ("Known gaps of render pipeline states" in docs/runtime/RENDER-PIPELINES.md): the test accepts
+//!   exactly that outcome as the known gap and prints it, and any other loss fails.
 //! - A discarding fragment's texture writes after a texture sample: `lw_dropped` samples a
 //!   texture, discards where `(x + 3 y) % 5` is 0, samples again, runs float arithmetic the
 //!   module keeps apart in a branch only the discarded fragments enter, and writes `(41, x, y, 1)`
@@ -19,8 +19,9 @@
 //!   code and every discarded one the sentinel. Measured in plain Metal on an Apple M4, with the
 //!   sampled texture held by an argument buffer: the shape lost the writes of every live thread
 //!   of a simdgroup holding a discarded one. The test samples a texture slot: the identity
-//!   domains lower no sample of an argument buffer's texture (a typed refusal, the README's known
-//!   gaps of pipeline states), and the argument buffer's form joins the test once they do.
+//!   domains lower no sample of an argument buffer's texture (a typed refusal,
+//!   docs/runtime/COMPUTE-PIPELINE-GAPS.md), and the argument buffer's form joins the test once
+//!   they do.
 //! - A memory-writing fragment at 4 samples: `lw_count` reads `[[sample_mask]]`, adds 1 to its
 //!   pixel's run count and ORs the mask into its pixel's word, drawn by `lw_half` over the
 //!   target's lower-left half. An Apple M3 Max was measured to run such a function once per covered
@@ -223,7 +224,7 @@ mod on_device {
                 );
                 println!(
                     "{name}: known gap: early-tests storage writes dropped at more than one sample \
-                     (README)"
+                     (docs/runtime/RENDER-PIPELINES.md)"
                 );
             }
         });

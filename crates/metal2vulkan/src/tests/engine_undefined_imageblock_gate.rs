@@ -3,11 +3,12 @@
 //!
 //! Metal makes a function from a specialization that leaves a required constant out, and makes
 //! and runs its pipeline (the probe `undefined_function_constant_values.m`, cases `ib/kib/*`).
-//! What it computes from the constant is undefined and not emulated (docs/API.md, "Function
-//! constants"). The kernel below is the probe's `kib` without its slice write, in the AIR Metal's
-//! compiler writes for it: the static initializer stores `ib_mode == 0xffffffff` in the program-
-//! scope bool `ib_on` and its normalized predicate, which gates the imageblock argument, and the
-//! body branches on `ib_on == 0` to the buffer way (true) or to the imageblock way (false).
+//! What it computes from the constant is undefined and not emulated ("Function constants" in
+//! docs/ACCEPTED-DIFFERENCES.md). The kernel below is the probe's `kib` without its slice write, in
+//! the AIR Metal's compiler writes for it: the static initializer stores `ib_mode == 0xffffffff` in
+//! the program- scope bool `ib_on` and its normalized predicate, which gates the imageblock
+//! argument, and the body branches on `ib_on == 0` to the buffer way (true) or to the imageblock
+//! way (false).
 //!
 //! With `ib_mode` left without a value the gate is undefined, so the argument is absent, and the
 //! branch on the undefined bool takes its false way, the imageblock way: the request is refused

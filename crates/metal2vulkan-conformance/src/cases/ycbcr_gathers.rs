@@ -53,8 +53,8 @@ const CHROMA_AT: u64 = ROW * H;
 const LENGTH: usize = (CHROMA_AT + ROW * H / 2) as usize;
 
 /// The surfaces: their OSType, their format, the seed of their codes, and how far a linear sample of
-/// one may lie from Metal's: the bound `docs/API.md` states for the format, range and matrix, in its
-/// entry of the note `plane-sample-conversion`.
+/// one may lie from Metal's: the bound `docs/PRECISION-NOTES.md` states for the format, range and
+/// matrix, in its entry of the note `plane-sample-conversion`.
 const SURFACES: [([u8; 4], PixelFormat, u64, f64); 2] = [
     (*b"420v", PixelFormat::YCBCR84202P, 3, 0.3185),
     (*b"x420", PixelFormat::YCBCR104202P, 4, 0.3868),

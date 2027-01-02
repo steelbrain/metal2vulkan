@@ -560,9 +560,9 @@ fn filter(f: SamplerMinMagFilter) -> vk::Filter {
     match f {
         SamplerMinMagFilter::Nearest => vk::Filter::NEAREST,
         SamplerMinMagFilter::Linear => vk::Filter::LINEAR,
-        // Metal's undeclared raw value 2 filters as nearest (`docs/API.md`, accepted
-        // differences). A constexpr bicubic sampler's state is nearest too: its samples are
-        // fetches, which read no sampler.
+        // Metal's undeclared raw value 2 filters as nearest (`docs/ACCEPTED-DIFFERENCES.md`). A
+        // constexpr bicubic sampler's state is nearest too: its samples are fetches, which read no
+        // sampler.
         SamplerMinMagFilter::Cubic => vk::Filter::NEAREST,
     }
 }

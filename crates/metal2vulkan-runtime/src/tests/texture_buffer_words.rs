@@ -78,9 +78,9 @@ mod on_device {
         /// The device's own conversion of each normalized code, where it holds the format as its
         /// own view (`PrecisionNote::DeviceTexelConversion`), of the red, green, blue and alpha
         /// fields of these widths in bits: within that note's recorded bound of the CPU's value
-        /// (docs/API.md, the precision-note catalogue): one `f32` ulp, or, where the device widens
-        /// a field by replicating its bits, 0.18 of a code of a 5- or 6-bit field and 0.015 of a
-        /// code of a 10-bit one.
+        /// (docs/PRECISION-NOTES.md): one `f32` ulp, or, where the device widens a field by
+        /// replicating its bits, 0.18 of a code of a 5- or 6-bit field and 0.015 of a code of a
+        /// 10-bit one.
         Device([u8; 4]),
     }
 

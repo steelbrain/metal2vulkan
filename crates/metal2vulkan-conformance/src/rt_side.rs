@@ -512,7 +512,7 @@ struct RtHeap {
 }
 
 /// The consumer's own, for `MTLHeap`'s calls and getters and an automatic heap's suballocation:
-/// the runtime keeps no heap object, and its README names the heap as the consumer's.
+/// the runtime keeps no heap object, and docs/runtime/DEVICE.md names the heap as the consumer's.
 fn heap_is_the_consumers() -> Failure {
     Failure::named(
         "TheConsumers",
@@ -1858,7 +1858,7 @@ impl Side for RtSide<'_> {
 
     /// The consumer's own: the runtime's `RenderPassDescriptor` is a value its consumer fills, so
     /// what Metal's descriptor object answers of its fields after its setters is the consumer's to
-    /// keep, as the runtime's README says.
+    /// keep, as docs/runtime/DEVICE.md says.
     fn pass_descriptor_facts(
         &mut self,
         _spec: &crate::pass_descriptors::PassSpec,

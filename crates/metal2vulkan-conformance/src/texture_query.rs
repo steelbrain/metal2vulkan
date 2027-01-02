@@ -339,7 +339,7 @@ impl SizeAndAlign {
     }
 }
 
-/// `docs/API.md` section 10's entry for the runtime's answer to
+/// `docs/ACCEPTED-DIFFERENCES.md`'s entry for the runtime's answer to
 /// `heapTextureSizeAndAlignWithDescriptor:`: the device's own size and alignment, not Metal's.
 ///
 /// Each case that records the answer of a query at `case/<query>/size-and-align` names it at

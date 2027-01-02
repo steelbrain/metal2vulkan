@@ -502,8 +502,8 @@ impl Device {
     ///
     /// A minification or magnification filter of `Cubic` (`MTLSamplerMinMagFilterCubic`, a raw
     /// value 2 the SDK headers do not declare) is made and filters as nearest, as an x86 Mac's
-    /// does, where an Apple-silicon Mac filters it over a wider footprint (`docs/API.md`, accepted
-    /// differences): its device samplers and its word are the nearest filter's.
+    /// does, where an Apple-silicon Mac filters it over a wider footprint
+    /// (`docs/ACCEPTED-DIFFERENCES.md`): its device samplers and its word are the nearest filter's.
     ///
     /// Err: [`Refusal::IndicesNotGranted`](crate::Refusal::IndicesNotGranted);
     /// [`Error::Translation`] where the translator makes no device sampler of the descriptor;

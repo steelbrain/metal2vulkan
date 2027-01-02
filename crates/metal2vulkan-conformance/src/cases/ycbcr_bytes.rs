@@ -10,8 +10,8 @@
 //! by the pairs that colour its texels: over a surface of one chroma pair a texel, or of 10-bit
 //! codes, half of them, and of a region that starts below the first row those of other rows, or of
 //! none. The regions here are every row of a 4:2:0 texture, from an even column: it moves the
-//! chroma of an 8-bit one whole, and the ledger's rows hold the 10-bit one's. docs/API.md,
-//! section 10 names the difference.
+//! chroma of an 8-bit one whole, and the ledger's rows hold the 10-bit one's.
+//! docs/ACCEPTED-DIFFERENCES.md names the difference.
 //!
 //! Metal ends the process for a view of a converted texture in the format whose texels are the
 //! codes ("not castable", macOS 27.0.1), so none is asked for. Nor is a 2D array in an `_sRGB`

@@ -35,8 +35,7 @@
 //!
 //! An M3 Max answers 3 for `maxTotalThreadsPerObjectThreadgroup` and 32 for
 //! `objectThreadExecutionWidth` of a mesh state without an object function, and the runtime 0
-//! for both (docs/API.md, accepted differences): such a state's two object-stage getters are not
-//! read.
+//! for both (docs/ACCEPTED-DIFFERENCES.md): such a state's two object-stage getters are not read.
 
 use crate::case::{field, Field};
 use crate::pipeline_facts::size;

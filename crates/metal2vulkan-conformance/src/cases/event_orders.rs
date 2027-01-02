@@ -86,7 +86,7 @@ use crate::transcript::{Negative, Node, Observed, Sites, Value};
 /// A wait committed before the signal that meets it.
 pub const CROSS_QUEUE_WAIT: &str = "event-cross-queue-wait";
 
-/// The slug of `docs/API.md`'s accepted difference that says `metal2vulkan-runtime` schedules a
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry that says `metal2vulkan-runtime` schedules a
 /// command buffer waiting for a shared event's value as it is submitted
 /// ([`shared_wait_scheduled_as_submitted`]).
 const SHARED_WAIT_SCHEDULED_AS_SUBMITTED: &str =
@@ -331,8 +331,8 @@ impl Case for EventOrder {
     }
 }
 
-/// The slug of `docs/API.md`'s accepted difference that says when `metal2vulkan-runtime` schedules a
-/// command buffer ([`scheduled_once_the_submit_thread_is_free`]).
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry that says when `metal2vulkan-runtime`
+/// schedules a command buffer ([`scheduled_once_the_submit_thread_is_free`]).
 const SCHEDULED_ONCE_THE_SUBMIT_THREAD_IS_FREE: &str =
     "the-runtime-schedules-a-command-buffer-once-its-submit-thread-is-free";
 

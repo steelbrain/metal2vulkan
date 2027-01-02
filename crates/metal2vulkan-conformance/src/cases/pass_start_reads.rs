@@ -14,8 +14,8 @@
 //! nothing here: every draw reads, at its pixels, the texels from before its pass. The rows accept
 //! the clear too: what the load and the draws before the read wrote, both x86 Macs' answer at a
 //! pass's first draw, which the runtime gives at the pass's first draw that reads the attachment, as
-//! it orders the load and the draws before that draw ahead of it: `docs/API.md`'s accepted
-//! difference [`DRAWN_WITHOUT_BARRIER`].
+//! it orders the load and the draws before that draw ahead of it:
+//! `docs/ACCEPTED-DIFFERENCES.md`'s entry [`DRAWN_WITHOUT_BARRIER`].
 //!
 //! The same reads behind a barrier over the render targets are no cases: Metal's feature table gives
 //! that barrier to Mac2 GPUs and to no Apple one, so on the device recorded it is undefined. The
@@ -59,7 +59,7 @@ const TEXEL: usize = 4;
 /// The one colour attachment every pipeline carries.
 const COLOR_STATE: [Option<ColorState>; 1] = [Some(ColorState::new(FORMAT))];
 
-/// The slug of `docs/API.md`'s accepted difference the rows name.
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry the rows name.
 pub const DRAWN_WITHOUT_BARRIER: &str = "a-draw-that-reads-its-own-pass-s-color-attachment-with-no-barrier-reads-at-the-pass-s-first-such-draw-what-the-load-and-the-draws-before-it-rendered";
 
 /// The runs record mode takes each row over.

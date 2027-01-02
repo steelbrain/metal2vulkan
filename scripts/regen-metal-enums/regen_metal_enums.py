@@ -308,7 +308,7 @@ PRIVATE_DOCS = {
         "Not declared by the SDK headers: the raw value 2 of `minFilter` and `magFilter`. Metal",
         "makes a sampler state of it; an Apple M3 Max filters through it bicubically, and a Radeon",
         "Pro 5300M and an Intel UHD Graphics 630 as nearest. Its device sampler and sampler word",
-        "here are the nearest filter's (`docs/API.md`, accepted differences).",
+        "here are the nearest filter's (`docs/ACCEPTED-DIFFERENCES.md`).",
     ],
     "MTLTriangleFillModePoints": [
         "Not declared by the SDK headers: the raw value 2, which Apple's GL renderer sends",

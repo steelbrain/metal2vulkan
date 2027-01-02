@@ -5,8 +5,8 @@
 //! inside: thread `t` reads another thread's word of its own simdgroup and writes its own from it.
 //! Nothing but the simdgroup running its lanes in lockstep decides what those words come to. The
 //! Metal Shading Language calls such accesses a data race, and the runtime gives the threads of a
-//! SIMD-group no order between barriers (docs/API.md, accepted differences, "The threads of a
-//! SIMD-group run in no order between barriers").
+//! SIMD-group no order between barriers (docs/ACCEPTED-DIFFERENCES.md, "The threads of a SIMD-group
+//! run in no order between barriers").
 //!
 //! The case therefore records no raced word. It records the dispatch's status and the notices, and
 //! that the second half of its output buffer, which the kernel does not write, is still the `0xee`

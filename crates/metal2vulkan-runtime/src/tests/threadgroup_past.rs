@@ -1,9 +1,9 @@
 //! A kernel's accesses past its threadgroup memory stay out of every other thread's work, on every
-//! device of the cfg's kind (docs/API.md, "Threadgroup memory"): 64 threadgroups of 64 threads
+//! device of the cfg's kind ("Threadgroup memory" in docs/FORMS.md): 64 threadgroups of 64 threads
 //! each write their own word of every threadgroup array the kernel has, then store past each
 //! array's end by a distance the encoder gives, 256 words to a gibibyte, past all the kernel's
-//! threadgroup memory. After a barrier each array still holds what its own threadgroup wrote,
-//! which a store that left for a neighbouring threadgroup's memory would not leave.
+//! threadgroup memory. After a barrier each array still holds what its own threadgroup wrote, which
+//! a store that left for a neighbouring threadgroup's memory would not leave.
 //!
 //! Two kernels, one for each way the translator holds threadgroup memory: three arrays in one
 //! arena, the kernel's own and two regions the encoder sizes (`[[threadgroup(0)]]` and

@@ -152,9 +152,9 @@ const CLEAR: [f64; 4] = [0.125, 0.375, 0.625, 0.875];
 /// case: see where it is pushed.
 const BUFFER_SITE: &str = "buffer-after-the-pass";
 
-/// The slug of `docs/API.md`'s accepted difference that says what a `DontCare` store leaves in the
-/// texels on `metal2vulkan-runtime`: what the pass rendered, where Apple's page lets the GPU replace
-/// them with arbitrary data.
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry that says what a `DontCare` store leaves in
+/// the texels on `metal2vulkan-runtime`: what the pass rendered, where Apple's page lets the GPU
+/// replace them with arbitrary data.
 const DONT_CARE_TEXELS: &str = "the-runtime-s-dontcare-store-writes-what-the-pass-rendered";
 
 /// The texel the clear stores, by its four bytes: what Metal's `Store` rows hold.

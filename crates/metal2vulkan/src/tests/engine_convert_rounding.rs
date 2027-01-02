@@ -3,7 +3,7 @@
 //!
 //! Outside OpenCL mode each compiles to exactly the module of the conversion its types name, which
 //! is how Metal's compilers for the x86 Macs answer them there (the measurements are in
-//! docs/API.md's accepted differences). Every rounding of each form, and each with `.sat` where it
+//! docs/ACCEPTED-DIFFERENCES.md). Every rounding of each form, and each with `.sat` where it
 //! converts to an integer, compiles on lavapipe and on moltenvk-m3 and passes L3, and its module's
 //! words and precision notes are the plain conversion's.
 //!

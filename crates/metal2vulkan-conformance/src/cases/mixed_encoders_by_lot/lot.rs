@@ -9,8 +9,8 @@ use super::*;
 impl At {
     /// Whether a draw that reads it, and `told` in its vertex function, reads the bytes under a
     /// texture as texels and as words itself. None does: a Radeon reads some of them in another order
-    /// now and then, which is the driver's fault, and no barrier stands inside a draw (the runtime's
-    /// README, Known gaps of textures).
+    /// now and then, which is the driver's fault, and no barrier stands inside a draw
+    /// (docs/runtime/TEXTURE-GAPS.md).
     pub(super) fn both_ways(self, told: Option<Told>) -> bool {
         self.is_laid() && matches!(told, Some((At::Words(UNDER, _), _)))
     }
@@ -122,9 +122,9 @@ pub(super) struct Apart<'a> {
     /// The targets a draw may read at the pixel itself.
     pub(super) own: &'a [Image],
     /// The pass's depth attachment. No draw reads its texture whole where the pass loads a plane of
-    /// it, which the runtime refuses in a draw that may write one, whichever level the draw reads (its
-    /// README, `AttachmentRead`); a pass that loads none of them has its draws read the texture's
-    /// other levels and slices.
+    /// it, which the runtime refuses in a draw that may write one, whichever level the draw reads
+    /// (`AttachmentRead`, docs/runtime/RENDER-ENCODER-GAPS.md); a pass that loads none of them has
+    /// its draws read the texture's other levels and slices.
     pub(super) deep: Option<&'a Deep>,
     /// The stage that reads, in a pass whose vertex functions store.
     pub(super) stage: Option<Stage>,

@@ -54,7 +54,7 @@
 //!   apart. Both triangles write the same output at a pixel, so the stencil the overlap leaves is
 //!   defined either way.
 //! - `boolean`, `Boolean`, over a `Stencil8` attachment alone: the front triangle through the
-//!   output. The word compares as zero or nonzero (`docs/API.md`'s accepted difference that a
+//!   output. The word compares as zero or nonzero (`docs/ACCEPTED-DIFFERENCES.md`'s entry that a
 //!   `Boolean` result is any nonzero word).
 //!
 //! The two `Stencil8` shapes read their stencil back too, which is the output. The overlap shape's
@@ -464,8 +464,8 @@ const UNWRITTEN: u8 = 0xaa;
 /// The bytes of one visibility word.
 const WORD: usize = 8;
 
-/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is any nonzero word where
-/// a sample passed.
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry that a `Boolean` result is any nonzero word
+/// where a sample passed.
 const BOOLEAN_WORD: &str = "a-boolean-visibility-result-is-any-nonzero-word";
 
 /// The six vertices buffer 0 holds: Metal's fullscreen triangle, (-1, -1), (3, -1), (-1, 3), at

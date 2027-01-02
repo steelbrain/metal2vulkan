@@ -42,7 +42,7 @@
 //! A 32-bit float depth's buffer opens with the ends of `[0, 1]` and the floats beside them. Metal
 //! keeps every other `float` there too, a denormal, `-0.0`, one outside `[0, 1]` and a NaN among
 //! them; what the runtime's devices store of those is their own answer, under the static note of
-//! every upload into such a depth (docs/API.md's catalogue, `restricted-depth-upload`), so the rows
+//! every upload into such a depth (docs/PRECISION-NOTES.md, `restricted-depth-upload`), so the rows
 //! hold none.
 //!
 //! Nothing here faults a GPU, hangs one or trips a watchdog: one command buffer a row, a clear that
@@ -164,11 +164,10 @@ const fn part(name: &'static str, format: u32) -> Row {
 /// alone and beside a stencil, and each colour format at both sample counts, whole and over a
 /// region, then with each plane option, at 2 samples and at one.
 ///
-/// The runtime copies each row as its own work (the runtime's README, the blit encoder's copies):
-/// a draw into each sample, and a dispatch out of them. Its copy into a 16-bit depth carries the
-/// static note `rounded-sample-depth-copy` (`Texture::SAMPLE_DEPTH_COPY_NOTE`), and into a 32-bit
-/// float one that of every upload into one (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`), which those rows
-/// declare.
+/// The runtime copies each row as its own work (docs/runtime/BLIT-ENCODERS.md): a draw into each
+/// sample, and a dispatch out of them. Its copy into a 16-bit depth carries the static note
+/// `rounded-sample-depth-copy` (`Texture::SAMPLE_DEPTH_COPY_NOTE`), and into a 32-bit float one
+/// that of every upload into one (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`), which those rows declare.
 const ROWS: [Row; 22] = [
     whole("buffer-depth-samples-s8-54-4", STENCIL8, 4, 54),
     whole("buffer-depth-samples-s8-54-2", STENCIL8, 2, 54),

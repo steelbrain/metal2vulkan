@@ -9,8 +9,8 @@
 //!
 //! - [`ToolingRequirement::MeshThreadgroupMemory`]: a mesh function that declares a
 //!   `[[threadgroup(n)]]` argument, whose length no call of Metal's sets, and whose mesh render
-//!   pipeline state the runtime refuses at its creation (`Gap::RenderPipeline`, a known gap its
-//!   README states).
+//!   pipeline state the runtime refuses at its creation (`Gap::RenderPipeline`, a known gap in
+//!   docs/runtime/RENDER-PIPELINES.md).
 //!
 //! - [`ToolingRequirement::MeshCompanion`]: a stage the pipeline needs that nothing supplies.
 //!   Metal links a mesh render pipeline from an object function (optional), a mesh function, and a

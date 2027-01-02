@@ -474,7 +474,7 @@ fn stencil_pass(
 
 /// Whether the device of this name is one whose driver tests the stencil of a level past the first at
 /// level 0's place, beside a depth: an RTX 5080 (615.71.09 under Linux, 621.47 under Windows; the
-/// runtime README's known gaps). No query tells it.
+/// known gaps of docs/runtime/TEXTURE-GAPS.md). No query tells it.
 fn tests_stencil_at_level_0(name: &str) -> bool {
     name.contains("RTX 5080")
 }

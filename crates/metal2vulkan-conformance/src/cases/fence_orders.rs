@@ -22,8 +22,8 @@
 //!   the waiter copies none; where that room came before the waiter was committed (a host whose
 //!   threads run late beside a fast GPU), the updater was submitted ahead of it, and the waiter
 //!   copies every word, as on Metal with nothing ahead of the updater ([`TRACKED`]'s recording).
-//!   Both cases take none of the words or all of them, and no other count (docs/API.md section
-//!   10).
+//!   Both cases take none of the words or all of them, and no other count
+//!   (docs/ACCEPTED-DIFFERENCES.md).
 //!
 //! The first three are the answers the probe `probes/cross_queue_fence_held_update.m` measured
 //! with compute dispatches on an Apple M3 Max under macOS 27.0.1; the recordings hold what Metal
@@ -61,7 +61,7 @@ pub const TRACKED: &str = "fence-none-tracked";
 const AT: &str = "order";
 
 /// The accepted difference of a tracked write another queue's later command buffer sees where
-/// the writer's queue holds nothing back (docs/API.md section 10), by its slug.
+/// the writer's queue holds nothing back (docs/ACCEPTED-DIFFERENCES.md), by its slug.
 const SEEN_ACROSS_QUEUES: &str =
     "a-write-whose-queue-holds-nothing-back-is-seen-by-another-queue-s-command-buffer-committed-after-it";
 
@@ -102,12 +102,12 @@ impl Case for FenceOrderCase {
         // on another queue reads every word, on every device and run, the order Apple describes
         // for a tracked write. Metal's 0 is measured, not documented: on the M3 Max (macOS
         // 27.0.1) the copy ran first in 5 runs of 5 (job 52432), its tracking ordering only
-        // against work already submitted (docs/API.md section 10). Behind three, the runtime holds
-        // the writer too and the copy reads 0, unless their completions left the queue room before
-        // the copy was committed, which no bound on the host's threads excludes: nothing then
-        // holds the writer back, and the copy reads 1024, as Metal's does with nothing ahead of
-        // the writer (`TRACKED`'s recording). Either count holds, and no other: a copy that reads
-        // part of the fill is a divergence; the statuses still compare exactly.
+        // against work already submitted (docs/ACCEPTED-DIFFERENCES.md). Behind three, the runtime
+        // holds the writer too and the copy reads 0, unless their completions left the queue room
+        // before the copy was committed, which no bound on the host's threads excludes: nothing
+        // then holds the writer back, and the copy reads 1024, as Metal's does with nothing ahead
+        // of the writer (`TRACKED`'s recording). Either count holds, and no other: a copy that
+        // reads part of the fill is a divergence; the statuses still compare exactly.
         if matches!(self.shape, FenceShape::Tracked { busy: 1.. }) {
             allowances.push(Allowance::new(
                 "case/order/y/words-written",

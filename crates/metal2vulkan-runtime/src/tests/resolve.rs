@@ -944,8 +944,8 @@ pub(crate) mod on_device {
     /// into a view of another format than its image's begins one, under the validation layer. A
     /// pass that loads two colours and resolves both begins none. Each resolves the colour's
     /// clear, and the query counts no sample. On a driver of the row the passes that begin a
-    /// rendering can lose their resolve (the README's known gaps), so their texels are printed
-    /// there and not checked.
+    /// rendering can lose their resolve (docs/runtime/RENDER-ENCODER-GAPS.md), so their texels are
+    /// printed there and not checked.
     #[test]
     fn the_drawless_row_leaves_what_an_image_resolve_cannot_do_to_the_rendering() {
         each_device_with(drawless_row, |name, instance, device| {

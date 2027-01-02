@@ -141,7 +141,7 @@ pub fn fsplat(fb: &mut FunctionBuilder<'_>, f: Form, x: f64) -> BResult<Value> {
 /// driver 101.2145 on the UHD 630 loses its device on a desktop's first pipelines in that form, so
 /// the mask is the one form. NVIDIA 615.71.09 on Ampere GA10x dropped this mask after a signed
 /// clamp to exactly the narrow range (it answered sign-extended words); 620.70.06 does not, and no
-/// card we run has that driver on that architecture (the runtime's README, known gaps).
+/// card we run has that driver on that architecture (docs/runtime/COMPUTE-PIPELINE-GAPS.md).
 pub fn mask(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
     if !f.legalized() {
         return Ok(x);

@@ -145,7 +145,7 @@ impl CommandQueue {
     /// at the run the queue last learned from timed ones, or at 4 ms each where it has learned
     /// none, and at most four join a submission while no timed one of the queue retires, where
     /// up to sixteen short timed ones do. And, on a device lost without a failed call, that the work
-    /// never ran (the runtime's README, Known gaps).
+    /// never ran ("Known gaps" in docs/runtime/QUEUES.md).
     ///
     /// Err: as [`command_buffer`](Self::command_buffer).
     pub fn untimed_command_buffer(&self) -> Result<CommandBuffer, Error> {
@@ -209,9 +209,9 @@ impl CommandQueue {
     /// No Metal counterpart: the wait hint. Where `command_buffer`, of this queue, is committed and
     /// not yet submitted, it goes now, with the queue's command buffers before it, as a host wait
     /// for it sends it ([`CommandBuffer::wait_until_completed`]): held, scheduled, while the queue
-    /// has no room for them on the device's `VkQueue` (the README's "Queues, command buffers and
-    /// events"), or at an event wait (then its group goes as it is staged). For a consumer that
-    /// learns of a wait the runtime does not see.
+    /// has no room for them on the device's `VkQueue` (docs/runtime/QUEUES.md), or at an event wait
+    /// (then its group goes as it is staged). For a consumer that learns of a wait the runtime does
+    /// not see.
     ///
     /// Callable from any thread: it takes the submit side's lock briefly and waits for no GPU
     /// work. A no-op for a command buffer already submitted, completed or ended, not yet

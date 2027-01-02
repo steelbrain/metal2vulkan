@@ -1019,11 +1019,11 @@ pub struct FunctionConstant {
 /// arguments gated on it are absent, a branch or `select` on it takes its false way, and a value
 /// computed from it alone is its type's zero. It compiles for a specialized function (made with
 /// constant values, none among them too, or by `newFunctionWithDescriptor:`), whose pipeline plain
-/// Metal makes too, its own reads of the constant varying from read to read (docs/API.md,
-/// "Accepted differences"). Metal makes no pipeline state of a function made by
+/// Metal makes too, its own reads of the constant varying from read to read
+/// (docs/ACCEPTED-DIFFERENCES.md). Metal makes no pipeline state of a function made by
 /// `newFunctionWithName:` whose function declares a constant: its creation ends the process
 /// ([`FunctionDescriptor::needs_specialization`](crate::pipeline::FunctionDescriptor::needs_specialization));
-/// the runtime does not ask it and makes the state (docs/API.md, "Accepted differences").
+/// the runtime does not ask it and makes the state (docs/ACCEPTED-DIFFERENCES.md).
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

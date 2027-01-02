@@ -14,7 +14,7 @@
 //! `Counting` at 16 set with no draw, and `Counting` at 24 over one. The words are read after the
 //! command buffer. A `Boolean` word compares as zero or nonzero alone: the M3 Max writes 1 where a
 //! sample passed, Metal documents a nonzero word, and the runtime writes one of the device's choice
-//! (`docs/API.md`'s accepted difference `BOOLEAN_WORD`).
+//! (`docs/ACCEPTED-DIFFERENCES.md`'s entry `BOOLEAN_WORD`).
 //!
 //! Nothing here can fault a GPU: one render pass of six triangles over an 8 by 8 target, and no
 //! loop in either fixture.
@@ -59,8 +59,8 @@ const UNWRITTEN: u8 = 0xaa;
 /// The words the visibility buffer holds.
 const WORDS: usize = 4;
 
-/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is any nonzero word where
-/// a sample passed.
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry that a `Boolean` result is any nonzero word
+/// where a sample passed.
 const BOOLEAN_WORD: &str = "a-boolean-visibility-result-is-any-nonzero-word";
 
 /// What the pass encodes after its pipeline and vertex buffer: each mode and its draws.

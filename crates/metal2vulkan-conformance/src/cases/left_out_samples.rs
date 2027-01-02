@@ -12,7 +12,7 @@
 //!
 //! On an M3 Max a sample left out by its alpha or by the mask runs a stencil operation where the
 //! function writes a depth. Apple's documents do not say what such a sample does; Vulkan's say that it
-//! does nothing, which is the one other answer taken (docs/API.md section 10).
+//! does nothing, which is the one other answer taken (docs/ACCEPTED-DIFFERENCES.md).
 //!
 //! Nothing here can fault a GPU: draws of one triangle over 48 pixels, no loop.
 

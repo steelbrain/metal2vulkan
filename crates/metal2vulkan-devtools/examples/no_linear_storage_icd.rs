@@ -7,7 +7,7 @@
 //! driver's, so a device made through it is the driver's device whose linear images of those
 //! formats hold no storage. A converted texture of unknown usage there refuses a render pass
 //! (`YCbCrPlanesGap::LinearStorage`), while an explicit render target stores through the counted
-//! copy (the runtime README's known gaps of textures).
+//! copy (docs/runtime/TEXTURE-GAPS.md).
 //!
 //! It changes only what the device answers: the runtime, which reads the features, makes no
 //! linear image of those formats with the storage usage through it. Their optimal tiling keeps

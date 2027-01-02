@@ -13,7 +13,8 @@
 //!   from the Vulkan specification's table "Precision of core SPIR-V instructions" and "of
 //!   GLSL.std.450 instructions" (`classes`). It is never a number read off a run. A texel's
 //!   conversion and a filter emulated by fetches have no entry there: their bound is Metal's (8.7,
-//!   its conversion rules) or the one `docs/API.md` records for the note the access announces.
+//!   its conversion rules) or the one `docs/PRECISION-NOTES.md` records for the note the access
+//!   announces.
 //! * **An element is left out** where a specification states no one answer for its operands, by a
 //!   condition on the operands alone (`Judged::LeftOut`): a NaN under fast math, a function
 //!   outside the range its bound is stated for, orders and fusings the language allows that round
@@ -482,7 +483,8 @@ fn notices(function: &str) -> &'static [D] {
 /// Whether the zero `function` answers has no sign to compare. A pick answers one of two operands,
 /// of which `+0` and `-0` are equal; a dot product's terms are added in the device's own order; and a
 /// function the specifications state a bound for lies as near the one zero as the other. A `half`
-/// remainder's zero is its `float` function's (`docs/API.md`, `native-transcendentals`).
+/// remainder's zero is its `float` function's (`docs/PRECISION-NOTES.md`,
+/// `native-transcendentals`).
 fn zero_of_either_sign(function: &str, format: Format) -> bool {
     match function {
         "saturate" | "dot2" | "dot3" | "dot4" => true,
@@ -1005,10 +1007,11 @@ impl Column {
     /// among them.
     ///
     /// Neither specification bounds it. Both sides hold a weight in 256ths of a texel
-    /// (`device-sampling` in `docs/API.md`), so along one axis two weights lie within a 256th of each
-    /// other, which moves the sum by that part of the texels' distance; and each axis adds its own.
-    /// The texels' decode and the sum's rounding to a `half` add 2^-11 of that distance a side: an
-    /// RTX 5080's sums of `RGBA8Unorm_sRGB` texels lie up to 1.06 256ths from an M3 Max's.
+    /// (`device-sampling` in `docs/PRECISION-NOTES.md`), so along one axis two weights lie within a
+    /// 256th of each other, which moves the sum by that part of the texels' distance; and each axis
+    /// adds its own. The texels' decode and the sum's rounding to a `half` add 2^-11 of that
+    /// distance a side: an RTX 5080's sums of `RGBA8Unorm_sRGB` texels lie up to 1.06 256ths from
+    /// an M3 Max's.
     fn filtered(&self) -> Option<f64> {
         match (self.function, &self.operands[..]) {
             ("linear", &[Operand::Constant(axes), Operand::Constant(apart)]) => {

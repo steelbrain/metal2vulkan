@@ -42,7 +42,7 @@
 //! announces nothing: no case touches a texture, a sampler, a float or the GPU. The one loosening
 //! is `compute-descriptor-reset`'s three thread-shape facts, which Metal's `reset` keeps on the M3
 //! Max where the runtime's fresh descriptor answers the defaults its header documents: each may be
-//! that default alone, under the accepted difference `docs/API.md` section 10 carries for it
+//! that default alone, under the accepted difference `docs/ACCEPTED-DIFFERENCES.md` carries for it
 //! ([`RESET_IS_ACCEPTED`]).
 //!
 //! Four items are compared **at their default alone** — `binaryArchives`, the two spellings of the
@@ -76,7 +76,7 @@ const FACTS: &str = "facts";
 const FIXTURE: &str = "a27_ob1_threadgroup";
 const KERNEL: &str = "ob1_threadgroup";
 
-/// The bold lead-in of the accepted difference in `docs/API.md` section 10 that a reset
+/// The bold lead-in of the accepted difference in `docs/ACCEPTED-DIFFERENCES.md` that a reset
 /// descriptor's thread shape rests on: the runtime's `reset` is a fresh descriptor, as
 /// `MTLComputePipeline.h` documents it, where Metal's on the M3 Max (macOS 27.0.1) keeps the three
 /// thread-shape properties the program set. The slug of these words must be an entry of the
@@ -232,13 +232,13 @@ mod tests {
 
     /// The reset case alone loosens anything: each of the three thread-shape facts Metal's `reset`
     /// keeps, to the default the runtime's fresh descriptor answers there, under an entry
-    /// `docs/API.md` section 10 holds; the defaults and the stated shapes compare exactly.
+    /// `docs/ACCEPTED-DIFFERENCES.md` holds; the defaults and the stated shapes compare exactly.
     #[test]
     fn only_the_reset_loosens_and_only_the_kept_thread_shape() {
         let entry = crate::allowance::accepted_slug(RESET_IS_ACCEPTED);
         assert!(
             crate::allowance::accepted_differences().contains(&entry),
-            "docs/API.md section 10 holds no entry {entry}"
+            "docs/ACCEPTED-DIFFERENCES.md holds no entry {entry}"
         );
         for case in all() {
             let allowances = case.allowances();

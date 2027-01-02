@@ -9,7 +9,7 @@
 //! Each case's [`Answer`] is word 0: the one Metal stored on an M3 Max under macOS 27.0.1 (the
 //! probe compiling these fixtures), where the consumer's Radeon Pro 5300M and UHD Graphics 630
 //! under macOS 26.7.1 stored the same where they ran the shape; the translator's own where Metal's
-//! read is undefined (docs/API.md, section 10, "Linked functions"); or a refusal where the
+//! read is undefined (docs/ACCEPTED-DIFFERENCES.md, "Linked functions"); or a refusal where the
 //! translator has no adapter for the shape, which Metal makes.
 
 use crate::stitched::{Graph, Node, Operand};

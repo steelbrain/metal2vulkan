@@ -18,15 +18,15 @@
 //!
 //! # Which of the failed command buffer's work lands is undefined
 //!
-//! Metal's documents leave it undefined (`docs/API.md`, accepted differences, Queues and command
+//! Metal's documents leave it undefined (`docs/ACCEPTED-DIFFERENCES.md`, Queues and command
 //! buffers), so the sites that hold it are accepted differences in `known-gaps-rt.tsv`, kept for
 //! what they show. Metal on the M3 Max kept the work and the signals up to the command buffer's
-//! last event signal before the failing encoder and dropped the rest: in the first case's
-//! recording neither fill ran, and its validation layer says "Execution of the command buffer was
-//! aborted"; in the second's the first fill and the first signal landed, the second fill and the
-//! second signal did not. The runtime records nothing for the blit and runs the rest of the
-//! command buffer, both fills and both signals. The statuses, the errors, the shape of the times
-//! and the next command buffer's work are the sites the two sides answer alike.
+//! last event signal before the failing encoder and dropped the rest: in the first case's recording
+//! neither fill ran, and its validation layer says "Execution of the command buffer was aborted";
+//! in the second's the first fill and the first signal landed, the second fill and the second
+//! signal did not. The runtime records nothing for the blit and runs the rest of the command
+//! buffer, both fills and both signals. The statuses, the errors, the shape of the times and the
+//! next command buffer's work are the sites the two sides answer alike.
 //!
 //! # The times are the subject, read as their shape
 //!

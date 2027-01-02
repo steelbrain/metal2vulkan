@@ -59,8 +59,8 @@ MTLSamplerReductionMode	MTLSamplerReductionModeMaximum	host	needs a GPU of the f
 MTLArgumentBuffersTier	MTLArgumentBuffersTier1	host	what a GPU without tier 2 answers, and the recording Mac answers tier 2	-
 MTLReadWriteTextureTier	MTLReadWriteTextureTier1	host	what a GPU without tier 2 answers, and the recording Mac answers tier 2	-
 MTLPixelFormat	MTLPixelFormatDepth24Unorm_Stencil8	host	`isDepth24Stencil8PixelFormatSupported` is NO on Apple silicon, which the recording Mac is	-
-MTLBarrierScope	MTLBarrierScopeRenderTargets	host	the Metal Feature Set Tables give the scope to Mac2 GPUs alone, and the recording Mac is of Apple9, which orders nothing with it	docs/API.md
-MTLSamplerMinMagFilter	MTLSamplerMinMagFilterCubic	no-oracle	no document of Apple's declares the raw value 2, and what a sample through it reads differs from Mac to Mac	docs/API.md
+MTLBarrierScope	MTLBarrierScopeRenderTargets	host	the Metal Feature Set Tables give the scope to Mac2 GPUs alone, and the recording Mac is of Apple9, which orders nothing with it	docs/ACCEPTED-DIFFERENCES.md
+MTLSamplerMinMagFilter	MTLSamplerMinMagFilterCubic	no-oracle	no document of Apple's declares the raw value 2, and what a sample through it reads differs from Mac to Mac	docs/ACCEPTED-DIFFERENCES.md
 MTLFunctionType	MTLFunctionTypeExtern	no-oracle	no document of Apple's declares the raw value 4, which Metal answers for the functions of a Core Image kernel library	crates/metal2vulkan/src/tests/core_image_libraries.rs
 MTLCommandBufferError	MTLCommandBufferErrorNone	no-oracle	a command buffer that ended well has no error, so no program reads this code	cases/command_buffer_errors.rs
 MTLCommandBufferError	MTLCommandBufferErrorInvalidResource	case	the memoryless texture a blit reads ends its command buffer with it	cases/command_buffer_errors.rs

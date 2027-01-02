@@ -552,7 +552,7 @@ pub const KERNEL_BUFFER_BINDINGS: u32 = 31;
 pub const CONSTANT_COPY_ALIGNMENT: u64 = 64;
 
 /// The longest buffer the identity domains reach: 2^31 bytes, the runtime's `MAX_BUFFER_LENGTH`,
-/// whose accesses add 32-bit offsets read as signed to its address (`docs/API.md` section 1).
+/// whose accesses add 32-bit offsets read as signed to its address (`docs/FORMS.md`).
 pub const IDENTITY_BUFFER_BYTES: u64 = 1 << 31;
 
 /// Every field of a profile. The fingerprint hashes all of them.

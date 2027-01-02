@@ -356,10 +356,10 @@ const ROWS: &[Row] = rows! {
         dies: "each_row_applies_to_its_own_driver_alone",
     },
     // ARM's own driver for its Mali GPUs: a read of a tile image (`OpColorAttachmentReadEXT`) gives
-    // wrong colours once one fragment function has drawn into targets of several formats (the
-    // runtime's README, under the tile images of its floor, holds what was measured and where). The
-    // range is the whole of the driver, as no fixed one is known: a missed version draws wrong
-    // colours, where the row costs a barrier for each such read.
+    // wrong colours once one fragment function has drawn into targets of several formats
+    // ("Attachment reads" in docs/runtime/FLOOR.md holds what was measured and where). The range is
+    // the whole of the driver, as no fixed one is known: a missed version draws wrong colours,
+    // where the row costs a barrier for each such read.
     DriverBug {
         bug: DriverBug::ShaderTileImageColorRead,
         driver: vk::DriverId::ARM_PROPRIETARY,

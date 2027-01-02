@@ -5,7 +5,7 @@
 //! `PixelFormatView`. A GPU blit that reads or writes such a texture moves its texels **through**
 //! that compression, so for three families the bytes the blit writes are not the bytes it read:
 //! the same value in its canonical encoding. The runtime's answer is the device's copy, which keeps
-//! the bytes, as a Mac that keeps no texture compressed does (`docs/API.md`, section 10).
+//! the bytes, as a Mac that keeps no texture compressed does (`docs/ACCEPTED-DIFFERENCES.md`).
 //!
 //! Record mode runs the whole program on this M3 Max, because every call it makes is public Metal:
 //! a texture of any descriptor, a texture over a buffer, the blit copies, `replaceRegion:` and

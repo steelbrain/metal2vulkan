@@ -744,7 +744,7 @@ fn the_named_blends_hold_the_window_or_not() {
 /// The figure `PrecisionNote::ExtendedRangeBlendWindow` states for a blend outside the window: the
 /// most codes a channel Vulkan's blend stores lies from Metal's, the worst blend's
 /// ([`the_window_note_bounds_every_blend_it_covers`]). The note's doc (`pipeline::artifact`) and
-/// docs/API.md's catalogue entry `metal2vulkan-degrade-extended-range-blend-window` state it.
+/// docs/PRECISION-NOTES.md entry `metal2vulkan-degrade-extended-range-blend-window` state it.
 const WINDOW_WORST: u32 = 770;
 
 /// The figure the note states for `RGB10A8_2P_XR10`'s multiply ([`plane_multiply`]).

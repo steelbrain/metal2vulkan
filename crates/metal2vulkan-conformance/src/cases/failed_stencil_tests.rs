@@ -62,7 +62,8 @@ const CLEAR: [f64; 4] = [0.0, 0.0, 1.0, 0.0];
 /// The first pixel of each draw's rectangle, then the first past it.
 const DRAWS: [[u32; 4]; 2] = [[0, 0, 4, 8], [2, 2, 6, 8]];
 
-/// The entry of `docs/API.md` section 10 that says where Metal keeps a failing fragment's colour.
+/// The entry of `docs/ACCEPTED-DIFFERENCES.md` that says where Metal keeps a failing fragment's
+/// colour.
 const FAILING: &str = "a-fragment-that-fails-its-stencil-test-changes-no-color-attachment";
 
 /// The first draw's red and green in the second target where the draws meet, at each place Metal holds

@@ -32,7 +32,7 @@ pub enum Justification {
     /// needing it: one that no element needed is not counted among the allowances that never fired
     /// ([`crate::compare::Unfired`]).
     AnyDegradation(Vec<String>),
-    /// An entry of `docs/API.md`'s accepted differences, by the slug of its bold lead-in
+    /// An entry of `docs/ACCEPTED-DIFFERENCES.md`, by the slug of its bold lead-in
     /// ([`accepted_slug`]). The entry must be in the document.
     AcceptedDifference(String),
     /// **Metal's own API validation refuses the call**, which is the recording's second Metal

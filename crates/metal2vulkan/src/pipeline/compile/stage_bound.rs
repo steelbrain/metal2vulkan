@@ -37,10 +37,10 @@
 //! 121,523 and 128,372 within peak resident sets of 2,620 and 2,763 MiB and those of 186,065 to
 //! 424,132 passed its 3 GiB cap. No margin is taken below it: it rises when a heavier kernel is
 //! measured to compile within 512 MiB. It is the kernels' bound: `metal2vulkan-runtime` refuses a
-//! render stage only past a bound of its own, as no helper compiles a render stage (its README,
-//! "Kernels past the stage bound"). The helper's kernels of 121,523 to 424,132 hold no subgroup
-//! instruction as the RTX 3090's and the Iris Xe's profiles lower them, so each weighs the same
-//! with or without `spirv::roll::SUBGROUP_WEIGHT`.
+//! render stage only past a bound of its own, as no helper compiles a render stage
+//! ("Kernels past the stage bound" in docs/runtime/COMPUTE-PIPELINES.md). The helper's kernels of
+//! 121,523 to 424,132 hold no subgroup instruction as the RTX 3090's and the Iris Xe's profiles
+//! lower them, so each weighs the same with or without `spirv::roll::SUBGROUP_WEIGHT`.
 //!
 //! [`ModuleStats::entry_weight`]: crate::pipeline::ModuleStats::entry_weight
 

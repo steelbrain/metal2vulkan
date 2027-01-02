@@ -2629,8 +2629,8 @@ fn of_pixel(cx: &SelectCx<'_>, x: Value) -> bool {
 /// it: in a compute pipeline of OpenCL mode (`open_cl_mode`), as Metal's does there, an integer
 /// to `float` by `.rtz`, `.rtp` or `.rtn`, a `float` to an integer by `.rte`, `.rtp` or `.rtn`, and
 /// an integer to an integer by `.sat` (measured on a Radeon Pro 5300M and a UHD Graphics 630:
-/// docs/API.md, "Conversions"). Elsewhere, and where a side is a `half` (Metal creates no pipeline
-/// for one in OpenCL mode), the conversion its types name.
+/// "Conversions" in docs/ACCEPTED-DIFFERENCES.md). Elsewhere, and where a side is a `half` (Metal
+/// creates no pipeline for one in OpenCL mode), the conversion its types name.
 pub(super) fn honored(
     open_cl_mode: bool,
     c: &Convert,

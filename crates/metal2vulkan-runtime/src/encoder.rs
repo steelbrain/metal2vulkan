@@ -1349,7 +1349,7 @@ impl ComputeCommandEncoder {
     ///
     /// Metal reads the region before the dispatch's first thread runs, and the runtime's threads
     /// read it themselves: a kernel that writes the region its own dispatch reads is a known gap of
-    /// the runtime's README (Known gaps of pipeline states).
+    /// docs/runtime/COMPUTE-PIPELINE-GAPS.md.
     ///
     /// Err, and the encoder's region stays the one it had: [`Refusal::OtherDevice`];
     /// [`Refusal::IndirectOffset`] for an offset not a multiple of 4;
@@ -1499,8 +1499,8 @@ impl ComputeCommandEncoder {
     /// `setThreadgroupMemoryLength:atIndex:`: a specialization constant of the pipeline. A dispatch
     /// counts it rounded up to a multiple of 16 bytes, as Metal takes the length only in multiples
     /// of 16, and gives the kernel the next multiple of 512 where the device's threadgroup memory
-    /// has room for every length so rounded: lengths 16 and 512 run one pipeline. The README's
-    /// Compute encoders say why.
+    /// has room for every length so rounded: lengths 16 and 512 run one pipeline.
+    /// docs/runtime/COMPUTE-ENCODERS.md say why.
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more.
     pub fn set_threadgroup_memory_length(&mut self, length: u32, index: u32) -> Result<(), Error> {
@@ -3119,7 +3119,7 @@ impl Lengths {
 
 /// The step a threadgroup memory length is rounded up to where the device's limit leaves room:
 /// AMD's GFX7 to GFX12 hand a threadgroup its memory in steps of 512 bytes, which hide a program
-/// whose kernel reaches a little past the length it sets (the README's Compute encoders).
+/// whose kernel reaches a little past the length it sets (docs/runtime/COMPUTE-ENCODERS.md).
 const THREADGROUP_STEP: u32 = 512;
 
 /// The threadgroup memory lengths of `kernel`'s threadgroups, from the encoder's `set` (0 for an

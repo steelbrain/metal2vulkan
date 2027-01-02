@@ -153,8 +153,9 @@ impl Device {
     /// What differs: the M3 Max (`event-wait-behind-a-running-signal`) holds a command buffer that
     /// waits for a shared event's value not yet reached at `Committed`, with no scheduled handler
     /// run, and its queue's next one with it, and holds none for an `MTLEvent`. Documented Metal
-    /// states no such hold, and rt keeps none (docs/API.md, accepted differences) but for a
-    /// signal its queue holds for room ([`CommandBufferStatus::Scheduled`](crate::CommandBufferStatus::Scheduled)).
+    /// states no such hold, and rt keeps none (docs/ACCEPTED-DIFFERENCES.md) but for a signal its
+    /// queue holds for room
+    /// ([`CommandBufferStatus::Scheduled`](crate::CommandBufferStatus::Scheduled)).
     ///
     /// It does not fail, as [`new_event`](Self::new_event) does not.
     pub fn new_shared_event(&self) -> Result<SharedEvent, Error> {

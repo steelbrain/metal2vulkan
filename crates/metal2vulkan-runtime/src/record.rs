@@ -26,7 +26,7 @@ pub(crate) const WARM: usize = 48;
 /// over all of them, in the recorders the next takes reach first; the driver's memory behind the
 /// rest goes back ([`Recorders::cut_idle`]). So the first frame after a quiet second makes none
 /// anew where its command buffers record no more than 32 segments past one each and the frame
-/// before was like it. The runtime's README (Memory blocks and buffers) has the measurement.
+/// before was like it. docs/runtime/MEMORY.md has the measurement.
 pub(crate) const QUIET_SPARE: usize = 32;
 
 /// The window of the watch over the warm recorders ([`Recorders::due`]), in nanoseconds of
@@ -34,7 +34,7 @@ pub(crate) const QUIET_SPARE: usize = 32;
 /// its pools' memory, so 10 to 20 seconds after its last use, but for what a first command buffer
 /// takes to begin. The price is its next use's, where the driver allocates the rest of that memory
 /// again, for each command buffer: once in a window at most, and never for a program that pauses for
-/// less. The runtime's README (Memory blocks and buffers) has the measurement.
+/// less. docs/runtime/MEMORY.md has the measurement.
 pub(crate) const WATCH_NANOS: u64 = 10_000_000_000;
 
 /// A command pool and the command buffers of it, one level's. The first `used` are recording,

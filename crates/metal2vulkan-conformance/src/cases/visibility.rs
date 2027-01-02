@@ -14,7 +14,7 @@
 //!
 //! Every word compares exactly but a `Boolean` result's, which compares as zero or nonzero alone:
 //! the M3 Max writes 1 where a sample passed, Metal documents a nonzero word, and the runtime
-//! writes one of the device's choice (`docs/API.md`'s accepted difference `BOOLEAN_WORD`).
+//! writes one of the device's choice (`docs/ACCEPTED-DIFFERENCES.md`'s entry `BOOLEAN_WORD`).
 //!
 //! The shapes, each its own case so a device that lacks precise occlusion queries loses only the
 //! counted rows:
@@ -179,8 +179,8 @@ const OFF: VisibilityResultMode = VisibilityResultMode::Disabled;
 const RESET: VisibilityResultType = VisibilityResultType::Reset;
 const ACCUMULATE: VisibilityResultType = VisibilityResultType::Accumulate;
 
-/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is any nonzero word where
-/// a sample passed.
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry that a `Boolean` result is any nonzero word
+/// where a sample passed.
 const BOOLEAN_WORD: &str = "a-boolean-visibility-result-is-any-nonzero-word";
 
 /// A word whose low half a count of 16 takes past 32 bits.

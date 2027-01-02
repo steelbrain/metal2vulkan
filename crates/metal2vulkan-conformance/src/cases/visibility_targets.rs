@@ -11,8 +11,9 @@
 //! [`crate::cases::pass_unattached_between`]'s and other cases' to compare.
 //!
 //! Vulkan does not hold a device to one count ("Occlusion Queries"), and
-//! `metal2vulkan-degrade-device-occlusion-count` (`docs/API.md`) says what may differ: one device
-//! counts a sample once for each colour the function writes, and the ledger holds its counts.
+//! `metal2vulkan-degrade-device-occlusion-count` (`docs/PRECISION-NOTES.md`) says what may differ:
+//! one device counts a sample once for each colour the function writes, and the ledger holds its
+//! counts.
 //!
 //! Nothing here can fault a GPU: two draws of one triangle a pass, no loop.
 

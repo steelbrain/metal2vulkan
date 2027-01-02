@@ -518,7 +518,8 @@ pub(crate) mod on_device {
     /// Records a render pass that only clears `color`: the first work of a command buffer whose
     /// `gpu_start_time` a test reads as the time its blit or compute work begins. On Mesa's
     /// Apple-GPU driver that time is the end of the blit and compute work before the first render
-    /// pass (the runtime's README, Known gaps), so with no pass it is the command buffer's end.
+    /// pass ("Known gaps" in docs/runtime/QUEUES.md), so with no pass it is the command buffer's
+    /// end.
     pub(crate) fn starts_with_a_pass(command_buffer: &CommandBuffer, color: &Texture) {
         let encoder = command_buffer.render_command_encoder(&pass(color, None));
         encoder.expect("a render encoder").end_encoding();
@@ -1052,7 +1053,8 @@ pub(crate) mod on_device {
             draw(encoder.set_depth_stencil_state(Some(&always)));
             draw(encoder.set_viewport(range(-1.0, 1.0)));
             let zs = [0.0, 0.25, 0.5, 0.75, 1.0, -0.5, 1.5, -0.01];
-            // The first draw makes the twin and its pipeline: the stall the README records.
+            // The first draw makes the twin and its pipeline: the stall
+            // docs/runtime/RENDER-ENCODER-GAPS.md records.
             let began = std::time::Instant::now();
             draw(column(&mut encoder, 0, (tint(zs[0]), None)));
             let stall = began.elapsed();

@@ -3,9 +3,10 @@
 //! an added command does work of its own, which takes locks off the encoder calls, the encodings
 //! alone are counted, against a control's ([`Locks::per_added_over`]). A locked instruction
 //! between two recorded commands flushes a write-combining command stream (on a discrete Radeon,
-//! about 490 ns each), so an encoder call's success path executes none (the runtime's README,
-//! "Encoder calls"). The count is the whole test process's in user space: the encoding thread's,
-//! the runtime's threads' and the driver's, whose locks per added command count as much.
+//! about 490 ns each), so an encoder call's success path executes none
+//! ("Encoder calls" in docs/runtime/DEVICE.md). The count is the whole test process's in user
+//! space: the encoding thread's, the runtime's threads' and the driver's, whose locks per added
+//! command count as much.
 //!
 //! A node names the event that counts locked instructions on its CPU in `M2V_LOCK_EVENT`, as
 //! `perf` names a raw event, or one per core type joined by commas

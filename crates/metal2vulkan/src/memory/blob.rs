@@ -30,8 +30,8 @@ use crate::spirv::ir::{Constant, MemAccess, StorageClass, Type};
 
 /// The bytes of a function's constants, all of them together, from which they are the pipeline's
 /// and none is the module's. A driver's compile of a table in the module can grow with the table,
-/// to about a second at 16 KiB, and that of a function that reads the pipeline's does not. The
-/// runtime's README names the measurement (Compute encoders).
+/// to about a second at 16 KiB, and that of a function that reads the pipeline's does not.
+/// docs/runtime/COMPUTE-ENCODERS.md names the measurement.
 pub const PIPELINE_BYTES: u64 = 4 * 1024;
 
 /// The bytes the words of a blob of `len` bytes cover: `len` rounded up to 16.

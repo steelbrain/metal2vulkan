@@ -392,7 +392,7 @@ pub fn pixel_sampler_scaling_notice() -> crate::allowance::Allowance {
     notice_allowance(crate::degradation::Degradation::PixelSamplerScaling.code())
 }
 
-/// The slug of `docs/API.md`'s accepted difference that says what the runtime, which presents a
+/// The slug of `docs/ACCEPTED-DIFFERENCES.md`'s entry that says what the runtime, which presents a
 /// Mac that keeps no texture compressed, answers, as a Mac with an Intel or AMD GPU does
 /// ([`without_compression`]): "The runtime answers as a Mac that keeps no texture compressed".
 pub const WITHOUT_COMPRESSION: &str =

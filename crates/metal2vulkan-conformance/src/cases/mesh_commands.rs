@@ -309,8 +309,9 @@ impl Case for MeshCommands {
 /// Measured here, which is the point of the row: over **30 runs** on this M3 Max (macOS 27.0.1),
 /// plain Metal produced **one** outcome, every run — the reader read the words the host wrote, so
 /// it drew its single threadgroup at (0, 0) with `(0, 0, 1, 0)` and `drawn` was 2. That matches
-/// an Apple M4's answer for the row. The runtime builds no mesh pipeline (its README, the known
-/// gaps of render pipeline states), so no run of it reaches this case's rows.
+/// an Apple M4's answer for the row. The runtime builds no mesh pipeline
+/// ("Known gaps of render pipeline states" in docs/runtime/RENDER-PIPELINES.md), so no run of it
+/// reaches this case's rows.
 ///
 /// A recording can only sample an order Metal's own contract leaves open, and comparing against
 /// one sample would make this chip's scheduling of the moment into a requirement; the outcome set
@@ -320,9 +321,9 @@ impl Case for MeshCommands {
 ///
 /// The whole attachment is a site of the transcript, so the recording holds **Metal's own
 /// texels** for every one of the 30 runs, and the next macOS is read against them instead of
-/// against a memory of them. The replay leaves that site unchecked, by `docs/API.md` section 10's
-/// accepted difference of the order (`UNORDERED`), and compares the texel both orders cover and
-/// everything else.
+/// against a memory of them. The replay leaves that site unchecked, by
+/// `docs/ACCEPTED-DIFFERENCES.md`'s accepted difference of the order (`UNORDERED`), and compares
+/// the texel both orders cover and everything else.
 pub const UNORDERED_DRAWS: &str = "mesh-commands-unordered-draws";
 
 /// The accepted difference the order of the racy row's commands is.

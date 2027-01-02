@@ -82,10 +82,10 @@
 //! took at most 40 ms in either form. The estimate's cost is linear in the body.
 //!
 //! The rule weighs neither the kind nor the number of the operations, so it does not always take
-//! the faster form (the known gaps of the runtime's README have the figures). The emulated form
-//! pays two workgroup barriers for each exchange, and a sum, a scan, a minimum or a maximum is
-//! five exchanges: many of them beside little other work cost more than the registers saved, as in
-//! the last row.
+//! the faster form (docs/runtime/COMPUTE-PIPELINE-GAPS.md has the figures). The emulated form pays
+//! two workgroup barriers for each exchange, and a sum, a scan, a minimum or a maximum is five
+//! exchanges: many of them beside little other work cost more than the registers saved, as in the
+//! last row.
 //!
 //! **Kernels of 8x8 products.** An 8x8 product is one exchange in the `Emulated` tier, against
 //! sixteen shuffles in the widest mode, so a kernel of them takes the `Emulated` tier whatever its

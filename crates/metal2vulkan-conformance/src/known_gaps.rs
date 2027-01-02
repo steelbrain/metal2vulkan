@@ -330,7 +330,7 @@ const NO_STREAM_USES_IT: &str = "refused: no stream uses it yet";
 const THE_CONSUMERS: &str = "refused: the consumer's own";
 
 /// A Metal object or getter family the runtime keeps no counterpart of by design, which its
-/// consumer implements ([`Reason::TheConsumers`]), each named in the runtime's README as the
+/// consumer implements ([`Reason::TheConsumers`]), each named in docs/runtime/DEVICE.md as the
 /// consumer's. The list is closed: a new one is the planner's ruling, not an edit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ConsumerObject {

@@ -28,7 +28,7 @@
 //! fails, and a value past a destination's range asks what Metal saturates it to, which MSL does
 //! not state. Every word compares exactly but a `long` of either infinity, where Metal on the M3
 //! Max answers 0 and the translator the bound: it holds either, under the accepted difference of
-//! `docs/API.md` that says so.
+//! `docs/PRECISION-NOTES.md` that says so.
 //!
 //! Nothing here can fault a GPU: per fixture one dispatch of 90 threads and one draw of a 90-texel
 //! target, each invocation reading its input's two words and writing its own four.
@@ -365,7 +365,7 @@ impl Case for NanIntegerConversions {
         // A `long` of either infinity, the one answer past a range where Metal on the M3 Max
         // (job 55436) does not saturate: it answers 0, and the translator the bound. MSL
         // states no answer past the range, so the two elements of each `long` column hold either,
-        // under docs/API.md's accepted difference; every other element compares exactly.
+        // under docs/ACCEPTED-DIFFERENCES.md's entry; every other element compares exactly.
         for program in &PROGRAMS {
             for stage in ["kernel", "fragment"] {
                 for column in COLUMNS.iter().filter(|c| c.bits == 64 && c.signed) {

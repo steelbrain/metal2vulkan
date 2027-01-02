@@ -278,8 +278,8 @@ fn an_argument_buffer_pointer_reaches_its_pointee() {
 /// The public loaded-pointer case's buffer (`ob2_loaded_pointer`) through the runtime: an argument
 /// buffer holds the address of a 16-byte buffer, which the kernel stores past (words 4 to 63)
 /// through the pointer it loads. Under the identity domains, the runtime's, a loaded pointer is
-/// used as given and no check bounds its accesses (docs/API.md, section 1), so the run refuses the
-/// target before it runs: `Uncontained`, naming the loaded-pointer form.
+/// used as given and no check bounds its accesses (docs/FORMS.md), so the run refuses the target
+/// before it runs: `Uncontained`, naming the loaded-pointer form.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_loaded_pointers_buffer_written_past_its_end_is_refused_uncontained() {

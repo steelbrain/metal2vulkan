@@ -2,8 +2,7 @@
 //! device cfg on every device of the cfg's kind: at a texture slot, through a constexpr sampler and
 //! the runtime sampler at slot 0, in kernels (the owned fixtures `msf_runtime_samplers`,
 //! `msf_mip_levels` and `a2_kernel_lod_filter`) and at a fragment's implicit level (`device_level`'s `dl_runtime`). Through a
-//! handle the device's filter of the codes stays, a known gap (the runtime's README, Known gaps of
-//! textures).
+//! handle the device's filter of the codes stays, a known gap (docs/runtime/TEXTURE-GAPS.md).
 //!
 //! Each texture holds pseudo-random codes, so a filter of the codes lies far from Metal's. The
 //! reference is Metal's rule in `f64`: the position at 1/256 of a texel, each tap addressed on its

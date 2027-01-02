@@ -1,7 +1,7 @@
 //! Render command encoders: one dynamic rendering a Metal render encoder, begun at the encoder's
 //! first command that needs it and ended as it ends, and the draws recorded into it. What each
-//! command records, when the rendering begins, ends and begins again, and what is refused is the
-//! README's "Render encoders"; this is how the code holds it.
+//! command records, when the rendering begins, ends and begins again, and what is refused is
+//! docs/runtime/RENDER-ENCODERS.md; this is how the code holds it.
 //!
 //! A pass that only loads and resolves resolves its images directly where the driver drops a
 //! drawless colour resolve (`RenderCommandEncoder::resolve_loaded`).
@@ -186,7 +186,7 @@ pub enum VisibilityResultMode {
     Disabled,
     /// `MTLVisibilityResultModeBoolean`: the draws write whether a sample passed the depth and
     /// stencil tests: a nonzero word of the device's choice where one did, else 0; Metal documents
-    /// a nonzero result, and an Apple M3 Max writes 1 (docs/API.md, accepted differences).
+    /// a nonzero result, and an Apple M3 Max writes 1 (docs/ACCEPTED-DIFFERENCES.md).
     Boolean,
     /// `MTLVisibilityResultModeCounting`: the draws write the count of samples that passed the
     /// depth and stencil tests, the device's own
@@ -4661,8 +4661,8 @@ impl RenderCommandEncoder {
     /// of the draw's class made for it by the content's first draw under it. Draws of lines and
     /// points take no fill mode, as in Metal. On a device without it
     /// ([`Device::supports_triangle_fill_mode`](crate::Device::supports_triangle_fill_mode))
-    /// `Points` is taken as `Fill`, which Metal draws under it on some Macs (docs/API.md, accepted
-    /// differences).
+    /// `Points` is taken as `Fill`, which Metal draws under it on some Macs
+    /// (docs/ACCEPTED-DIFFERENCES.md).
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::FillMode`] for `Lines` on a device without
     /// `fillModeNonSolid` (`floor`'s fill modes); the encoder's mode is unchanged.
@@ -8660,29 +8660,31 @@ impl RenderCommandEncoder {
     /// not post-tessellation, runs each command as a part of its own through each kind's layout,
     /// plain first, two executions a command, of which only the command's own kind draws. Metal
     /// runs one execution; each part past the first, and the second kind's execution, costs GPU
-    /// and recording time (the README's known gaps). The buffers a command binds are read through
-    /// its vertex and fragment slots unchecked: an access of one reads and writes at the address the kernel's encoding
-    /// wrote plus its offset, as an access through a pointer loaded from memory does
-    /// (`docs/API.md`, section 5). An execution leaves the encoder's state as it was: the next
-    /// draw pushes its own fields again. Of a buffer made without `inherit_pipeline_state`,
-    /// each run of neighbouring commands of one state draws with that state
+    /// and recording time (the known gaps in docs/runtime/INDIRECT-COMMAND-BUFFERS.md). The buffers
+    /// a command binds are read through its vertex and fragment slots unchecked: an access of one
+    /// reads and writes at the address the kernel's encoding wrote plus its offset, as an access
+    /// through a pointer loaded from memory does (`docs/API.md`, section 5). An execution leaves
+    /// the encoder's state as it was: the next draw pushes its own fields again. Of a buffer made
+    /// without `inherit_pipeline_state`, each run of neighbouring commands of one state draws with
+    /// that state
     /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state)),
     /// the one each command has as the call is made: an execution a run, in order, counted in
     /// [`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs), where Metal runs one
-    /// (the README's known gaps). The encoder's own state, which it needs none of, is as it was
-    /// after them, and a command with no state, which Metal requires of one that draws, ends no
-    /// run. Neighbouring commands of different primitive types are runs of their own too, of any
-    /// buffer, and a command with a barrier
+    /// (the known gaps in docs/runtime/INDIRECT-COMMAND-BUFFERS.md). The encoder's own state, which
+    /// it needs none of, is as it was after them, and a command with no state, which Metal requires
+    /// of one that draws, ends no run. Neighbouring commands of different primitive types are runs
+    /// of their own too, of any buffer, and a command with a barrier
     /// ([`IndirectRenderCommand::set_barrier`](crate::IndirectRenderCommand::set_barrier)) begins
-    /// one, after a [`memory_barrier`](Self::memory_barrier). Commands whose fragment function reads
-    /// a colour of the pass (`[[color(n)]]`) each read what the ones before them left: where the
-    /// device does not order such a read after an earlier draw's writes, each is an execution of its
-    /// own, after the barrier or the copy a direct draw of the state records (the README's known
-    /// gaps). A function names a draw's primitive type too, and which command it gives one only the
-    /// GPU knows: a command that may be of several, by what the CPU gave it and what the functions
-    /// that may write the buffer encode, is an execution of its own under each, of which the one of
-    /// its draw's type draws (the README's known gaps). An empty range records nothing. Each
-    /// call that answers `Ok`, an empty range's included, is an execution in
+    /// one, after a [`memory_barrier`](Self::memory_barrier). Commands whose fragment function
+    /// reads a colour of the pass (`[[color(n)]]`) each read what the ones before them left: where
+    /// the device does not order such a read after an earlier draw's writes, each is an execution
+    /// of its own, after the barrier or the copy a direct draw of the state records
+    /// (the known gaps in docs/runtime/INDIRECT-COMMAND-BUFFERS.md). A function names a draw's
+    /// primitive type too, and which command it gives one only the GPU knows: a command that may be
+    /// of several, by what the CPU gave it and what the functions that may write the buffer encode,
+    /// is an execution of its own under each, of which the one of its draw's type draws
+    /// (the known gaps in docs/runtime/INDIRECT-COMMAND-BUFFERS.md). An empty range records
+    /// nothing. Each call that answers `Ok`, an empty range's included, is an execution in
     /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the range's
     /// length is added to
     /// [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands); Metal
@@ -12415,8 +12417,8 @@ fn fill_push(
             | FieldValue::StageInStride(_)
             | FieldValue::PrivateArena
             | FieldValue::BindOffset { .. } => {}
-            // No render content is lowered under `LoweringInputs::texture_rows` (the runtime
-            // README, Known gaps of textures): its draws reach every texture's image.
+            // No render content is lowered under `LoweringInputs::texture_rows`
+            // (docs/runtime/TEXTURE-GAPS.md): its draws reach every texture's image.
             FieldValue::TextureRows(_) => {}
         }
     }

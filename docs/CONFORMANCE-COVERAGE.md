@@ -189,7 +189,7 @@ This document is not written while a value has neither a case nor a row, nor whi
 - **`MTLArgumentBuffersTier`**, 1 of 2, `host`: what a GPU without tier 2 answers, and the recording Mac answers tier 2.
   `MTLArgumentBuffersTier1`
 - **`MTLBarrierScope`**, 1 of 3, `host`: the Metal Feature Set Tables give the scope to Mac2 GPUs alone, and the recording Mac is of Apple9, which orders nothing with it.
-  `MTLBarrierScopeRenderTargets` (`docs/API.md`)
+  `MTLBarrierScopeRenderTargets` (`docs/ACCEPTED-DIFFERENCES.md`)
 - **`MTLCommandBufferError`**, 1 of 11, `host`: the header says that it cannot occur on Apple silicon, which the recording Mac is.
   `MTLCommandBufferErrorDeviceRemoved`
 - **`MTLCommandBufferError`**, 1 of 11, `host`: what a system answers that lets a process in the background use no GPU, and macOS lets every process.
@@ -213,7 +213,7 @@ This document is not written while a value has neither a case nor a row, nor whi
 - **`MTLReadWriteTextureTier`**, 1 of 3, `host`: what a GPU without tier 2 answers, and the recording Mac answers tier 2.
   `MTLReadWriteTextureTier1`
 - **`MTLSamplerMinMagFilter`**, 1 of 3, `no-oracle`: no document of Apple's declares the raw value 2, and what a sample through it reads differs from Mac to Mac.
-  `MTLSamplerMinMagFilterCubic` (`docs/API.md`)
+  `MTLSamplerMinMagFilterCubic` (`docs/ACCEPTED-DIFFERENCES.md`)
 - **`MTLSamplerReductionMode`**, 3 of 3, `host`: needs a GPU of the family Apple10 or later, and the recording Mac is of Apple9.
   `MTLSamplerReductionModeMaximum`, `MTLSamplerReductionModeMinimum`, `MTLSamplerReductionModeWeightedAverage`
 - **`MTLStepFunction`**, 3 of 9, `no-oracle`: a kernel's stage-input layout that steps by it fails `-[MTLStageInputOutputDescriptorInternal newSerializedDescriptor]` with `Serialized Descriptor Creation / invalid stepFunction value` and the process ends on SIGABRT: measured on an M3 Max / macOS 27.0.1, with the validation layer and without (`probes/stage_in_step_functions.m`); a render pipeline names its steps by `MTLVertexStepFunction`.
@@ -2246,7 +2246,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLArgumentEncoder` `constantDataAtIndex:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
 | `MTLArgumentEncoder` `device` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
 | `MTLArgumentEncoder` `encodedLength` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders`, `consumers_calls` |
-| `MTLArgumentEncoder` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `argument_encoder_crossings`, `argument_encoders` |
+| `MTLArgumentEncoder` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `argument_encoder_crossings`, `argument_encoders` |
 | `MTLArgumentEncoder` `newArgumentEncoderForBufferAtIndex:` | missing | argument encoders | `argument_encoder_crossings` |
 | `MTLArgumentEncoder` `setArgumentBuffer:offset:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders`, `consumers_calls` |
 | `MTLArgumentEncoder` `setArgumentBuffer:startOffset:arrayElement:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
@@ -2265,15 +2265,15 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLArgumentEncoder` `setTextures:withRange:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setVisibleFunctionTable:atIndex:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setVisibleFunctionTables:withRange:` | missing | argument encoders | `argument_encoders` |
-| `MTLBinaryArchive` `addComputePipelineFunctionsWithDescriptor:error:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `consumers_calls` |
+| `MTLBinaryArchive` `addComputePipelineFunctionsWithDescriptor:error:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives`, `consumers_calls` |
 | `MTLBinaryArchive` `addLibraryWithDescriptor:error:` | missing | a library's functions in a binary archive (macOS 15) | `consumers_calls` |
-| `MTLBinaryArchive` `addMeshRenderPipelineFunctionsWithDescriptor:error:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
-| `MTLBinaryArchive` `addRenderPipelineFunctionsWithDescriptor:error:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
-| `MTLBinaryArchive` `addTileRenderPipelineFunctionsWithDescriptor:error:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
-| `MTLBinaryArchive` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
-| `MTLBinaryArchive` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
-| `MTLBinaryArchive` `serializeToURL:error:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `consumers_calls` |
-| `MTLBinaryArchiveDescriptor` `url` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `consumers_calls` |
+| `MTLBinaryArchive` `addMeshRenderPipelineFunctionsWithDescriptor:error:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives` |
+| `MTLBinaryArchive` `addRenderPipelineFunctionsWithDescriptor:error:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives` |
+| `MTLBinaryArchive` `addTileRenderPipelineFunctionsWithDescriptor:error:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives` |
+| `MTLBinaryArchive` `device` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives` |
+| `MTLBinaryArchive` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives` |
+| `MTLBinaryArchive` `serializeToURL:error:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives`, `consumers_calls` |
+| `MTLBinaryArchiveDescriptor` `url` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives`, `consumers_calls` |
 | `MTLBlitCommandEncoder` `resolveCounters:inRange:destinationBuffer:destinationOffset:` | missing | counter sample buffers | `consumers_calls` |
 | `MTLBlitPassDescriptor` `blitPassDescriptor` | missing | see `blitCommandEncoderWithDescriptor:` | `consumers_calls` |
 | `MTLCommandBuffer` `accelerationStructureCommandEncoder` | out of scope | ray tracing | `programs` |
@@ -2281,7 +2281,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLCommandBuffer` `commandQueue` | missing | a query metal2vulkan-runtime does not answer | `command_buffer_facts` |
 | `MTLCommandBuffer` `device` | missing | a query metal2vulkan-runtime does not answer | `command_buffer_facts` |
 | `MTLCommandBuffer` `errorOptions` | missing | encoder execution status (`MTLCommandBufferErrorOptionEncoderExecutionStatus`): which encoder faulted, in the error's `encoderInfos` | `consumers_calls` |
-| `MTLCommandBuffer` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 443: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoders`… |
+| `MTLCommandBuffer` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 443: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoders`… |
 | `MTLCommandBuffer` `parallelRenderCommandEncoderWithDescriptor:` | missing | parallel render encoding | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
 | `MTLCommandBuffer` `presentDrawable:` | out of scope | presentation: no drawables; the consumer presents the Vulkan image | `consumers_calls` |
 | `MTLCommandBuffer` `presentDrawable:afterMinimumDuration:` | out of scope | presentation | `consumers_calls` |
@@ -2293,14 +2293,14 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLCommandBufferDescriptor` `retainedReferences` | missing | see `commandBufferWithUnretainedReferences` | `consumers_calls` |
 | `MTLCommandQueue` `addResidencySet:` | missing | residency sets | `consumers_calls` |
 | `MTLCommandQueue` `commandBufferWithDescriptor:` | missing | the descriptor's retained references and error options (log state is shader logging's) | `consumers_calls` |
-| `MTLCommandQueue` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `command_buffer_facts` |
+| `MTLCommandQueue` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `command_buffer_facts` |
 | `MTLCommandQueue` `removeResidencySet:` | missing | residency sets | `consumers_calls` |
 | `MTLCompileOptions` `installName` | out of scope | MSL source compiles: shaders come in as metallib or AIR | `consumers_calls` |
 | `MTLCompileOptions` `languageVersion` | out of scope | MSL source compiles: shaders come in as metallib or AIR | `consumers_calls` |
 | `MTLCompileOptions` `libraries` | out of scope | MSL source compiles: shaders come in as metallib or AIR | `consumers_calls` |
 | `MTLCompileOptions` `libraryType` | out of scope | MSL source compiles: shaders come in as metallib or AIR | `consumers_calls` |
 | `MTLCompileOptions` `preprocessorMacros` | out of scope | MSL source compiles: shaders come in as metallib or AIR | `consumers_calls` |
-| `MTLComputeCommandEncoder` `dispatchType` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 84: `argument_graphs`, `argument_slices`, `argument_turns`, `attachments_by_lot`… |
+| `MTLComputeCommandEncoder` `dispatchType` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 84: `argument_graphs`, `argument_slices`, `argument_turns`, `attachments_by_lot`… |
 | `MTLComputeCommandEncoder` `sampleCountersInBuffer:atSampleIndex:withBarrier:` | missing | counter sample buffers | `consumers_calls` |
 | `MTLComputeCommandEncoder` `setAccelerationStructure:atBufferIndex:` | out of scope | ray tracing | `programs` |
 | `MTLComputeCommandEncoder` `setIntersectionFunctionTable:atBufferIndex:` | out of scope | ray tracing | `programs` |
@@ -2309,14 +2309,14 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLComputePassSampleBufferAttachmentDescriptor` `sampleBuffer` | missing | counter sample buffers | `consumers_calls` |
 | `MTLComputePassSampleBufferAttachmentDescriptor` `startOfEncoderSampleIndex` | missing | counter sample buffers | `consumers_calls` |
 | `MTLComputePassSampleBufferAttachmentDescriptorArray` `objectAtIndexedSubscript:` | missing | counter sample buffers | `consumers_calls` |
-| `MTLComputePipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `compute_pipeline_descriptors`, `consumers_calls` |
+| `MTLComputePipelineDescriptor` `binaryArchives` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives`, `compute_pipeline_descriptors`, `consumers_calls` |
 | `MTLComputePipelineDescriptor` `contentionRelief` | missing | persistent kernels (macOS 27): forward progress and contention hints, unmeasured | `consumers_calls` |
 | `MTLComputePipelineDescriptor` `forwardProgressUsage` | missing | persistent kernels (macOS 27): forward progress and contention hints, unmeasured | `consumers_calls` |
-| `MTLComputePipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `compute_pipeline_descriptors`, `option_pairs`, `pipeline_facts`, `pipeline_handlers`, `pipelines_made_or_not` |
+| `MTLComputePipelineDescriptor` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `compute_pipeline_descriptors`, `option_pairs`, `pipeline_facts`, `pipeline_handlers`, `pipelines_made_or_not` |
 | `MTLComputePipelineDescriptor` `optimizeForPersistentKernel` | missing | persistent kernels (macOS 27): forward progress and contention hints, unmeasured | `consumers_calls` |
 | `MTLComputePipelineState` `device` | missing | a query or call metal2vulkan-runtime does not answer | `pipeline_facts`, `pipeline_handlers` |
 | `MTLComputePipelineState` `forwardProgressUsage` | missing | persistent kernels (macOS 27) | `consumers_calls` |
-| `MTLComputePipelineState` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `pipeline_facts`, `pipeline_handlers` |
+| `MTLComputePipelineState` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `pipeline_facts`, `pipeline_handlers` |
 | `MTLComputePipelineState` `newIntersectionFunctionTableWithDescriptor:` | out of scope | ray tracing | `fixture_draws`, `fixture_programs`, `programs` |
 | `MTLCounterSampleBuffer` `resolveCounterRange:` | missing | counter sample buffers | `consumers_calls` |
 | `MTLCounterSampleBuffer` `sampleCount` | missing | counter sample buffers | `consumers_calls` |
@@ -2334,13 +2334,13 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDevice` `counterSets` | missing | counter sets; the runtime samples none, so an empty list would be its answer | `consumers_calls` |
 | `MTLDevice` `currentAllocatedSize` | missing | the runtime's sub-allocator knows the total | `consumers_calls` |
 | `MTLDevice` `maxArgumentBufferSamplerCount` | missing | a query or call metal2vulkan-runtime does not answer | `consumers_calls` |
-| `MTLDevice` `maxBufferLength` | out of scope | the consumer's: it states one no larger than `MAX_BUFFER_LENGTH` (metal2vulkan-runtime's README, Memory blocks and buffers) | `consumers_calls`, `resource_probes` |
+| `MTLDevice` `maxBufferLength` | out of scope | the consumer's: it states one no larger than `MAX_BUFFER_LENGTH` (docs/runtime/MEMORY.md) | `consumers_calls`, `resource_probes` |
 | `MTLDevice` `maxThreadsPerThreadgroup` | missing | a query or call metal2vulkan-runtime does not answer | `consumers_calls` |
 | `MTLDevice` `name` | missing | a query or call metal2vulkan-runtime does not answer | `command_buffer_errors`, `consumers_calls` |
 | `MTLDevice` `newAccelerationStructureWithSize:` | out of scope | ray tracing | `programs` |
 | `MTLDevice` `newArgumentEncoderWithArguments:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
 | `MTLDevice` `newArgumentEncoderWithBufferBinding:` | missing | argument encoders | `consumers_calls` |
-| `MTLDevice` `newBinaryArchiveWithDescriptor:error:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `consumers_calls` |
+| `MTLDevice` `newBinaryArchiveWithDescriptor:error:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives`, `consumers_calls` |
 | `MTLDevice` `newBufferWithBytes:length:options:` | missing | a buffer made with bytes; Managed: `Device::new_managed_buffer` | `buffer_depth_samples`, `texture_programs` |
 | `MTLDevice` `newComputePipelineStateWithDescriptor:options:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
 | `MTLDevice` `newComputePipelineStateWithFunction:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
@@ -2350,7 +2350,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDevice` `newCounterSampleBufferWithDescriptor:error:` | missing | counter sample buffers | `consumers_calls` |
 | `MTLDevice` `newDefaultLibraryWithBundle:error:` | out of scope | an `NSBundle`'s `default.metallib`: bundles are macOS's | `consumers_calls` |
 | `MTLDevice` `newDynamicLibraryWithURL:error:` | missing | the bytes read from a file URL; `DynamicLibrary::new` takes their library | `consumers_calls`, `dynamic_libraries` |
-| `MTLDevice` `newHeapWithDescriptor:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 347: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_graphs`… |
+| `MTLDevice` `newHeapWithDescriptor:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 347: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_graphs`… |
 | `MTLDevice` `newLibraryWithFile:error:` | missing | a metallib read from a path | `consumers_calls` |
 | `MTLDevice` `newLibraryWithSource:options:completionHandler:` | out of scope | MSL source compiles, as `newLibraryWithSource:options:error:` | `consumers_calls` |
 | `MTLDevice` `newLibraryWithSource:options:error:` | out of scope | MSL source compiles: shaders come in as metallib or AIR | `consumers_calls` |
@@ -2386,12 +2386,12 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDrawable` `drawableID` | out of scope | presentation: no `CAMetalLayer` or drawables; the consumer presents the Vulkan image | `consumers_calls` |
 | `MTLDrawable` `present` | out of scope | presentation: no `CAMetalLayer` or drawables; the consumer presents the Vulkan image | `consumers_calls` |
 | `MTLDynamicLibrary` `device` | missing | the device it was made on, which the translator's value has none of | `dynamic_libraries` |
-| `MTLDynamicLibrary` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `dynamic_libraries` |
+| `MTLDynamicLibrary` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `dynamic_libraries` |
 | `MTLDynamicLibrary` `serializeToURL:error:` | missing | the bytes of `DynamicLibrary::library` written to a file URL | `consumers_calls`, `dynamic_libraries` |
-| `MTLEvent` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_events` |
+| `MTLEvent` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `shared_events` |
 | `MTLFence` `device` | missing | a query or call metal2vulkan-runtime does not answer | `consumers_calls` |
-| `MTLFence` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `consumers_calls` |
-| `MTLFunction` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `function_facts`, `library_facts`, `metadata_answers`, `program_scope_answers`, `reflection_answers`, `stitched_functions` |
+| `MTLFence` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `consumers_calls` |
+| `MTLFunction` `device` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `function_facts`, `library_facts`, `metadata_answers`, `program_scope_answers`, `reflection_answers`, `stitched_functions` |
 | `MTLFunction` `newArgumentEncoderWithBufferIndex:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders`, `consumers_calls` |
 | `MTLFunction` `options` | missing | a function's options (`MTLFunctionOptions`) | `function_facts`, `library_facts`, `metadata_answers`, `program_scope_answers`, `reflection_answers`, `stitched_functions` |
 | `MTLFunctionDescriptor` `options` | missing | a function's options (`MTLFunctionOptions`) | `library_facts`, `linked_functions`, `refusals`, `stitched_functions`, `table_draws` |
@@ -2401,27 +2401,27 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLFunctionStitchingFunctionNode` `initWithName:arguments:controlDependencies:` | missing | function stitching | `consumers_calls`, `stitched_functions` |
 | `MTLFunctionStitchingGraph` `initWithFunctionName:nodes:outputNode:attributes:` | missing | function stitching | `consumers_calls`, `stitched_functions` |
 | `MTLFunctionStitchingInputNode` `initWithArgumentIndex:` | missing | function stitching | `consumers_calls`, `stitched_functions` |
-| `MTLHeap` `cpuCacheMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
-| `MTLHeap` `currentAllocatedSize` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
-| `MTLHeap` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
-| `MTLHeap` `hazardTrackingMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
-| `MTLHeap` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
-| `MTLHeap` `maxAvailableSizeWithAlignment:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts` |
-| `MTLHeap` `newBufferWithLength:options:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 13: `argument_turns`, `chain_probes`, `compute_heap_residency`, `compute_orders`… |
-| `MTLHeap` `newTextureWithDescriptor:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `consumers_calls`, `host_writes`, `programs`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
-| `MTLHeap` `resourceOptions` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 14: `argument_turns`, `compute_heap_residency`, `compute_orders`, `encoders_by_lot`… |
-| `MTLHeap` `setPurgeableState:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts` |
-| `MTLHeap` `size` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
-| `MTLHeap` `storageMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
-| `MTLHeap` `type` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
-| `MTLHeap` `usedSize` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
-| `MTLHeapDescriptor` `cpuCacheMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 23: `argument_turns`, `compute_heap_residency`, `compute_orders`, `consumers_calls`… |
-| `MTLHeapDescriptor` `hazardTrackingMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 29: `argument_turns`, `compute_heap_residency`, `compute_orders`, `consumers_calls`… |
-| `MTLHeapDescriptor` `resourceOptions` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 335: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_graphs`… |
-| `MTLHeapDescriptor` `size` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 347: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_graphs`… |
-| `MTLHeapDescriptor` `sparsePageSize` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `programs`, `render_residency`, `sparse_heaps`, `sparse_mappings` |
-| `MTLHeapDescriptor` `storageMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 36: `argument_turns`, `chain_probes`, `compute_heap_residency`, `compute_orders`… |
-| `MTLHeapDescriptor` `type` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 346: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_graphs`… |
+| `MTLHeap` `cpuCacheMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
+| `MTLHeap` `currentAllocatedSize` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
+| `MTLHeap` `device` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
+| `MTLHeap` `hazardTrackingMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
+| `MTLHeap` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
+| `MTLHeap` `maxAvailableSizeWithAlignment:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts` |
+| `MTLHeap` `newBufferWithLength:options:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 13: `argument_turns`, `chain_probes`, `compute_heap_residency`, `compute_orders`… |
+| `MTLHeap` `newTextureWithDescriptor:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `consumers_calls`, `host_writes`, `programs`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
+| `MTLHeap` `resourceOptions` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 14: `argument_turns`, `compute_heap_residency`, `compute_orders`, `encoders_by_lot`… |
+| `MTLHeap` `setPurgeableState:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts` |
+| `MTLHeap` `size` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
+| `MTLHeap` `storageMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `texture_descriptor_pairs` |
+| `MTLHeap` `type` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
+| `MTLHeap` `usedSize` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
+| `MTLHeapDescriptor` `cpuCacheMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 23: `argument_turns`, `compute_heap_residency`, `compute_orders`, `consumers_calls`… |
+| `MTLHeapDescriptor` `hazardTrackingMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 29: `argument_turns`, `compute_heap_residency`, `compute_orders`, `consumers_calls`… |
+| `MTLHeapDescriptor` `resourceOptions` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 335: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_graphs`… |
+| `MTLHeapDescriptor` `size` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 347: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_graphs`… |
+| `MTLHeapDescriptor` `sparsePageSize` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `programs`, `render_residency`, `sparse_heaps`, `sparse_mappings` |
+| `MTLHeapDescriptor` `storageMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 36: `argument_turns`, `chain_probes`, `compute_heap_residency`, `compute_orders`… |
+| `MTLHeapDescriptor` `type` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 346: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_graphs`… |
 | `MTLIndirectCommandBufferDescriptor` `supportColorAttachmentMapping` | missing | indirect command buffers past plain, indexed, patch and mesh draws (`Gap::IndirectCommandBuffers`) | 27: `asked_again`, `bindings_by_lot`, `blit_draw_commands`, `blit_indirect_commands`… |
 | `MTLInstanceAccelerationStructureDescriptor` `descriptor` | out of scope | ray tracing | `programs` |
 | `MTLInstanceAccelerationStructureDescriptor` `instanceCount` | out of scope | ray tracing | `programs` |
@@ -2431,17 +2431,17 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLIntersectionFunctionTable` `setOpaqueTriangleIntersectionFunctionWithSignature:atIndex:` | out of scope | ray tracing | `programs` |
 | `MTLIntersectionFunctionTableDescriptor` `functionCount` | out of scope | ray tracing | `fixture_draws`, `fixture_programs`, `programs` |
 | `MTLIntersectionFunctionTableDescriptor` `intersectionFunctionTableDescriptor` | out of scope | ray tracing | `fixture_draws`, `fixture_programs`, `programs` |
-| `MTLLibrary` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `dynamic_libraries`, `library_facts` |
-| `MTLLogicalToPhysicalColorAttachmentMap` `setPhysicalIndex:forLogicalIndex:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) | `color_attachment_maps` |
-| `MTLMeshRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `mesh_pipeline_descriptors` |
-| `MTLMeshRenderPipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `mesh_pipeline_descriptors` |
+| `MTLLibrary` `device` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `dynamic_libraries`, `library_facts` |
+| `MTLLogicalToPhysicalColorAttachmentMap` `setPhysicalIndex:forLogicalIndex:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) | `color_attachment_maps` |
+| `MTLMeshRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `mesh_pipeline_descriptors` |
+| `MTLMeshRenderPipelineDescriptor` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `mesh_pipeline_descriptors` |
 | `MTLParallelRenderCommandEncoder` `renderCommandEncoder` | missing | parallel render encoding | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
 | `MTLPrimitiveAccelerationStructureDescriptor` `descriptor` | out of scope | ray tracing | `programs` |
 | `MTLPrimitiveAccelerationStructureDescriptor` `geometryDescriptors` | out of scope | ray tracing | `programs` |
 | `MTLRasterizationRateMap` `device` | missing | the device it was made on, which the translator's value has none of | `rate_map_sweeps` |
-| `MTLRasterizationRateMap` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
+| `MTLRasterizationRateMap` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLRenderCommandEncoder` `dispatchThreadsPerTile:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `programs`, `tile_threadgroups` |
-| `MTLRenderCommandEncoder` `setColorAttachmentMap:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) | `color_attachment_maps` |
+| `MTLRenderCommandEncoder` `setColorAttachmentMap:` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) | `color_attachment_maps` |
 | `MTLRenderCommandEncoder` `setColorStoreActionOptions:atIndex:` | missing | store action options, whose one option needs more than one sample | `consumers_calls` |
 | `MTLRenderCommandEncoder` `setThreadgroupMemoryLength:offset:atIndex:` | missing | a render pass's threadgroup memory, which tile functions use | `fixture_draws` |
 | `MTLRenderCommandEncoder` `setTileBuffer:offset:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `programs`, `tile_threadgroups` |
@@ -2452,14 +2452,14 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLRenderPassAttachmentDescriptor` `storeActionOptions` | missing | store action options, whose one option needs more than one sample | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
 | `MTLRenderPassDescriptor` `imageblockSampleLength` | missing | a pass's imageblock memory, which tile functions use | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
 | `MTLRenderPassDescriptor` `rasterizationRateMap` | missing | rasterization rate maps | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
-| `MTLRenderPassDescriptor` `supportColorAttachmentMapping` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) | 215: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
+| `MTLRenderPassDescriptor` `supportColorAttachmentMapping` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) | 215: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
 | `MTLRenderPassDescriptor` `threadgroupMemoryLength` | missing | a pass's threadgroup memory, which tile functions use | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
 | `MTLRenderPassDescriptor` `tileHeight` | missing | tile render pipelines; metal2vulkan-runtime makes none | 218: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
 | `MTLRenderPassDescriptor` `tileWidth` | missing | tile render pipelines; metal2vulkan-runtime makes none | 218: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_turns`, `attached_depth_reads`… |
-| `MTLRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `pipeline_descriptors` |
-| `MTLRenderPipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 264: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_graphs`, `argument_turns`… |
+| `MTLRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `binary_archives`, `pipeline_descriptors` |
+| `MTLRenderPipelineDescriptor` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 264: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_graphs`, `argument_turns`… |
 | `MTLRenderPipelineState` `device` | missing | a query or call metal2vulkan-runtime does not answer | `pipeline_facts`, `pipeline_handlers` |
-| `MTLRenderPipelineState` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `pipeline_facts`, `pipeline_handlers` |
+| `MTLRenderPipelineState` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `pipeline_facts`, `pipeline_handlers` |
 | `MTLRenderPipelineState` `maxTotalThreadsPerThreadgroup` | missing | tile render pipelines; metal2vulkan-runtime makes none | `pipeline_facts`, `pipeline_handlers`, `pipeline_limits`, `tile_threadgroups` |
 | `MTLRenderPipelineState` `requiredThreadsPerTileThreadgroup` | missing | tile render pipelines; metal2vulkan-runtime makes none | `pipeline_facts`, `pipeline_handlers` |
 | `MTLRenderPipelineState` `threadgroupSizeMatchesTileSize` | missing | tile render pipelines; metal2vulkan-runtime makes none | `pipeline_facts`, `pipeline_handlers`, `tile_threadgroups` |
@@ -2474,15 +2474,15 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLResidencySet` `removeAllAllocations` | missing | residency sets | `consumers_calls` |
 | `MTLResidencySet` `removeAllocation:` | missing | residency sets | `consumers_calls` |
 | `MTLResidencySet` `requestResidency` | missing | residency sets | `consumers_calls` |
-| `MTLResource` `cpuCacheMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `buffer_textures`, `compressed_render_targets`, `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `textures_not_made` |
-| `MTLResource` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `visible_tables` |
-| `MTLResource` `hazardTrackingMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `buffer_textures`, `compressed_render_targets`, `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `textures_not_made` |
-| `MTLResource` `heap` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
-| `MTLResource` `heapOffset` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
-| `MTLResource` `isAliasable` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `chain_probes`, `consumers_calls`, `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
-| `MTLResource` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
+| `MTLResource` `cpuCacheMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `buffer_textures`, `compressed_render_targets`, `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `textures_not_made` |
+| `MTLResource` `device` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `visible_tables` |
+| `MTLResource` `hazardTrackingMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `buffer_textures`, `compressed_render_targets`, `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `textures_not_made` |
+| `MTLResource` `heap` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
+| `MTLResource` `heapOffset` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
+| `MTLResource` `isAliasable` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `chain_probes`, `consumers_calls`, `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
+| `MTLResource` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
 | `MTLResource` `makeAliasable` | missing | a query or call metal2vulkan-runtime does not answer | `chain_probes`, `consumers_calls`, `resource_facts` |
-| `MTLResource` `resourceOptions` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
+| `MTLResource` `resourceOptions` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `heap_facts`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs` |
 | `MTLResource` `setPurgeableState:` | missing | a query or call metal2vulkan-runtime does not answer | `consumers_calls`, `resource_facts` |
 | `MTLResourceStateCommandEncoder` `moveTextureMappingsFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:` | missing | the resource state encoder (sparse textures' mappings) | `sparse_mappings` |
 | `MTLResourceStateCommandEncoder` `updateFence:` | missing | the resource state encoder (sparse textures' mappings) | `sparse_mappings` |
@@ -2491,13 +2491,13 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLResourceStateCommandEncoder` `updateTextureMappings:mode:regions:mipLevels:slices:numRegions:` | missing | the resource state encoder (sparse textures' mappings) | `sparse_mappings` |
 | `MTLResourceStateCommandEncoder` `waitForFence:` | missing | the resource state encoder (sparse textures' mappings) | `sparse_mappings` |
 | `MTLSamplerDescriptor` `supportArgumentBuffers` | missing | a query or call metal2vulkan-runtime does not answer | 92: `argument_encoder_crossings`, `argument_encoders`, `argument_graphs`, `astc_pictures`… |
-| `MTLSharedEventHandle` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_events` |
+| `MTLSharedEventHandle` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `shared_events` |
 | `MTLSharedTextureHandle` `device` | missing | texture handles shared across processes | `shared_creator_formats`, `texture_views` |
 | `MTLStitchedLibraryDescriptor` `binaryArchives` | missing | function stitching | `consumers_calls` |
 | `MTLStitchedLibraryDescriptor` `functionGraphs` | missing | function stitching | `consumers_calls`, `stitched_functions` |
 | `MTLStitchedLibraryDescriptor` `functions` | missing | function stitching | `consumers_calls`, `stitched_functions` |
 | `MTLStitchedLibraryDescriptor` `options` | missing | function stitching | `consumers_calls` |
-| `MTLTexture` `allowGPUOptimizedContents` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `buffer_textures`, `compressed_render_targets`, `texture_descriptor_pairs`, `textures_not_made` |
+| `MTLTexture` `allowGPUOptimizedContents` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `buffer_textures`, `compressed_render_targets`, `texture_descriptor_pairs`, `textures_not_made` |
 | `MTLTexture` `buffer` | missing | the buffer a texture over a buffer was made from | `consumers_calls` |
 | `MTLTexture` `bufferBytesPerRow` | missing | the row pitch of a texture over a buffer | `consumers_calls` |
 | `MTLTexture` `bufferOffset` | missing | the offset of a texture over a buffer in its buffer | `consumers_calls` |
@@ -2506,19 +2506,19 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLTexture` `iosurfacePlane` | out of scope | IOSurface is the consumer's | `consumers_calls` |
 | `MTLTexture` `isSparse` | missing | sparse tiles | `sparse_heaps`, `sparse_mappings` |
 | `MTLTexture` `newSharedTextureHandle` | missing | texture handles shared across processes | `shared_creator_formats`, `texture_views` |
-| `MTLTexture` `parentRelativeLevel` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
-| `MTLTexture` `parentRelativeSlice` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
-| `MTLTexture` `parentTexture` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `consumers_calls`, `shared_creator_formats`, `texture_view_casts`, `texture_views` |
+| `MTLTexture` `parentRelativeLevel` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
+| `MTLTexture` `parentRelativeSlice` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
+| `MTLTexture` `parentTexture` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `consumers_calls`, `shared_creator_formats`, `texture_view_casts`, `texture_views` |
 | `MTLTexture` `rootResource` | missing | a view's root resource (deprecated: `parentTexture` and `buffer` answer it) | `consumers_calls` |
-| `MTLTexture` `shareable` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
+| `MTLTexture` `shareable` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
 | `MTLTexture` `tailSizeInBytes` | missing | sparse tiles | `sparse_heaps`, `sparse_mappings` |
-| `MTLTextureDescriptor` `allowGPUOptimizedContents` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 143: `argument_graphs`, `astc_pictures`, `astc_textures`, `attachments_by_lot`… |
-| `MTLTextureDescriptor` `hazardTrackingMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `api_probes`, `consumers_calls`, `handler_probes`, `opencl_arguments`, `opencl_functions`, `opencl_kernels`, `program_probes`, `resource_probes` |
-| `MTLTextureDescriptor` `resourceOptions` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `order_probes` |
+| `MTLTextureDescriptor` `allowGPUOptimizedContents` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | 143: `argument_graphs`, `astc_pictures`, `astc_textures`, `attachments_by_lot`… |
+| `MTLTextureDescriptor` `hazardTrackingMode` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `api_probes`, `consumers_calls`, `handler_probes`, `opencl_arguments`, `opencl_functions`, `opencl_kernels`, `program_probes`, `resource_probes` |
+| `MTLTextureDescriptor` `resourceOptions` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `order_probes` |
 | `MTLTextureDescriptor` `texture2DDescriptorWithPixelFormat:width:height:mipmapped:` | missing | a query or call metal2vulkan-runtime does not answer | 377: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLTextureDescriptor` `textureBufferDescriptorWithPixelFormat:width:resourceOptions:usage:` | missing | a query or call metal2vulkan-runtime does not answer | 30: `blit_encoder_commands`, `buffer_depth_samples`, `buffer_tails`, `buffer_texture_blits`… |
-| `MTLTileRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `tile_pipeline_descriptors` |
-| `MTLTileRenderPipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `tile_pipeline_descriptors` |
+| `MTLTileRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `tile_pipeline_descriptors` |
+| `MTLTileRenderPipelineDescriptor` `label` | out of scope | the consumer's (docs/runtime/DEVICE.md, What the consumer implements) | `tile_pipeline_descriptors` |
 
 ## Called, attributed to no family
 
