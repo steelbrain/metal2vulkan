@@ -103,10 +103,10 @@
   into an argument buffer straight from another argument buffer alone); Metal's compiler takes it, and
   Metal runs the rest of the function. A texture, bound or an argument buffer's, may be stored.
 - A simdgroup sum, product, prefix sum or prefix product is a tree of shuffles with ordinary
-  arithmetic on every device, never the device's subgroup arithmetic, which is slower than the tree
-  on every NVIDIA card measured (an RTX 3090, an RTX 2080 and an RTX 5080 Laptop GPU) and faster on
-  the AMD and Intel cards measured; no Vulkan query tells them apart, and no form is taken at a loss
-  on one card for a gain on another. In each of five
+  arithmetic on every device, never the device's subgroup arithmetic. That is slower than the tree
+  on every NVIDIA card measured (an RTX 3090, an RTX 2080 and an RTX 5080 Laptop GPU), faster on an
+  Iris Xe, and on AMD's cards faster or slower by the kernel; no Vulkan query tells them apart, and
+  no form is taken at a loss on one card for a gain on another. In each of five
   rounds a lane reads the partial of the other block of its aligned lanes and combines it with its
   own, each `float` round an operation of its own. Where every lane of the SIMD group takes part it
   reads the lane across the block: in rounds one and two by a quad swap where the stage takes quad
@@ -127,7 +127,10 @@
   (RADV, Mesa 26.2.6) 164.9-165.7 us against 153.8-154.4 us (+7.3%) and 174.0-175.0 us against
   154.0-155.0 us (+12.8%), and an RTX 3090 (NVIDIA 620.70.06) 131.7-132.7 us against
   164.2-165.6 us (-20.1%) and 151.2-153.6 us against 170.9-172.1 us (-12.0%). The harness's
-  integer `simd_reduce` is within 1.7% on the four.
+  integer `simd_reduce` is within 1.7% on the four. Another kernel, 32 rounds of a shuffle and a sum
+  written in GLSL with each form, gives other figures: 2,110 us with the tree against 822 us with the
+  device's sum on the Iris Xe (ANV, Mesa 26.2.6), and 22 us against 27 us on the RX 7900 XTX (RADV,
+  Mesa 26.3.2).
 - A `float` or `half` `simd_min` or `simd_max` whose call does not carry `nnan` hands the device's
   subgroup minimum or maximum the reduction's identity (`+inf` for the minimum, `-inf` for the
   maximum) in place of each NaN lane's operand, on every device: SPIR-V picks the number of a NaN
