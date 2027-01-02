@@ -69,6 +69,7 @@ pub use sampler::{
     AddressMode, BorderColor, CompareFunction, Coordinates, Filter, MipFilter, Reduction,
     SamplerState,
 };
+pub use visible::stitching_values;
 
 use crate::budget::Meter;
 use crate::container::LibraryFunction;
@@ -1385,6 +1386,63 @@ pub struct StitchingArgument {
 pub struct StitchingType {
     /// The four helper functions, in metadata order (`None`: a `null` operand).
     pub helpers: [Option<FuncId>; 4],
+}
+
+/// The types of a stitching graph function, as described by its MSL type descriptors.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StitchingValues {
+    /// The return type, or `None` for a function returning `void`.
+    pub result: Option<StitchingValue>,
+    /// One type per argument, in declaration order.
+    pub arguments: Vec<StitchingValue>,
+}
+
+/// A value type from a stitching graph function (`air.stitching_type`).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StitchingValue {
+    /// The bytes AIR states for the type: 0 for one it gives no size.
+    pub size: u32,
+    /// The alignment AIR states for it.
+    pub alignment: u32,
+    /// What it is.
+    pub kind: StitchingKind,
+}
+
+/// What a [`StitchingValue`] is.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StitchingKind {
+    /// A scalar, a vector or a matrix, in its MSL spelling (`float`, `packed_half3`, `half2x4`).
+    Plain(String),
+    /// `void`.
+    Void,
+    /// A structure: its name as the program scopes it, and its members in declaration order (none
+    /// for a structure AIR lists none of).
+    Struct(String, Vec<StitchingMember>),
+    /// An array `T[N]`: the element and the element count.
+    Array(Box<StitchingValue>, u32),
+    /// A pointer or a reference.
+    Pointer(Box<StitchingValue>),
+    /// A texture, in its MSL spelling (`texture2d_array<half, read_write>`).
+    Texture(String),
+    /// A sampler.
+    Sampler,
+    /// Any other type, by AIR's name for it (`air.union_type`).
+    Other(String),
+}
+
+/// A member of a structure.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StitchingMember {
+    /// Its name.
+    pub name: String,
+    /// Its byte offset.
+    pub offset: u32,
+    /// Its type.
+    pub value: StitchingValue,
 }
 
 /// One `!air.intersection` entry: a function an intersection function table holds, which decides

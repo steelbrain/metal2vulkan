@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use super::types::{array_element, data_type, texture, Texture};
 use super::{
     ArrayType, Attribute, Binding, ComputePipelineReflection, FunctionConstant, FunctionProperties,
-    FunctionReflection, PointerType, RenderPipelineReflection, StructType, TextureReferenceType,
+    FunctionReflection, PointerType, RenderPipelineReflection, StitchableKind, StitchableMember,
+    StitchableType, StructType, TextureReferenceType,
 };
 use crate::budget::Budget;
 use crate::error::{DescriptorError, DiagName, Error, Feature, RuntimeInput};
@@ -2321,5 +2322,179 @@ fn a_merge_a_branch_decides_leaves_every_function_unknown() {
             }
             other => panic!("{name}: {other:?}"),
         }
+    }
+}
+
+/// A type of a stitchable function's signature in one line: an `MTLDataType` by its number, a
+/// structure's members with their offsets, and `?` for a type Metal gives none.
+fn spelled(t: &StitchableType) -> String {
+    match &t.kind {
+        StitchableKind::Data(d) => d.as_raw().to_string(),
+        StitchableKind::Void => "void".to_owned(),
+        StitchableKind::Sampler => "sampler".to_owned(),
+        StitchableKind::Other => "?".to_owned(),
+        StitchableKind::Pointer(to) => format!("*{} {}:{}", spelled(to), to.alignment, to.size),
+        StitchableKind::Array { element, length } => {
+            format!("{}[{length}]/{}", spelled(element), element.size)
+        }
+        StitchableKind::Texture {
+            texture_type,
+            data_type,
+            access,
+            depth,
+        } => {
+            let depth = if *depth { " depth" } else { "" };
+            let (texture_type, data_type) = (texture_type.as_raw(), data_type.as_raw());
+            format!("texture {texture_type} {data_type} {access:?}{depth}")
+        }
+        StitchableKind::Struct { name, members } => {
+            let member =
+                |m: &StitchableMember| format!("{}@{} {}", m.name, m.offset, spelled(&m.ty));
+            let members: Vec<String> = members.iter().map(member).collect();
+            format!("{name}{{{}}}", members.join(", "))
+        }
+    }
+}
+
+/// The return type and the arguments of stitchable functions, as `returnType` and `arguments` of
+/// the same source are on an M4 (macOS 27.2): every kind of type they tell apart, and those they
+/// give no data type for. A packed vector is answered as the plain one. A function that is visible
+/// and not stitchable has none.
+#[test]
+fn a_stitchable_function_answers_its_signature() {
+    const PACKED: &str = "Packed{p@0 4, k@8 29[3]/4, q@20 5, h@32 18}";
+    const NESTED: &str = "Nested{i@0 Inner{a@0 3, b@4 17}, j@8 Inner{a@0 3, b@4 17}[2]/8, \
+                          p@24 *3 4:4, t@32 texture 2 3 ReadOnly, s@40 sampler, m@48 7, b@64 53, \
+                          e@68 ?, ar@72 ?}";
+    let pointed = [format!("*{PACKED} 8:40"), format!("*{NESTED} 8:88")];
+    let want: [(&str, &str, &[(&str, &str)]); 7] = [
+        ("scaled", "19", &[("c", "19"), ("k", "3")]),
+        (
+            "values",
+            PACKED,
+            &[
+                ("a", PACKED),
+                ("b", "53"),
+                ("c", "45"),
+                ("d", "52"),
+                ("m", "11"),
+                ("n", "20"),
+                ("l", "81"),
+                ("us", "42"),
+                ("pf", "5"),
+                ("ph", "19"),
+                ("w", "9"),
+                ("bf", "121"),
+                ("b3", "123"),
+            ],
+        ),
+        (
+            "untyped",
+            "3",
+            &["e", "s", "u", "ar", "t", "v", "g"].map(|name| (name, "?")),
+        ),
+        (
+            "pointers",
+            "void",
+            &[
+                ("o", "*3 4:4"),
+                ("q", "*29 4:4"),
+                ("a", &pointed[0]),
+                ("w", "*33 4:4"),
+                ("v", "*void 0:0"),
+                ("at", "*metal::_atomic<unsigned int>{} 0:0"),
+                ("pp", "**3 4:4 8:8"),
+                ("r", "*3[4]/4 4:16"),
+                ("rows", "*30[3]/8 8:24"),
+                ("aa", "*? 0:0"),
+            ],
+        ),
+        ("nested", "3", &[("n", NESTED), ("r", &pointed[1])]),
+        (
+            "textures",
+            "6",
+            &[
+                ("t", "texture 2 3 ReadOnly"),
+                ("s", "sampler"),
+                ("r", "texture 2 16 ReadWrite"),
+                ("d", "texture 2 3 ReadOnly depth"),
+                ("ta", "texture 3 33 ReadOnly"),
+                ("w", "texture 7 37 WriteOnly"),
+                ("a", "texture 0 3 ReadOnly"),
+                ("b", "texture 1 3 ReadOnly"),
+                ("c", "texture 5 16 ReadOnly"),
+                ("ca", "texture 6 3 ReadOnly"),
+                ("ms", "texture 4 3 ReadOnly"),
+                ("ma", "texture 8 3 ReadOnly"),
+                ("da", "texture 3 3 ReadOnly depth"),
+                ("dc", "texture 5 3 ReadOnly depth"),
+                ("dca", "texture 6 3 ReadOnly depth"),
+                ("dm", "texture 4 3 ReadOnly depth"),
+                ("tb", "texture 9 3 ReadOnly"),
+            ],
+        ),
+        ("passed", "*3 4:4", &[("p", "*3 4:4")]),
+    ];
+    let lib = Library::from_air(&fixture("stitchable_types")).expect("a module");
+    let answer = |name: &str| {
+        (lib.function(name).expect("function"))
+            .stitchable_reflection(&Budget::standard())
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"))
+    };
+    for (name, result, arguments) in want {
+        let r = answer(name).expect("a stitchable function");
+        assert_eq!(spelled(&r.result), result, "{name}");
+        let got: Vec<_> = (r.arguments.iter())
+            .map(|a| (a.name.clone().expect("a name"), spelled(&a.ty)))
+            .collect();
+        let want: Vec<_> = (arguments.iter())
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        assert_eq!(got, want, "{name}");
+    }
+    assert_eq!(answer("unstitched"), None);
+    // The M3 Max recording of private-answers-of-a-function gives 35 for ck_stitchable/returns.
+    assert_eq!(
+        spelled(&answer("ck_stitchable").expect("stitchable").result),
+        "35"
+    );
+}
+
+/// A type this crate cannot read refuses the question and no more: the function is listed and
+/// answers the rest, and nothing that is translated looks at the type.
+#[test]
+fn an_unreadable_signature_refuses_only_itself() {
+    let path = fixtures_dir().join("reflection/stitchable_types.ll");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    let from = r#"!{!"air.array_type", i32 12, i32 4, null, !51, i32 3}"#;
+    assert_eq!(text.matches(from).count(), 1);
+    let text = text.replace(from, r#"!{!"air.array_type", i32 12, i32 4, null, !51}"#);
+    let lib =
+        Library::from_air(&metal2vulkan_devtools::llvm_assemble_text(&text)).expect("library");
+    let f = lib.function("values").expect("function");
+    assert!(f.stitchable_reflection(&Budget::standard()).is_err());
+    assert!(f.reflection(&Budget::standard()).is_ok());
+    let f = lib.function("scaled").expect("function");
+    assert!(f.stitchable_reflection(&Budget::standard()).is_ok());
+}
+
+#[test]
+fn malformed_stitchable_fields_do_not_silently_change_the_signature() {
+    let text = std::fs::read_to_string(fixtures_dir().join("reflection/stitchable_types.ll"))
+        .expect("fixture");
+    for (name, from, to) in [
+        ("values", r#"!"Packed", !46}"#, r#"!"Packed", i32 0}"#),
+        ("textures", r#"!"read_write"}"#, r#"!"nonsense"}"#),
+        ("values", r#"!"k", null}"#, r#"!"k"}"#),
+    ] {
+        assert!(text.contains(from));
+        let bytes = metal2vulkan_devtools::llvm_assemble_text(&text.replace(from, to));
+        let lib = Library::from_air(&bytes).expect("library");
+        let f = lib.function(name).expect("function");
+        assert!(
+            f.stitchable_reflection(&Budget::standard()).is_err(),
+            "{from}"
+        );
+        assert!(f.reflection(&Budget::standard()).is_ok());
     }
 }
