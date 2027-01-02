@@ -268,6 +268,9 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
             devices
                 .iter()
                 .for_each(crate::tests::blit::on_device::settled);
+            // A cache look after the earlier creation can add a second wait to the same
+            // counter. Hold the cache shared before measuring so only the first compile waits.
+            let open = creation(device.core(), None);
             drop(hold(&[device.core()]));
             let before = counters[0].metrics();
             drop(made(name, device, &unique()));
@@ -279,7 +282,6 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
                 after.pipeline_cache_lock_wait_nanos - before.pipeline_cache_lock_wait_nanos
             );
             // It has ended: a creation held open keeps no other from its end.
-            let open = creation(device.core(), None);
             let before = counters[0].metrics();
             drop(made(name, device, &unique()));
             let after = counters[0].metrics();
