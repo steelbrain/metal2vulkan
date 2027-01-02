@@ -59,7 +59,7 @@ mod tests;
 /// code an output comes from changes under one. Independent of the crate's version and of
 /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
 /// history.
-pub const SEMANTICS_VERSION: u32 = 2743;
+pub const SEMANTICS_VERSION: u32 = 2744;
 
 /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
 /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
@@ -70,7 +70,7 @@ pub const SEMANTICS_VERSION: u32 = 2743;
 /// stays unused needs no bump: an entry holding it fails to decode, which is a miss.
 /// `tests/semantics_sources.rs` fails when the code that encodes changes under it and an unchanged
 /// [`SEMANTICS_VERSION`]. The commit that bumps it says what changed; this comment keeps no history.
-pub const ARTIFACT_FORMAT_VERSION: u32 = 676;
+pub const ARTIFACT_FORMAT_VERSION: u32 = 677;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
 /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime

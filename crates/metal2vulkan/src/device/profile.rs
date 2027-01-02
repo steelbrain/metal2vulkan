@@ -78,6 +78,9 @@ pub struct DeviceProfile {
     /// The driver's faults. Beside the fields and not among them: the fingerprint of a profile
     /// without one is that of its fields alone, which stored observations name.
     faults: Faults,
+    /// [`DeviceDescription::vertex_buffers_across_bus`](crate::device::DeviceDescription::vertex_buffers_across_bus),
+    /// beside the fields as the faults are.
+    vertex_buffers_across_bus: bool,
     /// [`DeviceProfile::fingerprint`], derived once here, where the fields are fixed.
     ///
     /// Deriving it renders every field of the profile -- a format table alone is tens of
@@ -91,15 +94,16 @@ pub struct DeviceProfile {
 }
 
 impl DeviceProfile {
-    /// The profile of `fields`, whose device's driver has `faults`, with its fingerprint derived
-    /// (the only way to build one): the
+    /// The profile of `fields`, whose device's driver has `faults` and whose vertex buffers may lie
+    /// `across_bus`, with its fingerprint derived (the only way to build one): the
     /// fingerprint is a function of the fields, so holding them together is what keeps it true of
     /// them. A test's edit goes through `edit`, which only the crate's tests build.
-    pub(crate) fn of(fields: ProfileFields, faults: Faults) -> DeviceProfile {
-        let fingerprint = fingerprint_of(&fields, faults);
+    pub(crate) fn of(fields: ProfileFields, faults: Faults, across_bus: bool) -> DeviceProfile {
+        let fingerprint = fingerprint_of(&fields, faults, across_bus);
         DeviceProfile {
             fields,
             faults,
+            vertex_buffers_across_bus: across_bus,
             fingerprint,
         }
     }
@@ -110,7 +114,8 @@ impl DeviceProfile {
     #[cfg(test)]
     pub(crate) fn edit<T>(&mut self, change: impl FnOnce(&mut ProfileFields) -> T) -> T {
         let answer = change(&mut self.fields);
-        self.fingerprint = fingerprint_of(&self.fields, self.faults);
+        let across_bus = self.vertex_buffers_across_bus;
+        self.fingerprint = fingerprint_of(&self.fields, self.faults, across_bus);
         answer
     }
 
@@ -148,6 +153,13 @@ impl DeviceProfile {
     /// a module keeps each such `bool` as a number (`spirv::carried_bools`).
     pub(crate) fn loop_bools_misread(&self) -> bool {
         self.faults.loop_bools
+    }
+
+    /// Whether every vertex function fetches all its attributes from its buffers itself, which its
+    /// description decides by where they may lie
+    /// ([`DeviceDescription::vertex_buffers_across_bus`](crate::device::DeviceDescription::vertex_buffers_across_bus)).
+    pub(crate) fn pulls_vertex_attributes(&self) -> bool {
+        self.vertex_buffers_across_bus
     }
 
     /// What the consumer enabled on the device, as the capability vocabulary
@@ -466,7 +478,8 @@ impl DeviceProfile {
     /// A SHA-256 over **every** field.
     ///
     /// The encoding is the derived `Debug` rendering of the profile's fields under a versioned
-    /// domain tag, and past it a tag for each fault of the driver the description states: it
+    /// domain tag, and past it a tag for each fault of the driver the description states, and for
+    /// vertex buffers across its bus: it
     /// is total by construction (a new field is hashed without further code) and unambiguous for
     /// these types (no free-form strings). Formatting changes across toolchains can only change
     /// fingerprints, which costs cache misses, never a false hit.
@@ -505,11 +518,11 @@ pub(crate) fn fingerprints_derived() -> u64 {
     FINGERPRINTS_DERIVED.with(std::cell::Cell::get)
 }
 
-/// The fingerprint of `fields`, and of each of `faults` that is true
+/// The fingerprint of `fields`, and of each of `faults` and `across_bus` that is true
 /// ([`DeviceProfile::fingerprint`]): the rendering streams into the
 /// hash, because a materialized rendering of a profile with a format table is tens of kilobytes
 /// that no input-scaled ledger charge accounts for.
-fn fingerprint_of(fields: &ProfileFields, faults: Faults) -> Hash256 {
+fn fingerprint_of(fields: &ProfileFields, faults: Faults, across_bus: bool) -> Hash256 {
     use sha2::{Digest, Sha256};
     use std::fmt::Write as _;
     struct Hashing(Sha256);
@@ -536,6 +549,9 @@ fn fingerprint_of(fields: &ProfileFields, faults: Faults) -> Hash256 {
     }
     if faults.loop_bools {
         h.0.update(b"\0loop-bools-misread");
+    }
+    if across_bus {
+        h.0.update(b"\0vertex-buffers-across-bus");
     }
     h.0.finalize().into()
 }

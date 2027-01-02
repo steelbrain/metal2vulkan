@@ -1584,9 +1584,10 @@ pub enum VertexFetch {
     /// Fetched in the shader from a buffer, decoding this Metal format.
     ///
     /// Everything that changes the fetch code is here: the source buffer, the attribute's
-    /// offset in an element, and the step. The layout's stride is not: the shader reads it from
+    /// offset in an element, the step, and the layout's stride where the descriptor fixes it. One
+    /// set per bind (`MTLBufferLayoutStrideDynamic`) the shader reads from
     /// `PushField::VertexBufferStride(buffer_index)`. Build it with [`VertexFetch::pulled`],
-    /// which canonicalizes the step rate.
+    /// which canonicalizes the step rate and the stride.
     Pulled {
         format: metal::VertexFormat,
         /// The Metal buffer index the attribute's layout reads.
@@ -1597,6 +1598,9 @@ pub enum VertexFetch {
         /// The instance step rate for `PerInstance`; 1 for `PerVertex` and 0 for `Constant`,
         /// whose fetch does not depend on it.
         step_rate: u32,
+        /// The layout's stride where the descriptor fixes it, 0 for `Constant`, whose fetch does
+        /// not depend on it; `None` for one set per bind.
+        stride: Option<u32>,
     },
 }
 
@@ -1618,6 +1622,10 @@ impl VertexFetch {
             offset: attr.offset,
             step_function: layout.step_function,
             step_rate,
+            stride: match layout.step_function {
+                metal::VertexStepFunction::Constant => Some(0),
+                _ => layout.stride,
+            },
         }
     }
 }

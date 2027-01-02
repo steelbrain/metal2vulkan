@@ -126,6 +126,7 @@ mod serde_round_trips {
                 offset: 12,
                 step_function: metal::VertexStepFunction::PerInstance,
                 step_rate: 2,
+                stride: Some(32),
             },
         );
         round_trip(&LoweringInputs {

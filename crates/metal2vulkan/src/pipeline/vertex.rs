@@ -94,7 +94,8 @@ pub struct PulledAttribute {
     pub offset: u32,
     pub step_function: metal::VertexStepFunction,
     pub step_rate: u32,
-    /// The layout's stride: the consumer writes a static one, or the bind's `attributeStride` for a
-    /// per-bind one, into `PushField::VertexBufferStride`. A constant step reads none.
+    /// The layout's stride: the function holds a static one, and the consumer writes the bind's
+    /// `attributeStride` for a per-bind one into `PushField::VertexBufferStride`. A constant step
+    /// reads none.
     pub stride: VertexStride,
 }

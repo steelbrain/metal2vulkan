@@ -21,7 +21,7 @@
 //!   of divisor 2 whether or not the device reports `supportsNonZeroFirstInstance`, and at a rate
 //!   past `maxVertexAttribDivisor` it is refused naming the limit. The pulled variant
 //!   (`VariantKey::pulled_attributes`) pulls both layouts through their slots' pushed addresses at
-//!   the layouts' pushed strides (`VertexBufferStride`).
+//!   the layouts' strides, which the module holds.
 //!
 //! - On `Device::from_queries`' profile of lavapipe, which enables `shaderOutputLayer`, a vertex
 //!   function that writes `[[render_target_array_index]]` (the owned fixture `engine/rt6_layered`'s
@@ -451,11 +451,10 @@ fn from_queries_fetches_a_constant_step_at_vertex_rate_with_stride_zero() {
 
 /// Under the identity domains with no buffer robustness, the pulled variant's key pulls both of
 /// `ima_vertex`'s layouts (every attribute, item 7 of `pipeline::link::vertex`): the vertex
-/// function reads each through the slot's pushed device address at the layout's pushed stride
-/// (`PushField::VertexBufferStride`, the descriptor's 8 and 4 static strides), with no bind offset
-/// and no descriptor; both modules L3-valid.
+/// function reads each through the slot's pushed device address at the descriptor's 8 and 4 static
+/// strides, which the module holds, with no bind offset and no descriptor; both modules L3-valid.
 #[test]
-fn from_queries_pulls_the_pulled_variant_s_layouts_at_their_pushed_strides() {
+fn from_queries_pulls_the_pulled_variant_s_layouts_at_their_strides() {
     use crate::cache::VariantKey;
     let library = ima_library();
     let d = ima_descriptor(&library);
@@ -470,15 +469,15 @@ fn from_queries_pulls_the_pulled_variant_s_layouts_at_their_pushed_strides() {
             (0, 0, VertexStride::Static(8)),
             (1, 1, VertexStride::Static(4)),
         ];
-        pulls_at_pushed_strides(stem, form, &device, &p, &pulled, &[]);
+        pulls_at_held_strides(stem, form, &device, &p, &pulled, &[]);
     }
 }
 
 /// `p`, compiled on `device` (profile `stem`) in `form`, pulls `want_pulled` (attribute, layout,
 /// stride) and fetches `want_fetched` in fixed function, reading each pulled layout through its
-/// slot's pushed address at its pushed stride, with no bind offset, every field in the push range
-/// and no descriptor; both modules L3-valid.
-fn pulls_at_pushed_strides(
+/// slot's pushed address at the stride the module holds, with no bind offset and no stride pushed,
+/// every field in the push range and no descriptor; both modules L3-valid.
+fn pulls_at_held_strides(
     stem: &str,
     form: &str,
     device: &Device,
@@ -497,19 +496,16 @@ fn pulls_at_pushed_strides(
     let fields: Vec<PushField> = vertex.fields.iter().map(|f| f.field).collect();
     for &(_, layout, _) in want_pulled {
         assert!(
-            fields.contains(&PushField::VertexBufferStride(layout)),
-            "{stem}: {form}: layout {layout}'s stride pushed: {fields:?}"
-        );
-        assert!(
             (fields.iter()).any(|f| matches!(f, PushField::SlotGuestBase(s) if s.index == layout)),
             "{stem}: {form}: buffer {layout}'s address pushed: {fields:?}"
         );
     }
     assert!(
-        !fields
-            .iter()
-            .any(|f| matches!(f, PushField::SlotBindOffset(_))),
-        "{stem}: {form}: no bind offset: {fields:?}"
+        !fields.iter().any(|f| matches!(
+            f,
+            PushField::SlotBindOffset(_) | PushField::VertexBufferStride(_)
+        )),
+        "{stem}: {form}: no bind offset and no stride: {fields:?}"
     );
     assert!(
         vertex

@@ -808,8 +808,15 @@ impl Device {
                 .min(options.in_place_colors_cap.unwrap_or(u32::MAX)),
             ..capabilities
         };
+        let properties = &queried.properties;
+        let unified_memory = matches!(
+            properties.device_type,
+            vk::PhysicalDeviceType::INTEGRATED_GPU | vk::PhysicalDeviceType::CPU
+        );
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let unified_memory = unified_memory && !options.two_copies;
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
-        let description = unsafe { description(vk_instance, raw, &capabilities) }?;
+        let description = unsafe { description(vk_instance, raw, &capabilities, unified_memory) }?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let description = match options.described {
             Some(described) => described(description),
@@ -954,12 +961,6 @@ impl Device {
 
         // SAFETY: the device was made with one queue of `family`.
         let queue = Mutex::new(unsafe { device.get_device_queue(family, 0) });
-        let unified_memory = matches!(
-            properties.device_type,
-            vk::PhysicalDeviceType::INTEGRATED_GPU | vk::PhysicalDeviceType::CPU
-        );
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let unified_memory = unified_memory && !options.two_copies;
         let ticks = Ticks::new(
             properties.limits.timestamp_period,
             queue_family.timestamp_valid_bits,
@@ -2305,9 +2306,10 @@ fn join(core: &Arc<Core>, threads: Threads) {
 /// `capabilities`: its Vulkan queries, and of the driver-bug rows the four the translator works
 /// around ([`DriverBug::QuantizeToF16`], [`DriverBug::CounterSums`],
 /// [`DriverBug::IntegerBounds`], [`DriverBug::LoopBools`]); no other driver or GPU identity, and no
-/// fact measured on one, applies. `Device::from_queries` makes the translator of it: a buffer
-/// argument is the guest's address of the buffer, a push field, and a texture or a sampler its
-/// resource ID.
+/// fact measured on one, applies. A Shared or imported buffer is the host's memory, which a device
+/// without `unified_memory` reads across its bus, vertex buffers among them. `Device::from_queries`
+/// makes the translator of it: a buffer argument is the guest's address of the buffer, a push field,
+/// and a texture or a sampler its resource ID.
 ///
 /// # Safety
 ///
@@ -2316,6 +2318,7 @@ unsafe fn description(
     instance: &ash::Instance,
     raw: vk::PhysicalDevice,
     capabilities: &floor::Capabilities,
+    unified_memory: bool,
 ) -> Result<DeviceDescription, Error> {
     // SAFETY: the caller's contract.
     let described =
@@ -2331,6 +2334,7 @@ unsafe fn description(
                 (capabilities.driver_bugs).contains(&DriverBug::IntegerBounds);
             description.loop_bools_misread =
                 (capabilities.driver_bugs).contains(&DriverBug::LoopBools);
+            description.vertex_buffers_across_bus = !unified_memory;
             description
         })
         .map_err(Error::translation)

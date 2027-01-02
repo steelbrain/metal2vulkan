@@ -247,16 +247,11 @@ fn control_points_and_patch_inputs_are_pulled() {
         );
         let pulled: Vec<u32> = a.interface.io.pulled.iter().map(|x| x.index).collect();
         assert_eq!(pulled, [0, 1, 5], "{stem}");
-        for buffer in [0, 1] {
-            assert!(
-                a.interface
-                    .push
-                    .fields
-                    .iter()
-                    .any(|f| f.field == PushField::VertexBufferStride(buffer)),
-                "{stem}: the stride of buffer {buffer}"
-            );
-        }
+        assert!(
+            !(a.interface.push.fields.iter())
+                .any(|f| matches!(f.field, PushField::VertexBufferStride(_))),
+            "{stem}: the module holds its layouts' strides"
+        );
         let (_, words) = link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_evaluation(
             &words,
@@ -436,7 +431,7 @@ fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
 /// layout's one element, at the attribute's offset, for every control point of every patch, as
 /// Metal reads it (an Apple M3 Max reads element 0 for each control point): `tess_triangle_points`
 /// with the control points' `half2 uv` from buffer 2 at offset 4 compiles, pulls it with no stride
-/// of buffer 2 (none is pushed or depended on), and passes L3.
+/// of buffer 2 (none is pushed or depended on, where buffer 0's, set per bind, is), and passes L3.
 #[test]
 fn a_control_point_attribute_on_a_constant_layout_reads_its_one_element() {
     let bc = fixture();
@@ -447,6 +442,7 @@ fn a_control_point_attribute_on_a_constant_layout_reads_its_one_element() {
     constant.step_function = VertexStepFunction::Constant;
     constant.step_rate = 0;
     d.layouts.insert(2, constant);
+    d.layouts.get_mut(&0).expect("buffer 0's layout").stride = None;
     let classes = BTreeMap::from([
         (0, AttributeClass::Float),
         (1, AttributeClass::Float),
@@ -1534,13 +1530,14 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
             for field in [
                 PushField::SlotGuestBase(slot(0)),
                 PushField::SlotGuestBase(slot(1)),
-                PushField::VertexBufferStride(0),
-                PushField::VertexBufferStride(1),
             ] {
                 assert!(pushed.contains(&field), "{stem}: {field:?} in {pushed:?}");
             }
             assert!(
-                !(pushed.iter()).any(|f| matches!(f, PushField::SlotBindOffset(_))),
+                !(pushed.iter()).any(|f| matches!(
+                    f,
+                    PushField::SlotBindOffset(_) | PushField::VertexBufferStride(_)
+                )),
                 "{stem}: {pushed:?}"
             );
             for m in &p.stages {

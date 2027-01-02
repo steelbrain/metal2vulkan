@@ -17,9 +17,12 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   described Vulkan device: SPIR-V per stage, one pipeline layout, fixed-function state, and binding
   plans that turn what a draw or dispatch binds into descriptor writes and push constants. The
   `cli` feature builds a `metal2vulkan` command that compiles one pipeline. Vertex attributes
-  whose offsets or static strides do not fit the device's vertex input are read in the shader.
+  whose offsets or static strides do not fit the device's vertex input are read in the shader,
+  one of 32-bit components at multiples of 4 in one load.
   The shader can also fetch an integer attribute as a float when the device lacks the
-  corresponding scaled vertex format.
+  corresponding scaled vertex format. It fetches every attribute for a device whose vertex buffers
+  may lie across its bus (`DeviceDescription::vertex_buffers_across_bus`), which the runtime says of
+  one without unified memory.
   Render pipelines can name `R10Unorm_PACKED` and `RG10Unorm_PACKED` as colour outputs,
   including with blending. Textures of those formats remain unsupported.
 - **Runtime** (`metal2vulkan-runtime`): the Metal API on Vulkan. Devices, command queues and

@@ -2008,6 +2008,7 @@ field	metal2vulkan::device::DeviceDescription.loop_bools_misread	pub loop_bools_
 field	metal2vulkan::device::DeviceDescription.quantize_to_f16_unusable	pub quantize_to_f16_unusable: bool
 field	metal2vulkan::device::DeviceDescription.subgroup	pub subgroup: SubgroupProperties
 field	metal2vulkan::device::DeviceDescription.vendor_id	pub vendor_id: u32
+field	metal2vulkan::device::DeviceDescription.vertex_buffers_across_bus	pub vertex_buffers_across_bus: bool
 field	metal2vulkan::device::EnableSet.extensions	pub extensions: BTreeSet<VkExtension>
 field	metal2vulkan::device::EnableSet.features	pub features: BTreeSet<VkFeature>
 field	metal2vulkan::device::EnabledCaps.extensions	pub extensions: BTreeSet<VkExtension>
@@ -11170,7 +11171,7 @@ variant	metal2vulkan::pipeline::TexelBytes::One	One
 variant	metal2vulkan::pipeline::TexelBytes::Sixteen	Sixteen
 variant	metal2vulkan::pipeline::TexelBytes::Two	Two
 variant	metal2vulkan::pipeline::VertexFetch::FixedFunction	FixedFunction
-variant	metal2vulkan::pipeline::VertexFetch::Pulled	Pulled { format: metal::VertexFormat, buffer_index: u32, offset: u32, step_function: metal::VertexStepFunction, step_rate: u32 }
+variant	metal2vulkan::pipeline::VertexFetch::Pulled	Pulled { format: metal::VertexFormat, buffer_index: u32, offset: u32, step_function: metal::VertexStepFunction, step_rate: u32, stride: Option<u32> }
 variant	metal2vulkan::pipeline::VertexFetch::SignedFixedFunction	SignedFixedFunction
 variant	metal2vulkan::pipeline::VertexStride::PerBind	PerBind
 variant	metal2vulkan::pipeline::VertexStride::Static	Static(u32)

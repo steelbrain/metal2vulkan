@@ -669,8 +669,8 @@ pub enum Refusal {
         /// The indices given.
         given: usize,
     },
-    /// `setBufferOffset` at an index where no buffer is bound, or a draw whose vertex descriptor
-    /// reads a vertex buffer index where none is bound.
+    /// `setBufferOffset` at an index where no buffer is bound, or a draw whose vertex input reads a
+    /// vertex buffer index where none is bound.
     ///
     /// Basis: ours (there is no buffer whose offset to change, and none whose vertices the draw
     /// reads; Metal's validation stops such a draw).
@@ -1608,8 +1608,7 @@ pub enum Refusal {
         /// The sample count asked for.
         count: u32,
     },
-    /// A draw whose vertex descriptor reads a vertex buffer at an offset at or past the buffer's
-    /// length.
+    /// A draw whose vertex input reads a vertex buffer at an offset at or past the buffer's length.
     ///
     /// Basis: metal-documented (a buffer's offset lies inside it; Metal's validation stops the
     /// bind).
