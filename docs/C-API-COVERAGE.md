@@ -1,0 +1,262 @@
+# What the C interface does not reach
+
+Written by `scripts/capi-header/header.py`; do not edit. These are the public items of the
+translator ([API.md](API.md)) that nothing of [the C interface](C-API.md) stands for, by module: a
+type alone with all its members, or the members of a type C has in part. Metal's and Vulkan's
+enumerations are numbers in C and are not counted, nor are the `new` and `with_...` of a type C has,
+whose members C sets.
+
+1212 items, the members of a type alone among them.
+
+- `Budget`: `standard`
+- `bind::ArgumentBufferLayout`
+- `bind::ArgumentDescriptor`
+- `bind::ArgumentLayoutError`
+- `bind::ArgumentMember`
+- `bind::ArgumentType`
+- `bind::AstcDecode`
+- `bind::Dispatch`
+- `bind::DrawCall`
+- `bind::EtcDecode`
+- `bind::IndexBufferRef`
+- `bind::PvrtcDecode`
+- `bind::RasterizationRateMap`
+- `bind::RateMapDescriptor`
+- `bind::RateMapError`
+- `bind::RateMapLayerDescriptor`
+- `bind::SamplerDescriptor`
+- `bind::StageInRegion`
+- `bind::UnpinnedCompile`
+- `cache::ArtifactError`
+- `cache::PipelineArtifact`: `write_to`
+- `cache::VariantKey`
+- `device::AllocationLimits`
+- `device::ApiVersion`
+- `device::DescriptorCaps`
+- `device::Device`: `allocation`, `compile_function`, `compile_function_from_entries`, `compile_mesh_pipeline`, `compile_mesh_pipeline_variant`, `compile_tile_pipeline`, `function_compile_key`, `kept_buffer_addresses`, `kernel_inputs_read`, `kernel_observes_partition`, `profile`, `queried_render_descriptor_key`, `render_stage_inputs`, `render_variant_key`
+- `device::DeviceDescription`: `allocation`, `api_version`, `device_id`, `device_name`, `device_type`, `driver_id`, `driver_version`, `extensions`, `features`, `float_controls`, `formats`, `has`, `has_format_feature_flags2`, `khr_format_feature_flags2`, `limits`, `required_enables`, `subgroup`, `vendor_id`
+- `device::DeviceProfile`
+- `device::EnabledCaps`
+- `device::Exposure`
+- `device::FloatControl`
+- `device::FloatControls`
+- `device::FloatWidth`
+- `device::FloatWidthControls`
+- `device::FormatProperties`
+- `device::FormatSupport`
+- `device::FormatUsage`
+- `device::FragmentCaps`
+- `device::ImageCaps`
+- `device::Independence`
+- `device::Limits`
+- `device::MeshLimits`
+- `device::MetalDeviceProperties`: `simd`, `unsupported_features`
+- `device::OpBits`
+- `device::Requirements`
+- `device::SimdClass`
+- `device::SimdSupport`
+- `device::SpirvCapability`
+- `device::SpirvExtension`
+- `device::SpirvValidation`
+- `device::StageCreateFlag`
+- `device::StageSimd`
+- `device::StageSubgroup`
+- `device::SubgroupModel`
+- `device::SubgroupOp`
+- `device::SubgroupProperties`
+- `device::SubgroupSizes`
+- `device::Tier`
+- `device::VkExtension`
+- `device::VkFeature`
+- `device::VkLimit`
+- `device::VkProperty`
+- `error::AbiError`
+- `error::AccessCause`
+- `error::ArgumentBufferCause`
+- `error::ArithCause`
+- `error::BitcodeError`
+- `error::BitstreamError`
+- `error::BudgetExceeded`
+- `error::CanonError`
+- `error::Capability`
+- `error::Cause`
+- `error::ComputePipelineProblem`
+- `error::ConstantRecord`
+- `error::ContainerError`
+- `error::DescriptorError`
+- `error::DiagName`
+- `error::DynamicLibraryProblem`
+- `error::FormatCause`
+- `error::GenericPointer`
+- `error::IdentityCause`
+- `error::ImageblockCause`
+- `error::InputError`
+- `error::InputErrorKind`
+- `error::InstructionForm`
+- `error::InternalError`
+- `error::InternalKind`
+- `error::IntrinsicError`
+- `error::Limit`
+- `error::LinkProblem`
+- `error::Location`: `bitstream`, `container`, `function`, `metadata`, `module`, `render_pipeline`
+- `error::LowerFamily`
+- `error::MeshPipelineProblem`
+- `error::MetalAnswer`
+- `error::Needs`
+- `error::PartialThreadgroupsCause`
+- `error::PrivateRenderField`
+- `error::Retry`
+- `error::RuntimeInput`
+- `error::StageIoCause`
+- `error::TessellationCause`
+- `error::Unsupported`: `at`, `attachment_format`, `location`, `naming`, `needs`, `needs_any_of`, `not_implemented`, `not_representable`
+- `error::VaryingCause`
+- `error::VerifyError`
+- `library::CompiledFunction`
+- `library::DynamicLibrary`
+- `library::Function`: `argument_buffer_layout`, `bitcode`, `function_constants_dictionary`, `index`, `library`, `library_content_hash`, `properties`, `reflection`, `specialized_properties`
+- `library::FunctionCompileKey`
+- `library::FunctionConstantValue`
+- `library::FunctionConstantValues`: `by_index`, `by_name`, `is_empty`
+- `library::Library`: `bytes`, `content_hash`, `dependencies`, `from_air`, `from_metallib`, `install_name`, `is_empty`
+- `pipeline::AccessSet`: `READ`, `READ_WRITE`, `UNUSED`, `WRITE`, `read`, `write`
+- `pipeline::AirUserKey`
+- `pipeline::AliasView`
+- `pipeline::AttributeFetch`
+- `pipeline::Axis`
+- `pipeline::BlendState`: `reads_second_output`
+- `pipeline::ChannelWrite`
+- `pipeline::ClearPush`
+- `pipeline::ColorAttachmentDescriptor`: `specialized`
+- `pipeline::ColorForm`
+- `pipeline::CombinedSampler`: `constexpr_border_sampler`, `constexpr_sampler`, `sampler_use`
+- `pipeline::CompileReport`
+- `pipeline::ComputePipeline`: `content_digest`, `footprint`, `profile`, `requirements`
+- `pipeline::ComputePipelineDescriptor`: `lowering_inputs`, `reflection`
+- `pipeline::ConstantData`: `is_empty`
+- `pipeline::ConvertedLayout`
+- `pipeline::ConvertedPlanes`
+- `pipeline::DynamicLibraries`
+- `pipeline::EntryDescriptor`
+- `pipeline::EntryPlan`
+- `pipeline::EntryRef`
+- `pipeline::ExecutionCounts`
+- `pipeline::ExtendedRangeColor`
+- `pipeline::ExtendedUnormBlend`
+- `pipeline::ExtendedUnormColor`
+- `pipeline::FactorLane`
+- `pipeline::FunctionBlend`
+- `pipeline::FunctionDescriptor`: `libraries`, `needs_specialization`, `specialized`
+- `pipeline::FunctionHandle`
+- `pipeline::GraphicsState`: `max_total_threads_per_mesh_threadgroup`, `max_total_threads_per_object_threadgroup`
+- `pipeline::HandleClass`
+- `pipeline::HeldColor`
+- `pipeline::ImageAccess`
+- `pipeline::ImageDim`
+- `pipeline::ImageHandleClass`
+- `pipeline::IndirectDispatchLayout`
+- `pipeline::IndirectDrawLayout`
+- `pipeline::IndirectMeshLayout`
+- `pipeline::KernelVariant`
+- `pipeline::LevelBlock`
+- `pipeline::LevelSource`
+- `pipeline::LevelTexels`
+- `pipeline::LinkedFunction`: `name`, `specialized`
+- `pipeline::LinkedFunctions`: `function_handle`, `is_empty`
+- `pipeline::LinkedList`: `resolves_references`
+- `pipeline::LinkedSource`
+- `pipeline::LoweringInputs`
+- `pipeline::MeshPipelineDescriptor`
+- `pipeline::ModuleStats`
+- `pipeline::NumberedSampler`
+- `pipeline::OwnDrawModules`
+- `pipeline::OwnKernel`
+- `pipeline::PipelineInterface`: `numbered_samplers`, `stage_in`, `unbound_reading_stages`
+- `pipeline::PlaneStore`
+- `pipeline::PrecisionNote`: `of_float_operator`, `of_math_call`
+- `pipeline::PrivateRenderState`
+- `pipeline::RangeDispatches`
+- `pipeline::RenderPipeline`: `content_digest`, `footprint`, `profile`, `requirements`
+- `pipeline::RenderPipelineDescriptor`: `private`, `reflection`, `vertex_returns_value`
+- `pipeline::RenderPipelineKeys`: `fragment`, `fragment_inputs`, `vertex`, `vertex_inputs`
+- `pipeline::RenderStageInputs`
+- `pipeline::ResourceKind`
+- `pipeline::ResourceSlot`
+- `pipeline::SampleAspect`
+- `pipeline::SampleBytes`
+- `pipeline::SampleWrite`
+- `pipeline::StageEntries`
+- `pipeline::StageInputDescriptor`: `canonical`
+- `pipeline::StageModule`: `in_place_colors`, `in_place_textures`, `own_pixel_textures`, `rounded_colors`, `spirv_bytes`, `stats`, `strategies`
+- `pipeline::StageSource`
+- `pipeline::StandaloneModule`
+- `pipeline::StencilBlock`
+- `pipeline::StorageFormatClass`
+- `pipeline::StorageImageChoice`
+- `pipeline::StorageImageClass`
+- `pipeline::StrategyCensus`
+- `pipeline::StrategyUse`
+- `pipeline::Symbol`
+- `pipeline::TexelBytes`
+- `pipeline::TextureAccess`: `read`, `sample`, `write`
+- `pipeline::TileRenderPipelineDescriptor`
+- `pipeline::UnpackBlock`
+- `pipeline::VaryingKey`
+- `pipeline::VertexFetch`
+- `pipeline::VertexFetchProjection`
+- `pipeline::VertexStride`
+- `pipeline::VisibilityResults`
+- `pipeline::XrSrgbSamplers`
+- `pipeline::XrSrgbState`
+- `pipeline::YCbCrDraw`
+- `pipeline::YCbCrStoreBlock`
+- `reflection::ArrayType`
+- `reflection::Attribute`
+- `reflection::Binding`
+- `reflection::BufferBinding`
+- `reflection::ComputePipelineReflection`
+- `reflection::FunctionConstant`
+- `reflection::FunctionProperties`
+- `reflection::FunctionReflection`
+- `reflection::ObjectPayloadBinding`
+- `reflection::PointerType`
+- `reflection::RenderPipelineReflection`
+- `reflection::StructMember`
+- `reflection::StructType`
+- `reflection::TextureBinding`
+- `reflection::TextureReferenceType`
+- `reflection::ThreadgroupBinding`
+- `ash_interop::sampler_create_info`
+- `bind::ARGUMENT_HANDLE_BYTES`
+- `bind::MAX_SCREEN_EXTENT`
+- `bind::alpha_test_code`
+- `bind::function_table_entry_offset`
+- `bind::function_table_header`
+- `bind::tessellation_factor_scale`
+- `cache::RUNTIME_VERSION`
+- `device::CONSTANT_COPY_ALIGNMENT`
+- `device::IDENTITY_BUFFER_BYTES`
+- `device::KERNEL_BUFFER_BINDINGS`
+- `device::vk_stage`
+- `pipeline::COMPILED_STAGE_WEIGHT`
+- `pipeline::DEEP_THREADGROUP`
+- `pipeline::GRID_TILE_THREADS`
+- `pipeline::INPUT_ATTACHMENT_SET`
+- `pipeline::IN_PLACE`
+- `pipeline::IN_PLACE_COLORS`
+- `pipeline::IN_PLACE_COLOR_SHIFT`
+- `pipeline::NONUNIFORM`
+- `pipeline::SECOND_PLANE_SET`
+- `pipeline::SEQ_CST_FENCE_WORD`
+- `pipeline::arena_bytes`
+- `pipeline::grid_tile`
+- `pipeline::heap_unused_while_pending`
+- `pipeline::in_place_word`
+- `pipeline::own_clear_draw`
+- `pipeline::own_draw`
+- `pipeline::own_kernel`
+- `pipeline::own_level_draw`
+- `pipeline::own_stencil_draw`
+- `pipeline::own_ycbcr_draw`
+- `pipeline::pack_nominal`
+- `pipeline::total_count`

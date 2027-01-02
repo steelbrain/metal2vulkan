@@ -109,7 +109,7 @@ jobs:
           rustup target add x86_64-pc-windows-gnullvm x86_64-pc-windows-msvc
           for target in x86_64-pc-windows-gnullvm x86_64-pc-windows-msvc; do
             echo "::group::$target"
-            cargo clippy --target "$target" -p metal2vulkan-air -p metal2vulkan -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-conformance --all-targets --all-features -- -D warnings
+            cargo clippy --target "$target" -p metal2vulkan-air -p metal2vulkan -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-conformance -p metal2vulkan-capi --all-targets --all-features -- -D warnings
             echo "::endgroup::"
           done
 
@@ -165,7 +165,8 @@ jobs:
             metal2vulkan-validation=0 \
             metal2vulkan-conformance=0 \
             metal2vulkan-devtools=0 \
-            metal2vulkan-harness=0
+            metal2vulkan-harness=0 \
+            metal2vulkan-capi=0
           do
             crate=${row%=*}
             ceiling=${row#*=}
@@ -192,7 +193,7 @@ jobs:
       # builds alone against the others' packages, so none reads a file outside its own directory.
       # Validation and the dev-tools crate are not published.
       - name: Package the published crates
-        run: cargo package --workspace --exclude metal2vulkan-validation --exclude metal2vulkan-conformance --exclude metal2vulkan-devtools --exclude metal2vulkan-harness
+        run: cargo package --workspace --exclude metal2vulkan-validation --exclude metal2vulkan-conformance --exclude metal2vulkan-devtools --exclude metal2vulkan-harness --exclude metal2vulkan-capi
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@v2
@@ -315,6 +316,13 @@ jobs:
       - name: Test the conformance suite
         if: matrix.suite == 'validation and conformance'
         run: cargo nextest run --no-fail-fast -p metal2vulkan-conformance --all-features
+
+      # The C package: installed into an empty directory and used from there by programs in C and
+      # C++, through pkg-config and CMake, plain and under the address and undefined-behaviour
+      # checks (docs/C-API.md). The runner images hold the compilers and both tools.
+      - name: Test the C package
+        if: matrix.suite == 'validation and conformance'
+        run: cargo nextest run --no-fail-fast -p metal2vulkan-capi --all-features
 
       # nextest does not run doctests.
       - name: Doc tests

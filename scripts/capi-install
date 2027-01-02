@@ -1,0 +1,14 @@
+#!/bin/sh
+# Builds metal2vulkan's C library and installs it under a prefix: docs/C-API.md, "Install".
+#
+#     scripts/capi-install --prefix DIR [--target TRIPLE]
+#
+# The installer is a program of crates/metal2vulkan-capi, so that Windows needs no shell:
+#     cargo run --release -p metal2vulkan-capi --bin capi-install -- --prefix DIR
+set -eu
+# The features the C library asks for alone, in the installer's build as in the library's, so that the
+# translator is compiled once.
+CARGO_RESOLVER_FEATURE_UNIFICATION=${CARGO_RESOLVER_FEATURE_UNIFICATION:-selected}
+export CARGO_RESOLVER_FEATURE_UNIFICATION
+exec cargo run --release --manifest-path "$(dirname "$0")/../Cargo.toml" \
+    -p metal2vulkan-capi --bin capi-install -- "$@"

@@ -1,0 +1,37 @@
+[package]
+name = "metal2vulkan-capi"
+version = "0.2.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The C interface of metal2vulkan: a header, a shared and a static library"
+repository.workspace = true
+# Installed from the repository (docs/C-API.md), never from crates.io.
+publish = false
+autobins = false
+
+# Named as the program that links it asks for it: `-lmetal2vulkan`. On Windows an import library
+# records the DLL's name as the linker wrote it, so the library is built under its own name rather
+# than renamed after. The header is its documentation, and rustdoc would write this library's pages
+# over the translator's, whose crate has the same name.
+[lib]
+name = "metal2vulkan"
+path = "src/lib.rs"
+crate-type = ["cdylib", "staticlib"]
+doc = false
+doctest = false
+
+# Builds and installs the package (docs/C-API.md, "Install").
+[[bin]]
+name = "capi-install"
+path = "src/bin/capi_install/main.rs"
+
+[dependencies]
+# The translator, by its public API alone. `ash` reads a `VkPhysicalDevice` (`src/device.rs`).
+translator = { package = "metal2vulkan", version = "=0.2.0", path = "../metal2vulkan", features = ["ash"] }
+ash.workspace = true
+
+[dev-dependencies]
+# The scratch directories of the tests, and the fixtures' places.
+metal2vulkan-devtools = { path = "../metal2vulkan-devtools" }

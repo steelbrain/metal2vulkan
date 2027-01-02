@@ -4,11 +4,13 @@ use std::path::{Path, PathBuf};
 
 /// The trees whose tests a nextest archive carries from the machine that built it to one that runs
 /// them: every crate's sources and integration tests, this one's among them.
-const CARRIED: [&str; 12] = [
+const CARRIED: [&str; 14] = [
     "crates/metal2vulkan/src",
     "crates/metal2vulkan/tests",
     "crates/metal2vulkan-air/src",
     "crates/metal2vulkan-air/tests",
+    "crates/metal2vulkan-capi/src",
+    "crates/metal2vulkan-capi/tests",
     "crates/metal2vulkan-conformance/src",
     "crates/metal2vulkan-conformance/tests",
     "crates/metal2vulkan-devtools/src",

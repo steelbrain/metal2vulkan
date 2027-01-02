@@ -51,6 +51,9 @@ which writes the profile to a `VP_VULKANINFO_*.json` file.
 | [`metal2vulkan-runtime`](https://github.com/steelbrain/metal2vulkan/blob/HEAD/crates/metal2vulkan-runtime) | The Metal API on Vulkan, with one path for every device: memory, textures, command queues, encoders and pipeline states, run on a Vulkan device through `ash`. It uses only the translator's public API. |
 | [`metal2vulkan-air`](https://github.com/steelbrain/metal2vulkan/blob/HEAD/crates/metal2vulkan-air) | The AIR front end: the metallib container, the bitcode reader, a typed IR, AIR's metadata ABI, intrinsics and canonicalization. For tools that read AIR without translating it. |
 
+From C, C++ or any language that calls C, use [the C package](https://github.com/steelbrain/metal2vulkan/blob/HEAD/docs/C-API.md): a header, a shared and
+a static library.
+
 The other four are not published: [`metal2vulkan-validation`](https://github.com/steelbrain/metal2vulkan/blob/HEAD/crates/metal2vulkan-validation) (authored cases run on Metal and on
 Vulkan and compared), [`metal2vulkan-conformance`](https://github.com/steelbrain/metal2vulkan/blob/HEAD/crates/metal2vulkan-conformance) (one case run on
 Metal and on the runtime, compared field by field), [`metal2vulkan-harness`](https://github.com/steelbrain/metal2vulkan/blob/HEAD/crates/metal2vulkan-harness) (the

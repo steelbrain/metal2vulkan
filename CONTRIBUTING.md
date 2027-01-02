@@ -33,6 +33,7 @@ they bind people too.
 │   │   └── examples/             #   the code README.md and docs/API.md quote
 │   ├── metal2vulkan-air/         # the AIR front end
 │   ├── metal2vulkan-runtime/     # the runtime, the Metal API on Vulkan (examples/: its README quotes it)
+│   ├── metal2vulkan-capi/        # not on crates.io: the C interface, its header and installer
 │   ├── metal2vulkan-validation/  # unpublished: cases, executors, corpus tools
 │   │   ├── fixtures/public/      #   our own synthetic fixtures (.ll, .air.ll, .metal, .spvasm)
 │   │   ├── profiles/             #   committed Khronos device profiles
@@ -57,6 +58,7 @@ scripts/api-docs   # the translator's API reference; fails on a link to a hidden
 cargo nextest run -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features
 cargo nextest run -p metal2vulkan-validation --all-features
 cargo nextest run -p metal2vulkan-conformance --all-features
+cargo nextest run -p metal2vulkan-capi --all-features   # needs a C and a C++ compiler, pkg-config and CMake
 cargo test --workspace --all-features --doc
 ```
 

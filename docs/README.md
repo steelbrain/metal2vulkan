@@ -8,6 +8,8 @@ One subject a page. Each crate's rustdoc documents its public items
 | Page | Read it when |
 |---|---|
 | [API.md](API.md) | You use the translator's API: devices, libraries, pipelines, binding, caching, errors |
+| [C-API.md](C-API.md) | You call the translator from C, C++ or another language: the package, its rules, a first program |
+| [C-API-COVERAGE.md](C-API-COVERAGE.md) | You ask what the C interface does not reach (generated) |
 | [The command line](COMMAND-LINE.md) | You compile from a shell: the options, exit codes and repro bundles of `metal2vulkan` |
 | [What a compile makes of the code](FORMS.md) | You ask which form a compile takes for a device, and which compute features it compiles |
 | [Precision notes](PRECISION-NOTES.md) | You ask where an answer may differ from Metal's, and by how much |
