@@ -122,8 +122,12 @@ impl RenderCommandEncoder {
         if self.results.open() {
             return Some(KeptWhole::Visibility);
         }
+        // A separate stencil level is lossless and retained per subresource. Each
+        // piece can keep it through the texture, just as it keeps the stencil itself.
         let planes = pass.colors.iter().flatten().any(|t| t.ycbcr.is_some())
-            || pass.stand_ins().next().is_some();
+            || pass
+                .stand_ins()
+                .any(|s| s.aspects == ash::vk::ImageAspectFlags::COLOR);
         self.whole_in_place()
             .or(planes.then_some(KeptWhole::Planes))
     }

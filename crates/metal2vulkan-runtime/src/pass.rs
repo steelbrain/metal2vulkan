@@ -779,10 +779,11 @@ pub(crate) struct StandIn {
     pub(crate) plane: vk::Image,
     pub(crate) level: u32,
     pub(crate) layer: u32,
-    /// A texel's bytes, which the copies' counts take.
-    pub(crate) texel: u64,
-    /// The pass loads the plane (`LoadAction::Load`): its begin copies the plane into the
-    /// stand-in, which the pass then loads.
+    /// A texel's bytes on load. The store of a combined image names only stencil.
+    pub(crate) texel: u32,
+    /// The aspects of the stand-in, covered together by its barriers and initial copy.
+    pub(crate) aspects: vk::ImageAspectFlags,
+    /// The pass needs the plane's prior content, including any packed depth to preserve.
     pub(crate) copy_in: bool,
     /// The pass stores into the plane (a store action but `DontCare`, or a resolve): its end
     /// copies the stand-in into the plane.
@@ -821,7 +822,15 @@ impl StandIn {
             plane: a.image,
             level: a.level,
             layer: a.layer,
-            texel: texture.unit().map_or(0, |unit| u64::from(unit.bytes)),
+            texel: if a.aspects.contains(vk::ImageAspectFlags::STENCIL) {
+                match a.format {
+                    vk::Format::D32_SFLOAT_S8_UINT => 8,
+                    _ => 4,
+                }
+            } else {
+                texture.unit().map_or(0, |unit| unit.bytes)
+            },
+            aspects: a.aspects,
             copy_in,
             copy_out,
             layout: core.home(vk::ImageLayout::ATTACHMENT_OPTIMAL),
@@ -846,7 +855,7 @@ impl StandIn {
         new: vk::ImageLayout,
     ) -> vk::ImageMemoryBarrier2<'static> {
         let range = vk::ImageSubresourceRange {
-            aspect_mask: vk::ImageAspectFlags::COLOR,
+            aspect_mask: self.aspects,
             base_mip_level: 0,
             level_count: 1,
             base_array_layer: 0,
@@ -859,7 +868,11 @@ impl StandIn {
     /// (`into`), or out of it into the plane.
     pub(crate) fn region(&self, reach: [u32; 2], into: bool) -> vk::ImageCopy {
         let layers = |mip_level, base_array_layer| vk::ImageSubresourceLayers {
-            aspect_mask: vk::ImageAspectFlags::COLOR,
+            aspect_mask: if into {
+                self.aspects
+            } else {
+                self.aspects & !vk::ImageAspectFlags::DEPTH
+            },
             mip_level,
             base_array_layer,
             layer_count: 1,
@@ -883,8 +896,13 @@ impl StandIn {
     }
 
     /// The bytes of one copy of the render area `reach`.
-    pub(crate) fn bytes(&self, reach: [u32; 2]) -> u64 {
-        u64::from(reach[0]) * u64::from(reach[1]) * self.texel
+    pub(crate) fn bytes(&self, reach: [u32; 2], into: bool) -> u64 {
+        let texel = if !into && self.aspects.contains(vk::ImageAspectFlags::STENCIL) {
+            1
+        } else {
+            self.texel
+        };
+        u64::from(reach[0]) * u64::from(reach[1]) * u64::from(texel)
     }
 }
 
@@ -1538,7 +1556,7 @@ impl Pass {
     }
 
     /// Every stand-in of the pass ([`mixes_linear`]): its colour attachments', then their
-    /// resolves'. A pass that marks nothing has none.
+    /// resolves', then a separate stencil level where one is needed.
     pub(crate) fn stand_ins(&self) -> impl Iterator<Item = &StandIn> {
         let colors = self.colors[..if self.stands_in { self.colors.len() } else { 0 }]
             .iter()
@@ -1546,6 +1564,7 @@ impl Pass {
         let resolves = colors.clone().filter_map(|t| t.resolve.as_deref());
         (colors.filter_map(|t| t.stand_in.as_ref()))
             .chain(resolves.filter_map(|r| r.stand_in.as_ref()))
+            .chain(self.stencil.as_ref().and_then(|t| t.stand_in.as_ref()))
     }
 
     /// The texture of every attachment and resolve the pass holds out of its home layout: the
@@ -2267,6 +2286,19 @@ impl Pass {
             self.depth.is_some() || self.stencil.is_some(),
         );
         self.stands_in = mixed;
+        if let Some(t) = self.stencil.as_mut().filter(|_| self.depth.is_none()) {
+            let a = &t.attachment;
+            // A stencil-only pass over a combined image can otherwise read and write
+            // level zero at every mip. Give it one level and store only stencil.
+            if a.level != 0 && layers == 1 && t.texture.object().separate_stencil_level() {
+                let load = s.load_action == LoadAction::Load;
+                let store = s.store_action != StoreAction::DontCare;
+                // A packed stencil transfer may store the depth word too. Carry
+                // the original depth through the pass, even for a stencil clear.
+                t.stand_in = Some(StandIn::of(core, &t.texture, a, load || store, store)?);
+                self.stands_in = true;
+            }
+        }
         if mixed {
             let colors = d.color_attachments.iter();
             for (t, c) in self.colors.iter_mut().zip(colors) {

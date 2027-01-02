@@ -665,3 +665,102 @@ fn every_device_tests_a_draw_against_the_stencil_copied_before_it() {
         assert!(failed.is_empty(), "{name}:\n{}", failed.join("\n"));
     });
 }
+
+/// A stencil-only pass on a smaller mip must leave the base level, the other
+/// slice and every depth texel intact. Reuse each level with a different clear.
+#[test]
+fn a_stencil_only_pass_keeps_the_other_levels_slices_and_depths() {
+    use crate::tests::draw::on_device::bytes_of;
+    use crate::BlitOption::{DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil};
+    each_device(|name, _, device| {
+        let mut d = TextureDescriptor::new(
+            TextureType::Type2DArray,
+            PixelFormat::Depth32FloatStencil8,
+            128,
+            128,
+        );
+        d.array_length = 2;
+        d.mipmap_level_count = 3;
+        d.usage = TextureUsage::RENDER_TARGET;
+        d.storage_mode = StorageMode::Private;
+        let target = device
+            .new_texture_for_views(&d)
+            .expect("a combined texture");
+        let queue = device.new_command_queue(2).expect("a queue");
+        let mut buffers = Buffers::sized(&device, 2 << 20);
+        let parts = || (0..3).flat_map(|level| (0..2).map(move |slice| (level, slice)));
+        let tag = |level: u32, slice: u32| 2 * level + slice + 1;
+        for offset in [0, 16] {
+            let cb = queue.command_buffer().expect("a command buffer");
+            for (level, slice) in parts() {
+                if offset == 0 {
+                    let mut p = crate::RenderPassDescriptor::default();
+                    let z = &mut p.depth_attachment;
+                    z.texture = Some(target.clone());
+                    z.level = level;
+                    z.slice = slice;
+                    z.load_action = LoadAction::Clear;
+                    z.store_action = StoreAction::Store;
+                    z.clear_depth = f64::from(tag(level, slice)) / 8.0;
+                    cb.render_command_encoder(&p)
+                        .expect("the depth")
+                        .end_encoding();
+                }
+                let mut p = crate::RenderPassDescriptor::default();
+                let s = &mut p.stencil_attachment;
+                s.texture = Some(target.clone());
+                s.level = level;
+                s.slice = slice;
+                s.load_action = LoadAction::Clear;
+                s.store_action = StoreAction::Store;
+                s.clear_stencil = offset + tag(level, slice);
+                cb.render_command_encoder(&p)
+                    .expect("the stencil")
+                    .end_encoding();
+            }
+            let mut read = cb.blit_command_encoder().expect("a blit");
+            let mut checks = Vec::new();
+            for (level, slice) in parts() {
+                let side = 128_u32 >> level;
+                let place = TexturePlace {
+                    level,
+                    slice,
+                    ..TexturePlace::default()
+                };
+                let n = tag(level, slice);
+                let depth = (n as f32 / 8.0).to_le_bytes().to_vec();
+                for (option, bytes) in [(Stencil, vec![(offset + n) as u8]), (Depth, depth)] {
+                    let row = bytes.len() * side as usize;
+                    let len = row * side as usize;
+                    let out = buffers.of(&device, &vec![0xee; len]);
+                    let layout = BufferLayout {
+                        offset: 0,
+                        bytes_per_row: row as u64,
+                        bytes_per_image: len as u64,
+                    };
+                    read.copy_from_texture_to_buffer_with_options(
+                        &target,
+                        place,
+                        [side, side, 1],
+                        &out,
+                        layout,
+                        option,
+                    )
+                    .expect("a readback");
+                    checks.push((out, bytes, level, slice, option, len));
+                }
+            }
+            read.end_encoding();
+            ran(name, &cb);
+            for (out, expected, level, slice, option, len) in checks {
+                let bytes = bytes_of(&out);
+                assert_eq!(bytes.len(), len);
+                assert!(
+                    bytes.chunks_exact(expected.len()).all(|v| v == expected),
+                    "{name} {level} {slice} {option:?}"
+                );
+            }
+        }
+        println!("{name}: two complete readbacks of three levels and two slices");
+    });
+}
