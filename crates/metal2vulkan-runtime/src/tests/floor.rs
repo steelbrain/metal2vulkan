@@ -1,6 +1,6 @@
 //! The floor's check: each missing item is named, the optional features decide
-//! `Capabilities`, memory types are chosen by flags and by what buffers can use, the README states
-//! what the code checks, and, under a device cfg, every device the loader lists is above the floor
+//! `Capabilities`, memory types are chosen by flags and by what buffers can use,
+//! docs/runtime/FLOOR.md states what the code checks, and, under a device cfg, every device the loader lists is above the floor
 //! and, through a memory view that leaves it no host-cached, host-coherent type, opens where the
 //! floor's choice over the view finds its types and is refused with that choice's refusal where not.
 
@@ -2280,7 +2280,7 @@ pub(super) fn table(section: &[&str], header: &[&str]) -> Vec<Vec<String>> {
     let start = section
         .iter()
         .position(|&line| line.starts_with('|') && cells(line) == header)
-        .unwrap_or_else(|| panic!("the Floor section has no table headed {header:?}"));
+        .unwrap_or_else(|| panic!("docs/runtime/FLOOR.md has no table headed {header:?}"));
     section[start + 2..]
         .iter()
         .take_while(|line| line.starts_with('|'))
@@ -2288,18 +2288,16 @@ pub(super) fn table(section: &[&str], header: &[&str]) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// The page that states the floor.
+pub(super) fn floor_page() -> String {
+    let path = metal2vulkan_devtools::workspace_dir().join("docs/runtime/FLOOR.md");
+    fs::read_to_string(&path).unwrap_or_else(|error| panic!("reading {}: {error}", path.display()))
+}
+
 #[test]
-fn the_readme_states_the_floor() {
-    let path = crate::tests::crate_dir().join("README.md");
-    let readme = fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
-    let section: Vec<&str> = readme
-        .lines()
-        .skip_while(|line| *line != "## Floor")
-        .skip(1)
-        .take_while(|line| !line.starts_with("## "))
-        .collect();
-    assert!(!section.is_empty(), "the README has no `## Floor` section");
+fn the_floor_page_states_the_floor() {
+    let page = floor_page();
+    let section: Vec<&str> = page.lines().collect();
     let sentence = format!(
         "The runtime requires Vulkan {}.{}",
         vk::api_version_major(VERSION),
@@ -2307,7 +2305,7 @@ fn the_readme_states_the_floor() {
     );
     assert!(
         section.iter().any(|line| line.contains(&sentence)),
-        "the Floor section must say `{sentence}`"
+        "docs/runtime/FLOOR.md must say `{sentence}`"
     );
 
     let stated: BTreeSet<(String, String)> = table(&section, &["Extension", "Where", "Used for"])
@@ -2422,7 +2420,7 @@ fn the_readme_states_the_floor() {
         placed, created,
         "every extension device creation may enable has its place"
     );
-    assert_eq!(stated, code, "the README's extensions");
+    assert_eq!(stated, code, "the page's extensions");
 
     // Each feature the runtime enables where reported has a section of its own, with its table.
     let reported: &[&str] = &[
@@ -2469,10 +2467,10 @@ fn the_readme_states_the_floor() {
             .map(|feature| (feature.structure.to_string(), vulkan_name(feature.member)))
             .collect();
         assert_eq!(code.len(), features.len(), "a feature listed twice");
-        assert_eq!(stated, code, "the README's {}s", headers.join("s, "));
+        assert_eq!(stated, code, "the page's {}s", headers.join("s, "));
     }
 
-    // The per-stage resource limit's README minimum leaves out the colour attachments.
+    // The per-stage resource limit's minimum on the page leaves out the colour attachments.
     let mut device = at_the_floor();
     device.properties.limits.max_color_attachments = 0;
     let stated: BTreeSet<(String, u32)> = table(&section, &["Limit", "Minimum", "Used for"])
@@ -2489,7 +2487,7 @@ fn the_readme_states_the_floor() {
         .map(|(name, _, needed)| (name.to_string(), needed))
         .chain([("timestampValidBits".to_string(), TIMESTAMP_BITS)])
         .collect();
-    assert_eq!(stated, code, "the README's limits");
+    assert_eq!(stated, code, "the page's limits");
 
     let stated: BTreeSet<String> = table(&section, &["Memory type", "Flags", "Used for"])
         .into_iter()
@@ -2505,7 +2503,7 @@ fn the_readme_states_the_floor() {
         .into_iter()
         .map(flag_names)
         .collect();
-    assert_eq!(stated, code, "the README's memory types");
+    assert_eq!(stated, code, "the page's memory types");
 }
 
 /// The committed `runtime-floor` profile (`metal2vulkan-validation/profiles/runtime-floor.json`,

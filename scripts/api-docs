@@ -30,7 +30,7 @@ case "${1-}" in
     ;;
 esac
 
-prose=(crates/metal2vulkan-runtime/README.md docs/API.md docs/REPLAY-STREAM.md docs/VALIDATION.md)
+prose=(README.md crates/metal2vulkan-runtime/README.md docs/*.md docs/runtime/*.md)
 if grep -nE '\bm3-max-[0-9]+|\b[Jj]obs? [0-9]{3,}' "${prose[@]}" >&2; then
   echo "scripts/api-docs: a lab job id in the prose docs above; state the card, driver and OS" >&2
   exit 1

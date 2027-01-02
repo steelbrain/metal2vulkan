@@ -1174,18 +1174,13 @@ fn one_word_moving_names_its_row_and_index() {
     assert!(printed.contains("Metal 3"), "{printed}");
 }
 
-/// Every kind a case can name is a precision note's: `docs/API.md` section 9, the catalogue of
+/// Every kind a case can name is a precision note's: `docs/PRECISION-NOTES.md`, the catalogue of
 /// the notes the runtime carries, lists its code. The runtime's side announces only the codes of
 /// those notes, so a kind outside the catalogue would never be announced, and a case that
 /// declared it would hold a claim no run can check.
 #[test]
 fn every_kind_is_a_catalogued_precision_note() {
-    let api = include_str!("../../../docs/API.md");
-    let catalogue = api
-        .split_once("\n## 9. Degrade notices")
-        .and_then(|(_, rest)| rest.split_once("\n## 10."))
-        .map(|(section, _)| section)
-        .expect("docs/API.md holds sections 9 and 10");
+    let catalogue = include_str!("../../../docs/PRECISION-NOTES.md");
     let missing: Vec<&str> = degradation::ALL
         .iter()
         .map(|kind| kind.code())
@@ -1569,7 +1564,7 @@ fn a_failing_row_names_the_native_notes_its_run_announced() {
     assert!(!silent.contains(line), "{silent}");
 }
 
-/// Every accepted difference a case names is an entry of `docs/API.md` section 10, a venue's
+/// Every accepted difference a case names is an entry of `docs/ACCEPTED-DIFFERENCES.md`, a venue's
 /// answer (`Justification::WithoutCompression`) included. A slug that names no entry justifies
 /// nothing on any venue, and a replay says so only where the site it loosens differs: the
 /// presented-Mac entry's lead-in was reworded while the compression slug kept the old words, so
@@ -1598,7 +1593,7 @@ fn every_accepted_difference_a_case_names_is_an_entry() {
     missing.dedup();
     assert!(
         missing.is_empty(),
-        "{} allowance(s) name no entry of docs/API.md section 10:\n{}",
+        "{} allowance(s) name no entry of docs/ACCEPTED-DIFFERENCES.md:\n{}",
         missing.len(),
         missing.join("\n")
     );
@@ -1947,7 +1942,7 @@ fn an_allowance_naming_no_catalogue_entry_fails_the_case() {
 fn an_accepted_difference_in_the_document_justifies_a_loosened_field() {
     let slug = accepted_differences()
         .first()
-        .expect("docs/API.md section 10 holds entries")
+        .expect("docs/ACCEPTED-DIFFERENCES.md holds entries")
         .clone();
     let case = WordsCase {
         allowances: vec![Allowance::new(
@@ -3079,7 +3074,7 @@ fn a_site_name_held_twice_under_one_parent_is_reported_on_either_side() {
             Justification::accepted(
                 accepted_differences()
                     .first()
-                    .expect("docs/API.md section 10 holds entries")
+                    .expect("docs/ACCEPTED-DIFFERENCES.md holds entries")
                     .clone(),
             ),
         )],
@@ -7115,15 +7110,15 @@ fn a_refusal_of_what_the_device_offers_is_the_runtime_s() {
 }
 
 /// Every object of the consumer's own ([`crate::known_gaps::ConsumerObject`]) is named in
-/// metal2vulkan-runtime's README, in its section of what the consumer implements: a row may say the
+/// docs/runtime/DEVICE.md, in its section of what the consumer implements: a row may say the
 /// consumer implements an object only where the runtime's contract says so.
 #[test]
-fn every_object_of_the_consumer_s_own_is_named_in_rt_s_readme() {
+fn every_object_of_the_consumer_s_own_is_named_in_rt_s_guide() {
     use crate::known_gaps::ConsumerObject;
-    let path = metal2vulkan_devtools::workspace_dir().join("crates/metal2vulkan-runtime/README.md");
-    let readme = std::fs::read_to_string(&path)
+    let path = metal2vulkan_devtools::workspace_dir().join("docs/runtime/DEVICE.md");
+    let page = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
-    let section: String = (readme.lines())
+    let section: String = (page.lines())
         .skip_while(|line| *line != "## What the consumer implements")
         .skip(1)
         .take_while(|line| !line.starts_with("## "))
@@ -7131,13 +7126,13 @@ fn every_object_of_the_consumer_s_own_is_named_in_rt_s_readme() {
         .join(" ");
     assert!(
         !section.is_empty(),
-        "rt's README has no section of what the consumer implements"
+        "docs/runtime/DEVICE.md has no section of what the consumer implements"
     );
     for object in ConsumerObject::ALL {
         for named in object.name().split(", ") {
             assert!(
                 section.contains(&format!("`{named}`")),
-                "rt's README does not name {named} as the consumer's ({object:?})"
+                "docs/runtime/DEVICE.md does not name {named} as the consumer's ({object:?})"
             );
         }
     }

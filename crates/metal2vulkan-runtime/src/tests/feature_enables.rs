@@ -1,9 +1,9 @@
 //! What the translator's profile reads against what device creation enables: the translator's
 //! description of a device states every feature and extension creation enables that the
 //! translator names, and the translator's profile reads no feature a device reports that creation
-//! does not enable, but those the README's `Enabled, not stated` table records (`## Floor`).
+//! does not enable, but those the `Enabled, not stated` table of docs/runtime/FLOOR.md records.
 
-use super::floor::{at_the_floor, table};
+use super::floor::{at_the_floor, floor_page, table};
 use crate::floor::{
     self, creation_extensions, decide, enable_set, shader_enables, shader_extension, vulkan_name,
     Capabilities, Queried, DEVICE_EXTENSIONS, INDIRECT_COMMANDS, LEVEL_ELEMENTS,
@@ -33,26 +33,24 @@ fn vocabulary(member: &str) -> Option<VkFeature> {
         .find(|feature| format!("{feature:?}") == name)
 }
 
-/// The data rows of the README's table headed `header` under its subsection `title`.
-fn readme_table(title: &str, header: &[&str]) -> Vec<Vec<String>> {
-    let path = crate::tests::crate_dir().join("README.md");
-    let readme = fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
-    let heading = format!("### {title}");
-    let section: Vec<&str> = readme
+/// The data rows of docs/runtime/FLOOR.md's table headed `header` under its section `title`.
+fn floor_table(title: &str, header: &[&str]) -> Vec<Vec<String>> {
+    let page = floor_page();
+    let heading = format!("## {title}");
+    let section: Vec<&str> = page
         .lines()
         .skip_while(|line| *line != heading)
         .skip(1)
-        .take_while(|line| !line.starts_with("## ") && !line.starts_with("### "))
+        .take_while(|line| !line.starts_with("## "))
         .collect();
-    assert!(!section.is_empty(), "the README has no `{heading}`");
+    assert!(!section.is_empty(), "the page has no `{heading}`");
     table(&section, header)
 }
 
-/// The items of the README's `Enabled, not stated` table of the kind `kind` (`feature` or
+/// The items of the page's `Enabled, not stated` table of the kind `kind` (`feature` or
 /// `extension`), by their Vulkan names.
 fn unstated(kind: &str) -> BTreeSet<String> {
-    readme_table(
+    floor_table(
         "Enabled, not stated",
         &["Item", "Kind", "Why it is not stated"],
     )
@@ -65,7 +63,7 @@ fn unstated(kind: &str) -> BTreeSet<String> {
 /// Every entry of a table device creation enables carries the translator's name for its member,
 /// where the translator names it, so a feature creation enables reaches the translator's
 /// description wherever creation enables it; and a device that reports every one of them gives
-/// the translator each. The exceptions are the README's `Enabled, not stated` features, each of
+/// the translator each. The exceptions are the page's `Enabled, not stated` features, each of
 /// which creation enables, the translator names, and the description does not state.
 #[test]
 fn every_feature_creation_enables_reaches_the_translator() {
@@ -234,7 +232,7 @@ fn the_enable_set_is_the_union_of_creation_with_and_without_the_feedback_loop() 
 
 /// Each extension device creation may enable reaches the translator's description where the
 /// translator names it, as the translator itself reads its name: a profile document that lists it
-/// alone gives the translator's description that one extension. The exceptions are the README's
+/// alone gives the translator's description that one extension. The exceptions are the page's
 /// `Enabled, not stated` extensions, each of which the translator names and the description does
 /// not state.
 #[test]
@@ -465,7 +463,7 @@ fn committed_profiles() -> Vec<(String, String)> {
 
 /// The features creation never enables that the translator's profile reads: on each committed
 /// device profile at or above the floor, each feature the device reports that creation does not
-/// enable, whose enabling changes the profile, is one the README's `Enabled, not stated` table
+/// enable, whose enabling changes the profile, is one the page's `Enabled, not stated` table
 /// records.
 #[test]
 fn the_profile_reads_no_feature_creation_withholds_unrecorded() {
@@ -491,7 +489,7 @@ fn the_profile_reads_no_feature_creation_withholds_unrecorded() {
     all_recorded(&read);
 }
 
-/// Each feature `read` names is in the README's `Enabled, not stated` table: a feature creation
+/// Each feature `read` names is in the page's `Enabled, not stated` table: a feature creation
 /// enables only where its own rule says, and never states, is withheld wherever that rule does not
 /// hold.
 fn all_recorded(read: &BTreeMap<VkFeature, Vec<String>>) {
@@ -505,8 +503,8 @@ fn all_recorded(read: &BTreeMap<VkFeature, Vec<String>>) {
     let unrecorded: Vec<&VkFeature> = read.keys().filter(|f| !unstated.contains(f)).collect();
     assert!(
         unrecorded.is_empty(),
-        "read by the translator's profile, withheld by creation and not in the README's \
-         `Enabled, not stated` table: {unrecorded:?}"
+        "read by the translator's profile, withheld by creation and not in the `Enabled, not \
+         stated` table of docs/runtime/FLOOR.md: {unrecorded:?}"
     );
 }
 

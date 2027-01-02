@@ -149,7 +149,7 @@ returns. A call in it that would wait for the device is refused (`Refusal::WaitO
 
 Handle an early end in a completed handler too. A command buffer that ends before its last
 submission never calls its submitted handlers. For a host read, wait for completion and check
-the result. See [Queues, command buffers and events](../crates/metal2vulkan-runtime/README.md#queues-command-buffers-and-events).
+the result. See [Queues, command buffers and events](runtime/QUEUES.md).
 
 ## 8. Check the integration
 

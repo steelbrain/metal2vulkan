@@ -1,7 +1,7 @@
 //! The justification a loosened field must name.
 //!
 //! Comparison is exact by default. A case that loosens a field names either a degrade notice's code
-//! or an entry of `docs/API.md`'s accepted differences, and the comparison refuses the allowance
+//! or an entry of `docs/ACCEPTED-DIFFERENCES.md`, and the comparison refuses the allowance
 //! where that code is not a [`Degradation`]'s, where the entry is not in the document, or where the
 //! notice the code names was not announced on the run being compared. So an allowance cannot decay
 //! into "we match except where we don't": the degrade catalogue and the accepted-difference list
@@ -12,12 +12,9 @@ use crate::recording::Validated;
 use crate::transcript::{FloatWidth, Value};
 use serde::{Deserialize, Serialize};
 
-/// `docs/API.md`, compiled in: the accepted-difference entries are read from the document itself,
-/// so an allowance that names a removed entry fails to compare rather than passing quietly.
-const API_DOC: &str = include_str!("../../../docs/API.md");
-
-/// The heading of the accepted-difference section of [`API_DOC`].
-const ACCEPTED_HEADING: &str = "## 10. Accepted differences";
+/// `docs/ACCEPTED-DIFFERENCES.md`, compiled in: the entries are read from the document itself, so an
+/// allowance that names a removed entry fails to compare rather than passing quietly.
+const ACCEPTED_DOC: &str = include_str!("../../../docs/ACCEPTED-DIFFERENCES.md");
 
 /// What justifies loosening a field.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,7 +57,7 @@ pub enum Justification {
         says: String,
     },
     /// **The venue presents a Mac that keeps no texture compressed**, as a Mac with an Intel or
-    /// AMD GPU is, and an entry of `docs/API.md`'s accepted differences, by its slug, says what a
+    /// AMD GPU is, and an entry of `docs/ACCEPTED-DIFFERENCES.md`, by its slug, says what a
     /// device so presented answers otherwise than the Apple silicon Mac every recording was taken
     /// on.
     ///
@@ -112,14 +109,14 @@ impl Justification {
                 format!("one of the degrade notices {}", codes.join(", "))
             }
             Justification::AcceptedDifference(slug) => {
-                format!("the accepted difference {slug} (docs/API.md section 10)")
+                format!("the accepted difference {slug} (docs/ACCEPTED-DIFFERENCES.md)")
             }
             Justification::MetalValidation { says } => {
                 format!("Metal's own API validation refuses the call: {says:?}")
             }
             Justification::WithoutCompression(slug) => format!(
                 "a venue presenting no texture compression, the accepted difference {slug} \
-                 (docs/API.md section 10)"
+                 (docs/ACCEPTED-DIFFERENCES.md)"
             ),
         }
     }
@@ -232,7 +229,7 @@ pub enum Unjustified {
     NoSuchDegradation(String),
     /// The code is a kind's, but the run announced no such notice, so nothing was degraded here.
     NoticeNotAnnounced(String),
-    /// `docs/API.md`'s accepted differences hold no such entry.
+    /// `docs/ACCEPTED-DIFFERENCES.md` holds no such entry.
     NoSuchAcceptedDifference(String),
     /// Metal's API validation refused the call, but not with the words the case names: Apple's
     /// check moved, so what the case claims is justified is no longer what Metal objects to.
@@ -270,7 +267,7 @@ impl std::fmt::Display for Unjustified {
             ),
             Unjustified::NoSuchAcceptedDifference(slug) => write!(
                 out,
-                "docs/API.md section 10 holds no accepted difference {slug}"
+                "docs/ACCEPTED-DIFFERENCES.md holds no accepted difference {slug}"
             ),
             Unjustified::MetalValidationSaysOtherwise { wanted, said } => write!(
                 out,
@@ -540,22 +537,18 @@ fn half_to_f64(bits: u16) -> f64 {
     }
 }
 
-/// The slugs of `docs/API.md`'s accepted-difference entries: each bullet's bold lead-in, slugged
+/// The slugs of `docs/ACCEPTED-DIFFERENCES.md`'s entries: each bullet's bold lead-in, slugged
 /// ([`accepted_slug`]).
 pub fn accepted_differences() -> &'static [String] {
     static ENTRIES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     ENTRIES.get_or_init(|| {
-        let section = API_DOC
-            .split_once(ACCEPTED_HEADING)
-            .map(|(_, rest)| rest.split("\n## ").next().unwrap_or(rest))
-            .unwrap_or_default();
         // An entry's bold lead-in may wrap onto the next lines, so the words are taken until the
         // closing `**` rather than from the first line alone. Reading only the first line made
         // every wrapped entry invisible, and an allowance naming one of those could never be
         // justified.
         let mut entries = Vec::new();
         let mut lead_in: Option<String> = None;
-        for line in section.lines() {
+        for line in ACCEPTED_DOC.lines() {
             let rest = match (&mut lead_in, line.strip_prefix("- **")) {
                 (None, Some(start)) => start,
                 (Some(_), _) => line.trim_start(),
