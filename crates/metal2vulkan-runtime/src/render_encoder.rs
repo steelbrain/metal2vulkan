@@ -368,7 +368,8 @@ impl Shadowed {
 /// alignments again.
 ///
 /// A change is the encoder's own call: a pipeline state set, or a buffer, an offset, bytes or a
-/// texture bound. A buffer slot that takes another offset, buffer or copy of bytes at the same
+/// texture bound. A state whose draws read what the last one's did leaves the facts held, and the
+/// push bytes with them ([`reads_alike`](RenderCommandEncoder::reads_alike)). A buffer slot that takes another offset, buffer or copy of bytes at the same
 /// stride leaves the facts held, where the draw writes none of them, but for its vertex buffer,
 /// which the draw patches ([`update_offsets`]), and for `managed`, which its bind raises: a
 /// `managed` that no buffer bound explains any more has each draw look at its buffers again, no
@@ -1788,7 +1789,8 @@ pub struct RenderCommandEncoder {
     /// pass moved and the shadows the last draw read: the next draw pushes them as they are.
     push_filled: bool,
     /// For the device tests' debug builds: a bind moved an ID alone since the last draw
-    /// ([`push_id`](Self::push_id)), which the next draw checks.
+    /// ([`push_id`](Self::push_id)), or a state was set that reads what the last one did
+    /// ([`reads_alike`](Self::reads_alike)), which the next draw checks.
     #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
     patched: bool,
     /// Buffer slots whose offset changed, or that hold another buffer or copy of bytes in place of
@@ -2892,8 +2894,43 @@ impl RenderCommandEncoder {
         }
     }
 
-    /// `state` drawn through, its draws' buffers to be looked at again.
+    /// Whether a draw of `state` behind the last one reads what it read, at the same places of the
+    /// push bytes, and asks nothing more: the last draw's state has the same
+    /// [`reads`](crate::render::RenderCompiled::reads), it drew through that state's own content,
+    /// and no texture bound asks more than its ID. The states may differ in all else: their
+    /// functions, blending, write masks and formats. Draws of points are left out: whether a state
+    /// rasterizes them is its own.
+    fn reads_alike(&self, state: &RenderPipelineState) -> bool {
+        let Some(last) = (self.base.as_ref()).filter(|_| self.facts.held && self.push_filled)
+        else {
+            return false;
+        };
+        let (new, old) = (&state.inner, &last.inner);
+        new.compiled.reads.is_some()
+            && new.compiled.reads == old.compiled.reads
+            && new.numbered.ids == old.numbered.ids
+            && state.extended() == last.extended()
+            && self.pipeline.as_ref().is_some_and(|drawn| drawn.is(last))
+            && !self.facts.attachments
+            && self.primitives.0 != vk::PrimitiveTopology::POINT_LIST
+            && self.tables.iter().all(|table| table.odd == 0)
+    }
+
+    /// `state` drawn through: where its draws read what the last one did
+    /// ([`reads_alike`](Self::reads_alike)), with the facts and the push bytes that one left, else
+    /// its draws' buffers are to be looked at again.
     fn set_base(&mut self, state: Lent<RenderPipelineState>) {
+        if self.reads_alike(&state) {
+            #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                self.patched = true;
+            }
+            self.building().last_draw.pipeline = None;
+            self.pipeline = Some(state.clone());
+            self.base = Some(state);
+            self.route_draws();
+            return;
+        }
         let extended = state.extended();
         self.unsized_memory = state.inner.compiled.object_memory.is_some();
         let order = |of: &Option<Lent<RenderPipelineState>>| {
@@ -3874,8 +3911,9 @@ impl RenderCommandEncoder {
     }
 
     /// For the device tests' debug builds, at each draw after a bind that moved an ID alone
-    /// ([`push_id`](Self::push_id)): the content, the facts and the push bytes the draw holds are
-    /// the ones it would find.
+    /// ([`push_id`](Self::push_id)) or a state that reads what the last one did
+    /// ([`reads_alike`](Self::reads_alike)): the content, the facts and the push bytes the draw
+    /// holds are the ones it would find.
     #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
     fn check_patched(&mut self, binds: bool) {
         let content = |encoder: &Self| {
@@ -10997,6 +11035,13 @@ impl RenderCommandEncoder {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn heap_look_stands_for_test(&self) -> bool {
         self.facts.placed.is_some()
+    }
+
+    /// For the device tests: whether the facts of its last draw and its push bytes stand for the
+    /// next, which finds and fills none.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn facts_stand_for_test(&self) -> bool {
+        self.facts.held && self.push_filled
     }
 
     /// For the device tests: how many resources it declared, and how many of them written.

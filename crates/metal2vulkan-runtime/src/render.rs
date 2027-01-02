@@ -102,8 +102,10 @@ use metal2vulkan::pipeline::{
     RenderPipeline, RenderPipelineDescriptor, RenderStageInputs, RuntimeFact, SamplerRef,
     SlotClass, SlotInterface, SlotRef, SpecKey, Stage, StageEntries, StageSource, VertexStride,
 };
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ffi::CStr;
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -234,7 +236,7 @@ pub(crate) const TABLES: usize = 4;
 
 /// Where a draw's field goes: a byte offset of the push range, or of a function's parameter block
 /// (its table's), which a draw writes into the parameter ring.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub(crate) enum DrawPlace {
     Push(u32),
     Block(usize, u32),
@@ -487,7 +489,7 @@ impl IdLayout {
 }
 
 /// A fixed-function vertex binding of a content.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub(crate) struct DrawBinding {
     /// Its Vulkan binding.
     pub(crate) binding: u32,
@@ -508,7 +510,7 @@ pub(crate) struct DrawBinding {
 
 /// A vertex buffer the vertex function of a content fetches attributes from itself, and reads for
 /// nothing else (`BufferSlot::attributes_alone`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PulledBuffer {
     /// The vertex buffer index.
     pub(crate) index: u32,
@@ -524,7 +526,7 @@ pub(crate) struct PulledBuffer {
 }
 
 /// Where a fixed-function vertex binding's stride comes from.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub(crate) enum BindingStride {
     /// The descriptor's, which the content's pipelines bake, or, where the content's strides are
     /// dynamic state ([`Draws::strides`]), which each draw binds.
@@ -927,6 +929,95 @@ impl Draws {
             && !(*handle_texel_reads || *handle_samplers)
     }
 
+    /// A digest of what its draws read of their bindings and where their push range holds it, which
+    /// two contents that read alike share ([`RenderCompiled::reads`]). `None` for a content whose
+    /// draws ask more than their bound resources: one that is not [`plain`](Self::plain), reaches
+    /// more than its [slots](Self::slots_alone) or has constant data of its own.
+    ///
+    /// Every field is named, with no `..`: a new one is said here to be in the digest, or to follow
+    /// from what is, or the runtime does not compile.
+    fn reads(&self) -> Option<[u8; 32]> {
+        let Draws {
+            buffers,
+            textures,
+            queried,
+            texel_buffers,
+            extended_slots,
+            own_pixel,
+            bindings,
+            pulled,
+            strides,
+            blend_color_order,
+            pushes_blend_color,
+            texel_swizzles,
+            push_len,
+            fields,
+            patches,
+            factor_stride,
+            factor_scale,
+            control_point_index_type,
+            selects_viewport,
+            constant_data,
+            plain,
+            slots_alone,
+            // A plain content has none of these, or none of its draws asks anything of them.
+            fetched: _,
+            planes_fetched: _,
+            in_place_colors: _,
+            in_place_textures: _,
+            planes: _,
+            inputs: _,
+            writes_unbound: _,
+            unbound_storage: _,
+            writes_memory: _,
+            pushes_levels: _,
+            blocks: _,
+            spills: _,
+            first_instance_zero: _,
+            records: _,
+            mesh_records: _,
+            patch_records: _,
+            stencil_values: _,
+            lasts: _,
+            // Nor does one that reaches its slots alone, and only reads what they hold, each
+            // texture in the usage of a read.
+            usages: _,
+            stored: _,
+            storage_reads: _,
+            formatless: _,
+            bicubic: _,
+            levels: _,
+            reads_unbound: _,
+            writes_handles: _,
+            reaches_unbound: _,
+            copies_commands: _,
+            encodes: _,
+            reaches_commands: _,
+            handle_float_images: _,
+            handle_float_writes: _,
+            handle_texel_reads: _,
+            handle_samplers: _,
+            asks_textures: _,
+            // Of the textures, the fields, the bindings and the buffers.
+            texture_slots: _,
+            addresses: _,
+            offsets: _,
+            ids: _,
+            early: _,
+        } = self;
+        if !(*plain && *slots_alone && !self.asks_textures && constant_data.is_empty()) {
+            return None;
+        }
+        let mut digest = Sha(Sha256::new());
+        (buffers, textures, queried, texel_buffers).hash(&mut digest);
+        (extended_slots, own_pixel, bindings, pulled, strides).hash(&mut digest);
+        (blend_color_order, pushes_blend_color, texel_swizzles).hash(&mut digest);
+        (push_len, fields, selects_viewport).hash(&mut digest);
+        (patches, factor_stride, factor_scale).hash(&mut digest);
+        control_point_index_type.hash(&mut digest);
+        Some(digest.0.finalize().into())
+    }
+
     /// What its functions may reach through a handle that only a content lowered for it reads or
     /// writes as Metal does.
     pub(crate) fn through_handles(&self) -> Handles {
@@ -937,6 +1028,23 @@ impl Draws {
             samplers: self.handle_samplers,
             border: true,
         }
+    }
+}
+
+/// A SHA-256 of what a value hashes, which tells two values apart as the 64 bits of a
+/// [`Hasher`]'s answer would not.
+struct Sha(Sha256);
+
+impl Hasher for Sha {
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    fn finish(&self) -> u64 {
+        let digest: [u8; 32] = self.0.clone().finalize().into();
+        digest
+            .first_chunk()
+            .map_or(0, |bytes| u64::from_le_bytes(*bytes))
     }
 }
 
@@ -1002,6 +1110,11 @@ pub(crate) struct RenderCompiled {
     /// [`past_slots`](Self::past_slots), or may touch an image its slots don't hold
     /// ([`Draws::slots_alone`]).
     pub(crate) looks_again: bool,
+    /// What a draw of the content reads of what is bound and where its push bytes hold it, as a
+    /// digest: behind a draw of another content with the same, its facts and push bytes are that
+    /// draw's. `None` where a draw asks more than that ([`Draws::reads`]), or
+    /// [`looks_again`](Self::looks_again).
+    pub(crate) reads: Option<[u8; 32]>,
     /// Whether a draw of points rasterizes them: the vertex function writes `[[point_size]]`, or
     /// the descriptor names the point class, under which Metal draws a point of a function that
     /// writes no size 1 pixel wide (the module writes `PointSize` 1.0). Under any other class
@@ -3943,6 +4056,7 @@ impl RenderCompiled {
             word_handles: handles.unwrap_or(false),
             past_slots,
             looks_again: past_slots || !draws.slots_alone,
+            reads: (draws.reads()).filter(|_| !past_slots && mesh.is_none()),
             rasterizes_points: pipeline.graphics.writes_point_size
                 || content.class == PrimitiveTopologyClass::Point,
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,

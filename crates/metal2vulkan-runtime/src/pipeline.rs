@@ -1274,7 +1274,7 @@ pub(crate) fn address_word(address: u64) -> u64 {
 }
 
 /// What a parameter holds.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub(crate) enum FieldValue {
     /// A `u64`: the [`address_word`] of the address of the buffer bound at the slot plus its
     /// offset, of the address of the slot's `set_bytes` copy, or of the nil buffer's address where

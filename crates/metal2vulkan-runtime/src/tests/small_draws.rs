@@ -12,6 +12,9 @@
 //!     of its own ([`on_device::Kinds`]) each read the texture bound at the draw, at either slot;
 //!   - a commit that only declares a Managed buffer takes its copy-in, and draws of the next
 //!     commit read the bytes and take none;
+//!   - a draw behind a state that reads what the last one did, whatever else of it differs, takes
+//!     the facts and the push bytes the last draw left, with what was bound between, and one
+//!     behind a state that reads anything else, or the same elsewhere, finds its own;
 //!   - what a draw retires on the encoding thread, in user-space instructions, stays within a bar
 //!     for each way its arguments change ([`on_device::Change`]), its buffers Shared and Managed,
 //!     its own arguments direct or in a buffer; and a draw that reads through an address looks at
@@ -28,7 +31,8 @@ pub(crate) mod on_device {
     };
     use crate::tests::copy_over::on_device::{copied, copied_at, over_at, own_pitch};
     use crate::tests::draw::on_device::{
-        floats, library, pass, put, read, readable, state, target, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, put, read, readable, state, target, texels,
+        vertices, Buffers, SIDE,
     };
     use crate::{
         BlockId, Buffer, ColorAttachmentDescriptor, CommandBuffer, CommandBufferError, CullMode,
@@ -39,7 +43,7 @@ pub(crate) mod on_device {
         Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
         TextureUsage, Viewport, YCbCrMatrix, YCbCrRange,
     };
-    use metal2vulkan::metal::{SamplerMipFilter, VertexFormat};
+    use metal2vulkan::metal::{BlendFactor, ColorWriteMask, SamplerMipFilter, VertexFormat};
     use metal2vulkan::pipeline::{
         VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
     };
@@ -1661,6 +1665,125 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
 !11 = !{{!\"Metal\", i32 4, i32 0, i32 0}}
 {nodes}"
         )
+    }
+
+    /// States of one pair of functions that differ in what they write (all, the red alone, added
+    /// to the target) are set in turn, a draw of two rows behind each, and another buffer, offset
+    /// or both bound before some: each draw takes the facts and the push bytes of the draw before,
+    /// which a debug build holds to what it would find (`RenderCommandEncoder::check_patched`), and
+    /// colours its rows from what is bound at it. One whose functions read a texture and no buffer
+    /// finds its own, and so does the next of the first ones behind it.
+    #[test]
+    fn every_device_keeps_a_draw_s_facts_behind_a_state_that_reads_alike() {
+        const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+        const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+        const WHITE: [f32; 4] = [1.0; 4];
+        const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+        let examples = examples();
+        let covering = Library::from_air(&metal2vulkan_devtools::llvm_assemble_text(&reads(1)));
+        let covering = covering.expect("the library");
+        each_device_in_both_forms(|name, _, device| {
+            let of = |change: fn(&mut ColorAttachmentDescriptor)| {
+                let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+                change(d.color_attachments[0].as_mut().expect("a colour"));
+                state(name, &device, &d)
+            };
+            let all = of(|_| {});
+            let red = of(|c| c.write_mask = ColorWriteMask::RED);
+            let added = of(|c| {
+                c.blending_enabled = true;
+                c.destination_rgb_blend_factor = BlendFactor::One;
+            });
+            let reading = {
+                let function = |name| {
+                    let function = covering.function(name).expect("the function");
+                    StageSource::Function(FunctionDescriptor::new(function))
+                };
+                let mut d = RenderPipelineDescriptor::new(function("cover_vertex"));
+                d.fragment = Some(function("read_fragment"));
+                d.color_attachments[0] =
+                    Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+                state(name, &device, &d)
+            };
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let greens = buffers.of(&device, &floats(&[GREEN; 12].concat()));
+            let mut t =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            t.usage = TextureUsage::SHADER_READ;
+            t.storage_mode = StorageMode::Shared;
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let texture = device.new_texture(&t, Some(4096)).expect("a texture");
+            put(&texture, 0, 0, &texels(|_, _| BLUE));
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // White from vertex 6, blue from vertex 3, of a whole target each.
+            let (white, blue) = (6, 3);
+            ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            ok(encoder.set_fragment_texture(Some(&texture), 0));
+            let draw = |encoder: &mut RenderCommandEncoder, row: u64, first: u32| {
+                encoder.set_scissor_rect(ScissorRect {
+                    x: 0,
+                    y: row,
+                    width: SIDE.into(),
+                    height: 1,
+                });
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0));
+            };
+            let set = |encoder: &mut RenderCommandEncoder, state: &RenderPipelineState, alike| {
+                ok(encoder.set_render_pipeline_state(state));
+                let stand = encoder.facts_stand_for_test();
+                assert_eq!(stand, alike, "{name}: the facts behind the state set");
+            };
+            set(&mut encoder, &all, false);
+            draw(&mut encoder, 0, blue);
+            draw(&mut encoder, 1, blue);
+            // The red alone over black, then white's over the blue of row 1.
+            set(&mut encoder, &red, true);
+            draw(&mut encoder, 2, white);
+            draw(&mut encoder, 1, white);
+            // Another buffer bound behind the last draw, and a state set behind that.
+            ok(encoder.set_vertex_buffer(Some(&greens), 0, 1));
+            set(&mut encoder, &added, true);
+            draw(&mut encoder, 0, white);
+            draw(&mut encoder, 3, white);
+            // The first one again, a buffer bound behind it at an offset, which puts its white
+            // three vertices before.
+            set(&mut encoder, &all, true);
+            ok(encoder.set_vertex_buffer(Some(&colors), 48, 1));
+            draw(&mut encoder, 4, blue);
+            // A state that reads something else, then one of the first again.
+            set(&mut encoder, &reading, false);
+            draw(&mut encoder, 5, 0);
+            ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            set(&mut encoder, &added, false);
+            draw(&mut encoder, 6, blue);
+            set(&mut encoder, &red, true);
+            draw(&mut encoder, 7, blue);
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let sum =
+                |a: [f32; 4], b: [f32; 4]| std::array::from_fn(|i| f32::min(a[i] + b[i], 1.0));
+            let want = texels(|_, y| match y {
+                0 => sum(BLUE, GREEN),
+                1 => sum(BLUE, RED),
+                2 => RED,
+                3 => GREEN,
+                4 => WHITE,
+                5 | 6 => BLUE,
+                _ => [0.0, 0.0, 0.0, 1.0],
+            });
+            assert_eq!(read(&color, 4), want, "{name}: the texels");
+        });
     }
 
     /// The most user-space instructions a draw and the pipeline state set before it may retire, two
