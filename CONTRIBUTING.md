@@ -271,7 +271,7 @@ metal2vulkan is dual-licensed, `GPL-2.0-or-later OR LGPL-3.0-or-later`, at the r
 can be redistributed and modified under either.
 
 The license files sit at the root and, because cargo packages each crate from its own directory,
-as copies in every published crate (`crates/metal2vulkan` and `crates/metal2vulkan-air`). Change
-them at the root and copy them over; a validation test (`published_crates`) holds every copy equal
+as copies in every published crate (`crates/metal2vulkan`, `crates/metal2vulkan-air` and
+`crates/metal2vulkan-runtime`). Change them at the root and copy them over; a validation test (`published_crates`) holds every copy equal
 to the root's file
 and the notice's SPDX line equal to the manifests' `license`.

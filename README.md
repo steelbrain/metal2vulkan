@@ -17,6 +17,8 @@ of a Vulkan device.
 | `metal2vulkan-runtime` | [`crates/metal2vulkan-runtime`](crates/metal2vulkan-runtime) | The Metal API on Vulkan, with one path for every device: devices, memory blocks and buffers, textures, sampler states, command queues, command buffers and events, encoders and pipeline states, run on a Vulkan device through `ash`. It uses only the translator's public API. |
 | `metal2vulkan-air` | [`crates/metal2vulkan-air`](crates/metal2vulkan-air) | The AIR front end: the metallib container, the bitcode reader, a typed IR, AIR's metadata ABI, intrinsics and canonicalization. For tools that read AIR without translating it. |
 | `metal2vulkan-validation` | [`crates/metal2vulkan-validation`](crates/metal2vulkan-validation) | Not published. Authored cases run on Metal and on Vulkan and compared, and bounded audits over a private corpus. |
+| `metal2vulkan-conformance` | [`crates/metal2vulkan-conformance`](crates/metal2vulkan-conformance) | Not published. The Metal conformance suite: each case run on Metal and on the runtime, recorded and compared field by field. |
+| `metal2vulkan-harness` | [`crates/metal2vulkan-harness`](crates/metal2vulkan-harness) | Not published. Compute workloads run through the runtime on one GPU, checked against CPU references, then timed. |
 | `metal2vulkan-devtools` | [`crates/metal2vulkan-devtools`](crates/metal2vulkan-devtools) | Not published. The external-tool runner and fixture assemblers the tests share. |
 
 The three published crates share one version and are released together; `metal2vulkan` pins
