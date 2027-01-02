@@ -175,8 +175,15 @@ and profile while `SEMANTICS_VERSION` is still the table's fails the check as a 
 the bless on `development` refuses it; once `SEMANTICS_VERSION` is above the table's, the same cell
 is a bless due.
 
-The tables are re-blessed only at named pins, on `development` (AGENTS.md, Git workflow), not in a
-change.
+`crates/metal2vulkan/tests/semantics_sources.tsv` asks the same of the code itself, with no compile:
+a hash of each source file an output comes from, without its comments and tests, under the
+`SEMANTICS_VERSION` it stands for. A change that moves one raises the version and runs
+`python3 scripts/semantics-sources/semantics_sources.py --bless`; one that can change no output runs
+it with `--output-unchanged` too, and its commit says why in a line `Semantics: unchanged: why`.
+This table moves in the change itself, and where a rebase conflicts on it, `--bless` writes it again.
+
+The golden tables are re-blessed only at named pins, on `development` (AGENTS.md, Git workflow), not
+in a change.
 One command blesses both (on macOS, which has `xcrun metal-as`):
 
 ```sh
@@ -184,7 +191,7 @@ PATH=/opt/homebrew/opt/llvm/bin:$PATH cargo nextest run -p metal2vulkan --all-fe
   --run-ignored ignored-only -E 'test(bless_golden_hashes)'
 ```
 
-Never resolve a table by hand: where a rebase onto `development` conflicts on one, take
+Never resolve a golden table by hand: where a rebase onto `development` conflicts on one, take
 `development`'s table, and the next named pin blesses it. The other versions move the same way
 when their behavior changes: `ARTIFACT_FORMAT_VERSION` (the artifact encoding) and
 `RUNTIME_VERSION` (what the runtime does with an unchanged artifact).

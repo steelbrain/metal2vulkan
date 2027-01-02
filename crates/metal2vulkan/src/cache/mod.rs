@@ -55,7 +55,8 @@ mod tests;
 /// a refusal or its class, a requirement, a reflection, interface or binding-plan fact (whether a
 /// kernel observes its threadgroup partition among them, which a runtime may keep beside the
 /// lowerings), or a precision note. `src/tests/golden_hashes.rs` fails when a golden output hash changes under an
-/// unchanged version, and its bless records the version. Independent of the crate's version and of
+/// unchanged version, and its bless records the version; `tests/semantics_sources.rs` fails when the
+/// code an output comes from changes under one. Independent of the crate's version and of
 /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
 /// history.
 pub const SEMANTICS_VERSION: u32 = 2743;
