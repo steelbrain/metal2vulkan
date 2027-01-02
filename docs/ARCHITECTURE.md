@@ -163,8 +163,9 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
 The structurizer reads the CFG through a view: blocks are opaque units and terminators are shapes.
 
 1. Prune unreachable blocks and fold trivial branches.
-2. Make an irreducible graph reducible with a multi-entry dispatch; refuse an irreducible region
-   that holds a convergent instruction, and nesting or output past the structural limits.
+2. Make an irreducible graph reducible with a multi-entry dispatch, in which the invocations of a
+   loop meet before each passage through its body; refuse nesting or output past the structural
+   limits.
 3. Find the loop nest.
 4. Demote every block-crossing value and phi to a `Function` variable.
 5. Canonicalize loops: back edges become `continue`, exits a `break` through one exit dispatch per
